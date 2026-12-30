@@ -52,7 +52,7 @@ Os tempos da tabela usam os eventos registrados quando ocorreram. O verificador 
 
 Os dois pilotos não viram a mesma distância entre as naves logo após a troca. Em 129,292 s, A calculou 185,2 m. Em 129,254 s, B calculou 9,2 m. Mesmo considerando os 38 ms entre amostras, a diferença merece investigação. Mais tarde, ainda com as duas naves carregadas, um par de amostras a 38 ms de intervalo deu 12.746,0 m e 12.487,4 m. Essas leituras vêm das posições locais das duas naves em cada cliente. Não há uma terceira medida independente que permita atribuir o erro a apenas um piloto.
 
-Repetir com registros de emissão e aplicação das atualizações de posição em torno da troca de controle, comparando os vetores em uma mesma data do universo. Não usar este resultado para aprovar voo de precisão lado a lado ou acoplagem.
+O [ensaio posterior de posição](p2-posicao.md) investigou o atraso das réplicas e comparou as distâncias na mesma data do universo. Não usar este resultado para aprovar voo de precisão lado a lado ou acoplagem.
 
 ## Como conferir
 

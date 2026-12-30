@@ -4,6 +4,8 @@ Add-Type -Path "$PSScriptRoot\UniverseClock.cs","$PSScriptRoot\ClockTests.cs"
 if ([ClockTests]::Main([string[]]@($Output))) { throw 'Clock test failed' }
 Add-Type -Path "$PSScriptRoot\Wire.cs","$PSScriptRoot\WireTests.cs"
 if ([WireTests]::Main()) { throw 'Wire test failed' }
+Add-Type -Path "$PSScriptRoot\SurfaceLead.cs","$PSScriptRoot\SurfaceLeadTests.cs"
+if ([SurfaceLeadTests]::Main()) { throw 'Surface lead test failed' }
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
 Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"

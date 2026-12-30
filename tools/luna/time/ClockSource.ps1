@@ -45,7 +45,12 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='var lerpedBody = percentage < 0.5 ? update.Body : target.Body;'
             $guard='if (LmpClient.Nsp.SoiBoundary.StaleFrame(vessel, target.KspOrbit, target.GameTimeStamp)) return;'
             $swap='if (update.Body != target.Body) { update = target; percentage = 1; }'
-            @{ $mark = "$guard`n            $swap`n            $mark" }
+            $apply='SetVesselPositionAndRotation(vessel, position, rotation);'
+            $align='LmpClient.Nsp.SurfaceReplica.Align(vessel, update, target, lerpedBody, percentage, TimeSyncSystem.UniversalTime, ref position);'
+            @{
+                $mark = "$guard`n            $swap`n            $mark"
+                $apply = "$align`n            $apply"
+            }
         }
         'WindowsHandler.cs' {
             $mark='Windows[i].OnGui();'

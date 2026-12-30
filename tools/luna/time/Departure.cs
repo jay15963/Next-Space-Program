@@ -26,6 +26,25 @@ namespace LmpClient.Nsp
                 var server = peer?.ServerConnection;
                 if (server == null || server.Status != NetConnectionStatus.Connected) return;
 
+                var final = FuelTransfer.Sample(session,revision,true);
+                if (final != null)
+                {
+                    var tanks = NetworkMain.CliMsgFactory.CreateNewMessageData<ModMsgData>();
+                    tanks.ModName = global::Nsp.Time.FuelState.Channel;
+                    tanks.Data = final;
+                    tanks.NumBytes = final.Length;
+                    tanks.Reliable = true;
+                    tanks.Relay = false;
+                    tanks.SentTime = LunaNetworkTime.UtcNow.Ticks;
+                    var update = NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(tanks);
+                    try
+                    {
+                        var end = peer.CreateMessage(update.GetMessageSize());
+                        update.Serialize(end);
+                        peer.SendMessage(end, update.NetDeliveryMethod, update.Channel);
+                    }
+                    finally { update.Recycle(); }
+                }
                 var command = new Wire.Command {
                     Session = session, Seq = seq, Revision = revision,
                     Reason = 6, Rate = 1, Alarm = double.PositiveInfinity

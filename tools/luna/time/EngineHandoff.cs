@@ -37,9 +37,23 @@ namespace LmpClient.Nsp
             if (v != observing) { Clear(); observing = v; }
             if (!confirmed.TryGetValue(partId, out var state))
                 confirmed[partId] = state = new Ignition();
-            if (field == "EngineIgnited") state.Armed = value;
+            if (field == "EngineIgnited")
+            {
+                bool changed = state.Armed != value;
+                state.Armed = value;
+                if (changed) PartMenu.RefreshButtons(v,partId);
+            }
             if (field == "engineShutdown") state.Shutdown = value;
             if (field == "flameout") state.Failed = value;
+        }
+
+        internal static void Changed() => repeatAt = 0;
+
+        internal static bool? Armed(Part part)
+        {
+            if (part == null || observing == null || part.vessel != observing || !PartMenu.Copilot ||
+                !confirmed.TryGetValue(part.flightID, out var state)) return null;
+            return state.Armed;
         }
 
         private static bool Supported(ModuleEngines e) =>

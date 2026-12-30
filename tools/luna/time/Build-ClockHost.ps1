@@ -16,7 +16,7 @@ $lines=@('/target:library','/nologo','/nostdlib+','/langversion:latest','/optimi
 $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
-foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs','FlightWire.cs','FlightHost.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
 $lines|Set-Content -LiteralPath "$ServerPath\clock.rsp" -Encoding utf8BOM
 & $Compiler "@$ServerPath\clock.rsp"
 if($LASTEXITCODE){throw 'Clock plugin build failed'}

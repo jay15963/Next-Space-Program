@@ -45,6 +45,7 @@ namespace LmpClient.Nsp
         internal static bool Warping => active && (Paused || applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
         private static double loadingUntil;
         internal static bool Paused => frame != null && frame.Incident != 0;
+        internal static Wire.Frame Current => frame;
         internal static bool HasClock => active && frame != null;
         internal static double Target
         {
@@ -82,6 +83,8 @@ namespace LmpClient.Nsp
             FlightKeys.Reset(true);
             EngineHandoff.Clear();
             CockpitMenu.EndMenu();
+            PartMenu.Clear();
+            FuelTransfer.Reset();
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
             active = false;
@@ -92,6 +95,8 @@ namespace LmpClient.Nsp
 
         internal static bool Receive(ModMsgData data)
         {
+            if (data.ModName == global::Nsp.Time.FuelState.Channel) { FuelTransfer.Receive(data); return true; }
+            if (data.ModName == global::Nsp.Time.PartOrder.Channel) { PartMenu.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.KeySample.Channel)
             {
                 if (active) FlightKeys.Receive(data, frame);
@@ -288,6 +293,7 @@ namespace LmpClient.Nsp
                     pending = 0;
                 }
                 FlightKeys.Reset();
+                FuelTransfer.Tick(frame);
                 EmergencyPanel.Show(frame);
                 if (now >= reportAt) Send(0, 0, announced);
                 return;
@@ -322,6 +328,7 @@ namespace LmpClient.Nsp
             }
 
             FlightKeys.Tick(frame);
+            FuelTransfer.Tick(frame);
             double deadline = Deadline();
             if (now >= reportAt || Math.Abs(deadline - announced) > 0.001 || sentAtmosphere != AtmosphericFlight())
                 Send(0, 0, deadline);

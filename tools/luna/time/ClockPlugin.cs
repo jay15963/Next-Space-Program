@@ -20,7 +20,9 @@ namespace Nsp.Time
     {
         private sealed class Seat
         {
-            internal long Session, Ack;
+            internal long Session, Ack, LastPart, LastFuel;
+            internal FuelState Fuel;
+            internal double FuelTime;
             internal double LastSeen;
             internal bool Ready, Leaving, Interrupted;
             internal Guid ActiveVessel;
@@ -50,6 +52,8 @@ namespace Nsp.Time
                 global::Server.System.LockSystem.LockQuery.UpdateLockBelongsToPlayer(seat.ActiveVessel, missing))
                 vessel = seat.ActiveVessel;
             clock.Emergency(now);
+            pendingParts.Clear();
+            TransferFuel(client,seat,clock.EmergencyId);
             foreach (var p in seats.Values) p.Input.Clear();
             Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
         }
@@ -64,6 +68,8 @@ namespace Nsp.Time
             lock (gate)
             {
                 seats.Clear();
+                frozen = null;
+                pendingParts.Clear();
                 keyFloor = keySerial = 0;
                 nextKeys = 0;
                 try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
@@ -103,6 +109,7 @@ namespace Nsp.Time
                 seats.Add(client, seat);
                 clock.Join(seat.Key, Now);
                 Publish(Now);
+                if (clock.Paused && frozen != null) Deliver(client,FuelState.Channel,frozen.Encode());
             }
         }
 
@@ -161,9 +168,12 @@ namespace Nsp.Time
                 message.Handled = true;
                 return;
             }
-            if (!(message.Data is ModMsgData data) || (data.ModName != Wire.Channel && data.ModName != KeySample.Channel)) return;
+            if (!(message.Data is ModMsgData data) || (data.ModName != Wire.Channel && data.ModName != KeySample.Channel &&
+                data.ModName != PartOrder.Channel && data.ModName != FuelState.Channel)) return;
             message.Handled = true;
             if (!client.Authenticated || message.VersionMismatch || data.Relay || !data.Reliable) return;
+            if (data.ModName == FuelState.Channel) { RecordFuel(client, data); return; }
+            if (data.ModName == PartOrder.Channel) { RoutePart(client, data); return; }
             if (data.ModName == KeySample.Channel) { ReceiveKeys(client, data); return; }
             var c = Wire.Command.Parse(data.Data, data.NumBytes);
             lock (gate)
@@ -191,10 +201,15 @@ namespace Nsp.Time
                     seat.Input.Clear();
                     PublishKeys(now, true);
                 }
-                if (seat.Ready && !clock.Paused) seat.ActiveVessel = c.Vessel;
+                if (seat.Ready && !clock.Paused && c.Reason != Wire.Leaving)
+                {
+                    if (seat.ActiveVessel != c.Vessel) seat.Fuel = null;
+                    seat.ActiveVessel = c.Vessel;
+                }
                 if (seat.Interrupted && !clock.Paused) seat.Interrupted = false;
                 if (c.Reason == Wire.Leaving)
                 {
+                    TransferFuel(client,seat,-1);
                     seat.Leaving = true;
                     clock.SafetyStop(now);
                     Log($"voluntary departure session={seat.Session}");
@@ -205,6 +220,8 @@ namespace Nsp.Time
                 {
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
                     {
+                        frozen = null;
+                        foreach (var peer in seats.Values) peer.Fuel = null;
                         keyFloor = clock.Revision;
                         Log($"resumed incident={c.Revision} ut={clock.Ut:F6}");
                     }

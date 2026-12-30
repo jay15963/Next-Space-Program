@@ -55,9 +55,27 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='module.moduleValues.SetValue(FieldName, BoolValue);'
             @{ $mark = "$mark`n                        LmpClient.Nsp.EngineHandoff.Observe(vessel, PartFlightId, ModuleName, FieldName, BoolValue);" }
         }
+        'UIPartActionButton_OnClick.cs' {
+            $type='private static void PrefixOnClick('
+            $mark='if (__instance.IsModule && ___partModule != null && ___evt != null)'
+            $end="            }`n        }`n    }`n}"
+            @{
+                $type = 'private static bool PrefixOnClick('
+                $mark = "if (!LmpClient.Nsp.PartMenu.AllowButton(__instance)) return false;`n            $mark"
+                $end = "            }`n            return true;`n        }`n    }`n}"
+            }
+        }
+        'VesselResource.cs' {
+            $mark='UpdateVesselFields(vessel);'
+            @{ $mark = "if (!LmpClient.Nsp.FuelTransfer.Frozen(VesselId)) $mark" }
+        }
         'VesselLockEvents.cs' {
             $mark='spectatedVessel.ctrlState.wheelThrottle = 0f;'
-            @{ $mark = "$mark`n                                LmpClient.Nsp.EngineHandoff.OnControl(spectatedVessel);" }
+            $take='case LockType.Control:' + "`n                    if (lockDefinition.PlayerName == SettingsSystem.CurrentSettings.PlayerName)"
+            @{
+                $mark = "$mark`n                                LmpClient.Nsp.EngineHandoff.OnControl(spectatedVessel);"
+                $take = $take.Replace("case LockType.Control:", "case LockType.Control:`n                    LmpClient.Nsp.FuelTransfer.Control(lockDefinition.VesselId, lockDefinition.PlayerName == SettingsSystem.CurrentSettings.PlayerName);")
+            }
         }
         'VesselLockSystem.cs' {
             $mark='string SpectatingMessage => '
@@ -71,6 +89,23 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
                 $send = $send.Replace('(2500,','(100,')
                 $read = $read.Replace('(2500,','(100,')
                 $mark = "if ($c.ReportResources(FlightGlobals.ActiveVessel)) $mark"
+            }
+        }
+        'VesselUpdateSystem.cs' {
+            $routine='SetupRoutine(new RoutineDefinition(1500, RoutineExecution.Update, ProcessVesselUpdates));'
+            $reset='VesselUpdates.Clear();'
+            $drain=@'
+                while (keyVal.Value.TryPeek(out var update) && update.GameTime <= TimeSyncSystem.UniversalTime)
+                {
+                    keyVal.Value.TryDequeue(out update);
+                    update.ProcessVesselUpdate();
+                    keyVal.Value.Recycle(update);
+                }
+'@
+            @{
+                $routine = "$routine`n            SetupRoutine(new RoutineDefinition(20, RoutineExecution.Update, LmpClient.Nsp.StageSync.PollActiveStage));"
+                $reset = "$reset`n            LmpClient.Nsp.StageSync.Reset();"
+                ($drain.Replace("`r`n","`n")) = '                LmpClient.Nsp.StageSync.Drain(keyVal.Value);'
             }
         }
         default { throw 'Unexpected time source' }

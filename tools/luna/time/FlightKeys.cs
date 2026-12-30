@@ -25,6 +25,7 @@ namespace LmpClient.Nsp
         private static double next, validUntil;
         internal static Guid Joined { get; set; }
         internal static int Crew { get; private set; }
+        internal static long Focus => focus;
 
         internal static void Reset(bool shutdown = false)
         {

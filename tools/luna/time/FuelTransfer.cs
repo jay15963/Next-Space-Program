@@ -1,0 +1,144 @@
+using System;
+using LmpClient.Network;
+using LmpClient.Systems.Lock;
+using LmpClient.Systems.SettingsSys;
+using LmpClient.Systems.VesselResourceSys;
+using LmpClient.VesselUtilities;
+using LmpCommon.Time;
+using LmpCommon.Message.Client;
+using LmpCommon.Message.Data;
+using UnityEngine;
+using FuelState = global::Nsp.Time.FuelState;
+using Wire = global::Nsp.Time.Wire;
+
+namespace LmpClient.Nsp
+{
+    internal static class FlightChannel
+    {
+        internal static void Send(string channel, byte[] bytes)
+        {
+            var msg = NetworkMain.CliMsgFactory.CreateNewMessageData<ModMsgData>();
+            msg.ModName = channel;
+            msg.Relay = false; msg.Reliable = true;
+            msg.Data = bytes; msg.NumBytes = bytes.Length;
+            NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(msg));
+        }
+
+        internal static bool Own(Guid id) => !VesselCommon.IsSpectating &&
+            LockSystem.LockQuery.ControlLockBelongsToPlayer(id,SettingsSystem.CurrentSettings.PlayerName);
+    }
+
+    internal static class FuelTransfer
+    {
+        private static long seq;
+        private static FuelState pending;
+        private static double next, previousUt;
+        private static long lastControl;
+        private static Guid sampled;
+        private static bool burning;
+        private static Vessel reconciled;
+        private static double Now => UnityEngine.Time.realtimeSinceStartup;
+
+        internal static void Reset()
+        {
+            pending = null;
+            sampled = Guid.Empty;
+            seq = lastControl = 0;
+            next = 0;
+            reconciled = null;
+        }
+
+        // The last sample actually accepted by the host defines this handoff.
+        // A disconnect is not evidence that a burn lasted until timeout.
+        internal static byte[] Sample(long session, long revision, bool final)
+        {
+            var v = HighLogic.LoadedSceneIsFlight ? FlightGlobals.ActiveVessel : null;
+            if (v == null || !v.loaded || ClockClient.Paused || !FlightChannel.Own(v.id)) return null;
+            bool powered = v.ctrlState != null && v.ctrlState.mainThrottle > .001f;
+            double now = Now;
+            double ut = Planetarium.GetUniversalTime();
+            if (!final && v.id == sampled && powered == burning &&
+                (now < next || ut == previousUt)) return null;
+            previousUt = ut;
+            sampled = v.id;
+            burning = powered;
+            // Small rockets can send once per physics step. Cap the work on large vessels.
+            next = now + (powered ? Math.Min(.15, Math.Max(0, v.parts.Count - 16) * .0005) : .4);
+            var tanks = FuelTanks.Capture(v);
+            if (tanks == null || tanks.Length == 0 || tanks.Length > FuelState.MaxTanks) return null;
+            var f = new FuelState { Session = session, Revision = revision, Seq = ++seq,
+                Vessel = v.id, Ut = ut, Tanks = tanks, Final = final };
+            var bytes = f.Encode();
+            return bytes.Length <= 65536 ? bytes : null;
+        }
+
+        internal static void Receive(ModMsgData msg)
+        {
+            if (!ClockClient.HasClock || msg.Relay || !msg.Reliable) return;
+            var f = FuelState.Parse(msg.Data,msg.NumBytes,true);
+            if (f == null || (pending != null && f.Session == pending.Session && f.Seq <= pending.Seq)) return;
+            if (f.Transfer < 0 && (ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
+                !VesselCommon.IsSpectating || FlightGlobals.ActiveVessel?.id != f.Vessel ||
+                !f.CanTake(lastControl,LunaNetworkTime.UtcNow.Ticks))) return;
+            pending = f;
+            reconciled = null;
+        }
+
+        // A voluntary delivery is consumed by the first control acquisition,
+        // including on the machines that did not gain control. A late packet
+        // must never reset fuel that the successor has already burned.
+        internal static void Control(Guid id, bool own)
+        {
+            if (!ClockClient.HasClock || id == Guid.Empty) return;
+            long now = LunaNetworkTime.UtcNow.Ticks;
+            if (pending != null && pending.Vessel == id)
+            {
+                if (own && (pending.Transfer > 0 || pending.CanTake(lastControl,now)))
+                    Reconcile(FlightGlobals.FindVessel(id), true);
+                if (pending != null && pending.Transfer < 0) pending = null;
+            }
+            if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel?.id == id)
+                lastControl = now;
+        }
+
+        internal static bool Frozen(Guid id) => ClockClient.Paused && pending != null &&
+            pending.Transfer == ClockClient.Current?.Incident && pending.Vessel == id;
+
+        internal static void Tick(Wire.Frame frame)
+        {
+            if (pending != null)
+            {
+                if (pending.Transfer > 0 && frame.Incident != pending.Transfer &&
+                    frame.Revision >= pending.Transfer || pending.Transfer < 0 &&
+                    (ClockClient.Paused || !pending.CanTake(lastControl,LunaNetworkTime.UtcNow.Ticks)))
+                {
+                    pending = null;
+                    reconciled = null;
+                }
+                else if (pending.Transfer > 0 && HighLogic.LoadedSceneIsFlight) Reconcile(FlightGlobals.ActiveVessel, false);
+            }
+            if (frame.Incident != 0 || frame.Rate > 4) return;
+            var bytes = Sample(frame.Session, frame.Revision, false);
+            if (bytes != null) FlightChannel.Send(FuelState.Channel, bytes);
+        }
+
+        private static void Reconcile(Vessel v, bool acquiring)
+        {
+            var f = pending;
+            if (v == null || f == null || v.id != f.Vessel || !v.loaded || !FlightGlobals.ready ||
+                (!acquiring && reconciled == v)) return;
+            if (f.Transfer > 0 && !Frozen(v.id)) return;
+            if (f.Transfer < 0 && (!acquiring || ClockClient.Paused)) return;
+            if (!FuelTanks.Apply(v,f.Tanks)) return;
+            VesselResourceSystem.Singleton.RemoveVessel(v.id);
+            reconciled = v;
+            var check = FuelTanks.Capture(v);
+            bool exact = check != null && check.Length == f.Tanks.Length;
+            for (int i = 0; exact && i < check.Length; ++i)
+                exact = check[i].Part == f.Tanks[i].Part && check[i].Name == f.Tanks[i].Name &&
+                    check[i].Amount == f.Tanks[i].Amount;
+            LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R}"));
+            if (f.Transfer < 0) pending = null;
+        }
+    }
+}

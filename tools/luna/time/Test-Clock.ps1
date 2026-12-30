@@ -8,3 +8,7 @@ Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
 Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"
 if ([CrewTests]::Main()) { throw 'Shared input test failed' }
+Add-Type -Path "$PSScriptRoot\StageGate.cs","$PSScriptRoot\StageTests.cs"
+if ([StageTests]::Main()) { throw 'Stage test failed' }
+Add-Type -Path "$PSScriptRoot\FlightWire.cs","$PSScriptRoot\FlightWireTests.cs"
+if ([FlightWireTests]::Main()) { throw 'Tank or menu test failed' }

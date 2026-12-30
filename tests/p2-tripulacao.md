@@ -50,6 +50,6 @@ A última amostra do piloto e a leitura na pausa do sucessor passaram de 17,3057
 
 ## Limites e repetição
 
-T03 e T12 permanecem parciais. Os ensaios cobrem os comandos indicados acima e um motor padrão. Faltam dois computadores em rede com latência e perda, teclados físicos, os outros comandos mapeados, naves com tripulação, motores especiais, separação com mudança de veículo, uma queda do próprio servidor e a Lite completa. O código não retransmite cliques em menus de peças, eixos analógicos nem a interface dos mods. Um grupo de ação já configurado pode ser usado pelo teclado.
+T03 e T12 permanecem parciais. Os ensaios cobrem os comandos indicados acima e um motor padrão. Faltam dois computadores em rede com latência e perda, teclados físicos, os outros comandos mapeados, naves com tripulação, motores especiais, separação com mudança de veículo, uma queda do próprio servidor e a Lite completa. Naquela rodada o código ainda não retransmitia cliques nos menus, eixos analógicos ou interfaces dos mods. O [ensaio posterior](p2-pecas.md) cobre o menu de peças e compara as medições dos tanques no mesmo instante. Um grupo de ação já configurado pode ser usado pelo teclado.
 
 Para repetir, compile o cliente e o servidor conforme o [guia de tempo e pilotagem](../tools/luna/time/README.md). Preserve o isolamento do [roteiro para duas máquinas](dois-pcs.md). Os testes de teclado em memória verificam também repetição, troca de foco, prazo de validade, troca de sessão e reordenação.

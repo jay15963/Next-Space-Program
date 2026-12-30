@@ -24,7 +24,7 @@ Disponíveis em `.agents/skills` ao abrir o projeto no Codex com suporte a skill
 - [`$nsp-revisar-sincronia`](../.agents/skills/nsp-revisar-sincronia/SKILL.md) — revisar entradas, acoplagem, relógio e efeitos duplicados.
 - [`$nsp-ensaio`](../.agents/skills/nsp-ensaio/SKILL.md) — preparar uma sessão reproduzível e avaliar o alcance da evidência coletada.
 
-**Pesquisa externa** — No [catálogo da OpenAI](https://github.com/openai/skills/tree/main/skills/.curated), `gh-fix-ci` e `gh-address-comments` são úteis quando houver verificações remotas ou feedback de PR. O projeto [dotnet/skills](https://github.com/dotnet/skills/tree/main/plugins/dotnet-test) oferece `test-authoring`, `test-evidence` e `test-review` para a fase C#. Verifique a adequação ao runtime do candidato quando houver solução compilável. Essas skills externas não foram instaladas. O diretório local segue a [convenção de skills do Codex](https://developers.openai.com/codex/skills/).
+**Pesquisa externa** — No [catálogo da OpenAI](https://github.com/openai/skills/tree/main/skills/.curated), `gh-fix-ci` e `gh-address-comments` são úteis quando houver verificações remotas ou feedback de PR. O projeto [dotnet/skills](https://github.com/dotnet/skills/tree/main/plugins/dotnet-test) oferece `test-authoring`, `test-evidence` e `test-review` para a fase C#. Verifique a adequação ao runtime do LunaMultiplayer quando houver solução compilável. Essas skills externas não foram instaladas. O diretório local segue a [convenção de skills do Codex](https://developers.openai.com/codex/skills/).
 
 ## Revisão e continuidade
 

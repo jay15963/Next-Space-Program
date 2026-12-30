@@ -5,7 +5,7 @@ Objetivo • observar um voo em conjunto e conseguir desfazê-lo com segurança.
 ## Preparar
 
 - Usar instâncias descartáveis, campanha nova e cópia de segurança fora das pastas ativas. Nunca selecionar a carreira habitual.
-- A hospeda. B conecta. Anotar versões do candidato, jogo e perfil de mods, revisão de código e configuração física. Identificar máquinas só como A e B.
+- A hospeda. B conecta. Anotar versões do LunaMultiplayer, jogo e perfil de mods, revisão de código e configuração física. Identificar máquinas só como A e B.
 - Registrar antes do voo a data universal, taxa, partes, tripulação, recursos, contratos, saldos e eventos pendentes. Preparar estação-alvo, lançador com estágio controlável e alarme de B.
 - Registrar o custo de um voo solo de referência e a variação natural da simulação. Definir tolerâncias de posição, rotação e velocidade antes da execução. Não arredondar diferenças de identidade, contagem ou créditos.
 

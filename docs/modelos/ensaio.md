@@ -1,7 +1,7 @@
 # Resultado de ensaio
 
 - Cenário T, regras R, data e resultado (planejado, bloqueado, falhou ou passou)
-- Revisão do projeto, candidato, versão do KSP e perfil de mods
+- Revisão do projeto, revisão do Luna, versão do KSP e perfil de mods
 - Topologia real, participantes anônimos e condições de rede medidas ou simuladas
 - Estado inicial e tolerâncias definidas antes de executar
 - Ações em ordem, horário universal e origem por evento

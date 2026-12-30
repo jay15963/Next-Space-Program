@@ -106,12 +106,12 @@ Conectar três participantes, planejar manobra, observar um voo e conferir os av
 
 **Aceite** — Conferir cada recurso de R37, legibilidade no tema escuro, distâncias com unidades e espectador sem geração acidental de comandos.
 
-## T14 • Escolha da base
+## T14 • Viabilidade do LunaMultiplayer
 
 Cobre R39, R42.
 
-Executar o mesmo roteiro em candidatos isolados com versões identificadas, depois repetir com o conjunto relevante da Lite.
+Executar a mesma revisão do Luna em instalações isoladas de KSP 1.12.5 e Retooled 1.13, depois repetir com o conjunto relevante da Lite.
 
-**Aceite** — Comparação por evidência, desempenho observado e perdas. Registrar impedimentos. Um candidato sem execução mantém estado desconhecido.
+**Aceite** — Registrar desempenho, impedimentos e perdas por ambiente. O sucesso no controle não comprova suporte ao Retooled. Ambiente sem execução permanece inconclusivo.
 
 Para a primeira sessão integrada, siga o [roteiro de dois PCs](dois-pcs.md).

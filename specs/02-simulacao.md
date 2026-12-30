@@ -1,6 +1,6 @@
 # Desenho técnico proposto
 
-Esta é uma hipótese de trabalho. Os nomes de mensagens e estruturas são ilustrativos. Escolher como implementar somente depois de inspecionar o candidato. [Regras acordadas](01-regras.md) têm precedência.
+Esta é uma hipótese de trabalho. Os nomes de mensagens e estruturas são ilustrativos. Escolher como implementar somente depois de inspecionar o LunaMultiplayer. [Regras acordadas](01-regras.md) têm precedência.
 
 ## Responsabilidades e identidade
 

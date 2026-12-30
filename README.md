@@ -1,10 +1,10 @@
 # Next Space Program
 
-Multiplayer privado de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
+Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
 **Fase atual • preparação**
 
-O repositório contém decisões, propostas, testes planejados e instruções de trabalho. Não existe uma versão jogável do Next Space Program. Nenhuma base multiplayer foi escolhida. A partida de uso diário fica fora do projeto.
+O repositório contém decisões, propostas, testes planejados e instruções de trabalho. Não existe uma versão jogável do Next Space Program. A base escolhida é o [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer). A [compatibilidade com a Lite](docs/compatibilidade.md) ainda precisa ser testada. A partida de uso diário fica fora do projeto.
 
 ## Comece aqui
 
@@ -14,7 +14,7 @@ O repositório contém decisões, propostas, testes planejados e instruções de
 | Retomar uma tarefa com IA | [Regras de ouro](AGENTS.md) e [estado do projeto](STATUS.md) |
 | Entender a simulação e as falhas possíveis | [Proposta técnica](specs/02-simulacao.md) |
 | Planejar testes reproduzíveis | [Cenários de aceitação](tests/aceitacao.md) e [roteiro em dois PCs](tests/dois-pcs.md) |
-| Comparar candidatos e mods | [Compatibilidade](docs/compatibilidade.md) |
+| Consultar a base e os mods | [Compatibilidade](docs/compatibilidade.md) |
 | Saber o que vem depois | [Plano por etapas](docs/plano.md) e [decisões em aberto](docs/decisoes.md) |
 | Trabalhar com agentes | [Fluxo e skills](docs/agentes.md) |
 

@@ -71,8 +71,8 @@ Estas são as decisões do grupo. Os IDs mantêm a numeração do briefing. As c
 | R38 | Visual | Usar o tema escuro integrado ao ZTheme. | T13 |
 | R39 | Prioridade | Estabilidade, desempenho e integridade do save vêm primeiro. Acoplagem e sincronização são critérios de liberação. | T04, T10, T14 |
 | R40 | Launcher | Next Space Program é o nome do projeto e do inicializador. Conferir jogo, versões de mods e configurações relevantes antes de conectar. | T01 |
-| R41 | Escopo | Projetado para o Homestead Lite do grupo. Não há plano de distribuição pública. | T01 |
-| R42 | Base | Avaliar projetos de código aberto e adaptar os sistemas necessários. LunaMultiplayer é candidato inicial. A escolha requer testes comparáveis. | T14 |
+| R41 | Escopo | Projetado para o Homestead Lite do grupo. Repositório público e campanha privada entre amigos. | T01 |
+| R42 | Base | Usar o LunaMultiplayer como base e adaptar os sistemas necessários. Verificar a compatibilidade da Lite em instalações isoladas. | T14 |
 
 ## Exemplos de aceitação
 

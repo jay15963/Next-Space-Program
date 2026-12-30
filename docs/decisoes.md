@@ -12,6 +12,12 @@ As [42 regras](../specs/01-regras.md) são a referência do produto. Esta págin
 | Voltar de uma pausa de emergência | R36. Qualquer jogador conectado pode retomar. F5/F9 continuam exclusivos do host |
 | Entrada durante uso do FMRS | R35. Recusar, explicar e aguardar nova tentativa após aviso do host |
 
+## D06 • Base definida
+
+Por decisão do responsável pelo projeto, o Next Space Program usará o [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer). A versão 0.29.2 é a referência técnica inicial para P1. A escolha da base está encerrada. A revisão de implementação e a compatibilidade com Retooled ainda dependem dos testes [T01 e T14](../tests/aceitacao.md).
+
+O repositório é público. A campanha, as informações de conexão e os saves dos jogadores continuam privados.
+
 ## Pendências para a etapa correspondente
 
 | ID | Decisão pendente | O que testar ou propor |
@@ -21,6 +27,5 @@ As [42 regras](../specs/01-regras.md) são a referência do produto. Esta págin
 | D03 | Qual a área e a duração da proteção de saída? O que fazer com a mesma pista ocupada? | Medir ocupação, testar espera e pontos de saída distintos sem desativar colisões em voo. P5 |
 | D04 | Como recuperar uma sessão quando o próprio host cai? | Avaliar espera local e retomada pelo último estado íntegro. Não assumir migração de servidor. P2 |
 | D05 | FMRS pode repetir um estágio sem alterar a história compartilhada? | Pesquisa futura. A regra atual R35 continua valendo. P3 |
-| D06 | Qual base e versão serão adotadas? | Comparar em condições equivalentes usando [compatibilidade](compatibilidade.md). P1 |
 
 Registre decisões novas com [este modelo](modelos/decisao.md). Referencie as regras afetadas e preserve a razão de cada substituição.

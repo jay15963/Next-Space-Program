@@ -29,6 +29,38 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='private static bool CurrentlyWarping => WarpSystem.Singleton.CurrentSubspace == -1;'
             @{ $mark = "private static bool CurrentlyWarping => $c.Warping || WarpSystem.Singleton.CurrentSubspace == -1;" }
         }
+        'NetworkConnection.cs' {
+            $mark='MainSystem.NetworkState = ClientState.DisconnectRequested;'
+            @{ $mark = "$c.Leave(reason);`n                    $mark" }
+        }
+        'OrbitDriver_UpdateOrbit.cs' {
+            $mark='if (!driver.CheckDominantBody(driver.vessel.CoMD))'
+            @{ $mark = 'if (!LmpClient.Nsp.SoiBoundary.Check(driver, driver.vessel.CoMD))' }
+        }
+        'VesselPositionMessageSender.cs' {
+            $mark='if (!OrbitParametersAreOk(vessel)) return null;'
+            @{ $mark = 'if (!OrbitParametersAreOk(vessel) || LmpClient.Nsp.SoiBoundary.DeferPosition(vessel)) return null;' }
+        }
+        'VesselPositioner.cs' {
+            $mark='var lerpedBody = percentage < 0.5 ? update.Body : target.Body;'
+            $guard='if (LmpClient.Nsp.SoiBoundary.StaleFrame(vessel, target.KspOrbit, target.GameTimeStamp)) return;'
+            $swap='if (update.Body != target.Body) { update = target; percentage = 1; }'
+            @{ $mark = "$guard`n            $swap`n            $mark" }
+        }
+        'WindowsHandler.cs' {
+            $mark='Windows[i].OnGui();'
+            @{ $mark = "if (!LmpClient.Nsp.EmergencyPanel.Visible || !(Windows[i] is LmpClient.Windows.Status.StatusWindow)) $mark" }
+        }
+        'VesselResourceSystem.cs' {
+            $send='new RoutineDefinition(2500, RoutineExecution.Update, SendVesselResources)'
+            $read='new RoutineDefinition(2500, RoutineExecution.Update, ProcessVesselResources)'
+            $mark='MessageSender.SendVesselResources(FlightGlobals.ActiveVessel);'
+            @{
+                $send = $send.Replace('(2500,','(100,')
+                $read = $read.Replace('(2500,','(100,')
+                $mark = "if ($c.ReportResources(FlightGlobals.ActiveVessel)) $mark"
+            }
+        }
         default { throw 'Unexpected time source' }
     }
     foreach($entry in $hooks.GetEnumerator()) {

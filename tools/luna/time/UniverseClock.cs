@@ -14,6 +14,7 @@ namespace Nsp.Time
         private sealed class Player
         {
             internal long ControlSeq = -1, ReportSeq = -1;
+            internal bool InAtmosphere;
             internal double Alarm = double.PositiveInfinity, Fired = double.NegativeInfinity;
         }
 
@@ -30,6 +31,30 @@ namespace Nsp.Time
         public int Rate { get; private set; }
         public long Revision { get; private set; }
         public int Count => players.Count;
+        // 0x with players is an emergency, 0x without players is ordinary idle.
+        public long EmergencyId { get; private set; }
+        public bool Paused => EmergencyId != 0;
+
+        public void Emergency(double now)
+        {
+            Advance(now);
+            if (Count == 0) return;
+            ChangeRate(0);
+            EmergencyId = Revision;
+            SaveIfDue();
+        }
+
+        public bool Resume(string id, long seq, long incident, double now)
+        {
+            if (!Paused || incident != EmergencyId || id == null ||
+                !players.TryGetValue(id, out var player) || seq <= player.ControlSeq) return false;
+            Advance(now);
+            player.ControlSeq = seq;
+            EmergencyId = 0;
+            ChangeRate(1);
+            SaveIfDue();
+            return true;
+        }
         public double LastStopUt { get; private set; } = double.NaN;
         public double NextAlarmUt
         {
@@ -62,7 +87,7 @@ namespace Nsp.Time
             if (!players.ContainsKey(id))
             {
                 players.Add(id, new Player());
-                ChangeRate(1);
+                ChangeRate(Paused ? 0 : 1);
             }
             SaveIfDue();
         }
@@ -70,14 +95,18 @@ namespace Nsp.Time
         public void Leave(string id, double now)
         {
             Advance(now);
-            if (id != null && players.Remove(id)) ChangeRate(Count == 0 ? 0 : 1);
+            if (id != null && players.Remove(id))
+            {
+                if (Count == 0) EmergencyId = 0;
+                ChangeRate(Count == 0 || Paused ? 0 : 1);
+            }
             SaveIfDue();
         }
 
         // Every packet reports the nearest pending alarm (+Infinity clears it).
         // Rate 0 is a report, never an instruction to pause a populated world.
         public void Command(string id, long seq, long revision, int rate,
-                            double alarmUt, bool stop, double now)
+                            double alarmUt, bool stop, double now, bool inAtmosphere = false)
         {
             if (id == null || !players.TryGetValue(id, out var player) || seq < 0)
             {
@@ -95,6 +124,8 @@ namespace Nsp.Time
             if (report)
             {
                 player.ReportSeq = seq;
+                player.InAtmosphere = inAtmosphere;
+                if (inAtmosphere && Rate > 4) ChangeRate(1);
                 player.Alarm = alarmUt > player.Fired ? alarmUt : double.PositiveInfinity;
                 if (player.Alarm != oldAlarm && Revision == before) Revise(false);
             }
@@ -104,7 +135,15 @@ namespace Nsp.Time
             if ((stop || (rate >= 1 && rate <= 1000000)) && seq > player.ControlSeq)
             {
                 player.ControlSeq = seq;
+                if (Paused) { SaveIfDue(); return; }
                 int requested = stop ? 1 : rate;
+                // Reject on-rails warp before it can advance the shared UT.
+                // Preserve the current physical rate, including a slower 1x.
+                if (requested > 4)
+                {
+                    foreach (var p in players.Values)
+                        if (p.InAtmosphere) { rampOwner = null; SaveIfDue(); return; }
+                }
                 // Stock WarpTo requests successive steps a frame apart, before
                 // the first acknowledgement can return. Only the SAME client's
                 // uninterrupted increase may reuse its original revision.
@@ -179,7 +218,7 @@ namespace Nsp.Time
 
         private void ChangeRate(int rate)
         {
-            if (Rate > 1 && rate == 1) LastStopUt = Ut;
+            if (Rate > 1 && rate <= 1) LastStopUt = Ut;
             rampOwner = null;
             Rate = rate;
             Revise(true);

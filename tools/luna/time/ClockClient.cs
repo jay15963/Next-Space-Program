@@ -25,7 +25,15 @@ namespace LmpClient.Nsp
         private static long seq, pending;
         private static double received, offset, reportAt, announced, pendingAt;
         private static int applied;
-        private static bool metered;
+        private static bool metered, sentAtmosphere;
+
+        private static bool AtmosphericFlight()
+        {
+            var v = HighLogic.LoadedSceneIsFlight ? FlightGlobals.ActiveVessel : null;
+            return v != null && v.mainBody != null && v.mainBody.atmosphere &&
+                !v.LandedOrSplashed && v.situation != Vessel.Situations.PRELAUNCH &&
+                v.altitude < v.mainBody.atmosphereDepth;
+        }
 
         private static void ResetMeter()
         {
@@ -34,7 +42,9 @@ namespace LmpClient.Nsp
         }
         private static double Now => Watch.GetTimestamp() / (double)Watch.Frequency;
         internal static bool Active => active;
-        internal static bool Warping => active && (applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
+        internal static bool Warping => active && (Paused || applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
+        private static double loadingUntil;
+        private static bool Paused => frame != null && frame.Incident != 0;
         internal static bool HasClock => active && frame != null;
         internal static double Target
         {
@@ -52,6 +62,9 @@ namespace LmpClient.Nsp
         internal static void Start()
         {
             active = true;
+            loadingUntil = 0;
+            lastReported = Guid.Empty;
+            burning = false;
             lastMode = null;
             applying = dirty = lost = unavailable = false;
             applied = 1;
@@ -63,6 +76,7 @@ namespace LmpClient.Nsp
 
         internal static void End()
         {
+            EmergencyPanel.Release();
             AlarmBridge.Deactivate();
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
@@ -93,7 +107,19 @@ namespace LmpClient.Nsp
             return true;
         }
 
-        private static bool Playable => MainSystem.NetworkState == ClientState.Running &&
+        internal static void ChangingScene()
+        {
+            if (!HasClock || Paused || MainSystem.NetworkState != ClientState.Running) return;
+            // The KSP main thread can be blocked for seconds before the
+            // next Update. Announce this before the loading screen starts.
+            loadingUntil = Now + 20;
+            unavailable = true;
+            Send(1, 5, announced);
+        }
+
+        internal static void SceneReady() => loadingUntil = 0;
+
+        private static bool Playable => Now >= loadingUntil && MainSystem.NetworkState == ClientState.Running &&
             TimeWarp.fetch != null && (HighLogic.LoadedScene == GameScenes.SPACECENTER ||
             HighLogic.LoadedScene == GameScenes.TRACKSTATION ||
             (HighLogic.LoadedSceneIsFlight && FlightGlobals.ready));
@@ -105,7 +131,10 @@ namespace LmpClient.Nsp
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
             if (Math.Abs(announced - alarm) < 0.001) alarm = announced;
             var cmd = new Wire.Command { Session = frame.Session, Seq = ++seq,
-                Revision = frame.Revision, Rate = rate, Alarm = alarm, Reason = reason };
+                Revision = reason == Wire.Resume ? frame.Incident : frame.Revision, Rate = rate, Alarm = alarm, Reason = reason };
+            if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel != null)
+                cmd.Vessel = FlightGlobals.ActiveVessel.id;
+            cmd.InAtmosphere = sentAtmosphere = AtmosphericFlight();
             if (rate != 0 || reason != 0)
             {
                 if (pending == 0) pendingAt = Now;
@@ -143,6 +172,7 @@ namespace LmpClient.Nsp
         internal static void OnRate()
         {
             if (!active || applying || !Playable) return;
+            if (Paused) { Apply(1); EmergencyPanel.Hold(); return; }
             ResetMeter();
             int rate = Rate();
             if (!HasClock || lost || !Wire.Rate(rate))
@@ -162,7 +192,7 @@ namespace LmpClient.Nsp
 
         private static void Stop(string reason)
         {
-            if (!HasClock || applying) return;
+            if (!HasClock || applying || Paused) return;
             LunaLog.Log("NSP stop " + reason);
             if (TimeWarp.fetch != null) Apply(1);
             Send(1, reason == "alarm" ? 1 : 2, Deadline());
@@ -202,10 +232,59 @@ namespace LmpClient.Nsp
             finally { lastMode = TimeWarp.WarpMode; applying = false; }
         }
 
+        private static double nextResource;
+        private static bool burning;
+        private static Guid lastReported;
+
+        // Luna already ships a resource snapshot. Keep the idle cadence but
+        // shorten the last unreported stretch of a burn before a disconnect.
+        internal static bool ReportResources(Vessel vessel)
+        {
+            if (!Active) return true;
+            if (Paused) return false;
+            double now = Now;
+            bool powered = vessel.ctrlState != null && vessel.ctrlState.mainThrottle > 0.001f;
+            if (vessel.id == lastReported && !burning && !powered && now < nextResource) return false;
+            lastReported = vessel.id;
+            burning = powered;
+            nextResource = now + 2.5;
+            return true;
+        }
+
+        internal static void Leave(string reason)
+        {
+            if (HasClock && MainSystem.IsUnityThread)
+                Departure.Notify(reason, frame.Session, ++seq, frame.Revision);
+        }
+
+        internal static void Resume(long incident)
+        {
+            if (!Paused || incident != frame.Incident || !HasClock) return;
+            Send(1, Wire.Resume, announced);
+        }
+
         internal static void Tick()
         {
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
             double now = Now;
+            if (Paused)
+            {
+                if (!EmergencyPanel.Visible || Rate() != 1)
+                {
+                    if (TimeWarp.fetch != null) Apply(1);
+                    applied = 1;
+                    pending = 0;
+                }
+                EmergencyPanel.Show(frame);
+                if (now >= reportAt) Send(0, 0, announced);
+                return;
+            }
+            if (EmergencyPanel.Visible)
+            {
+                EmergencyPanel.Release();
+                pending = 0;
+                dirty = true;
+            }
             if (!Playable)
             {
                 ResetMeter();
@@ -228,7 +307,7 @@ namespace LmpClient.Nsp
             }
 
             double deadline = Deadline();
-            if (now >= reportAt || Math.Abs(deadline - announced) > 0.001)
+            if (now >= reportAt || Math.Abs(deadline - announced) > 0.001 || sentAtmosphere != AtmosphericFlight())
                 Send(0, 0, deadline);
             if (pending != 0) return;
             if (frame.Rate > 1 && Math.Max(Target, Planetarium.GetUniversalTime()) +

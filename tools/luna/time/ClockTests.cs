@@ -338,6 +338,157 @@ public static class ClockTests
         Check(c.Rate == 1, "Ramp overrode a deadline");
     }
 
+    private static void DropDuringWarp(string dir)
+    {
+        var c = Pair(dir);
+        long start = c.Revision;
+        c.Command("A", 1, start, 100, 150, false, 0);
+        c.Emergency(0.125);
+        long incident = c.EmergencyId;
+        Check(c.Paused && incident > start && c.Rate == 0, "Warp survived signal loss");
+        Near(c.Ut, 112.5);
+        Near(c.LastStopUt, 112.5);
+        // A queued auto-warp step, a local brake and a timeout must all keep 0x.
+        c.Command("A", 2, start, 1000, 150, false, 0.13);
+        c.Command("B", 1, c.Revision, 1, None, true, 0.14);
+        c.SafetyStop(2);
+        c.Leave("B", 30);
+        c.Tick(600);
+        Check(c.Count == 1 && c.EmergencyId == incident && c.Rate == 0, "Timeout cleared incident");
+        Near(c.Ut, 112.5);
+        Near(c.NextAlarmUt, 150);
+        Check(c.Resume("A", 3, incident, 600), "Survivor could not resume");
+        c.Command("A", 4, incident, 1000, 150, false, 600);
+        Check(!c.Paused && c.Rate == 1, "Delayed pre-resume warp was applied");
+        c.Tick(600.25);
+        Near(c.Ut, 112.75);
+    }
+
+    private static void RejoinWhilePaused(string dir)
+    {
+        var c = Pair(dir);
+        c.Emergency(1);
+        long incident = c.EmergencyId;
+        c.Leave("B", 2);
+        c.Join("B2", 20);
+        c.Join("C", 21);
+        c.Leave("A", 22);
+        c.Join("B2", 23);
+        c.Leave("B", 24);
+        Check(c.Count == 2 && c.Paused && c.Rate == 0 && c.EmergencyId == incident,
+              "Changing members resumed or replaced the incident");
+        Near(c.Ut, 101);
+        Check(!c.Resume("B", 80, incident, 25), "Disconnected seat resumed");
+        Check(!c.Resume("C", 1, c.Revision, 25), "Membership revision treated as incident");
+        Check(c.Resume("B2", 1, incident, 25), "Returning player could not resume");
+        c.Tick(26);
+        Near(c.Ut, 102);
+    }
+
+    private static void EmergencyToIdle(string dir)
+    {
+        var c = Pair(dir);
+        c.Emergency(1);
+        long incident = c.EmergencyId;
+        c.Leave("B", 3);
+        c.Leave("A", 4);
+        c.Emergency(5);
+        c.Tick(500);
+        Check(!c.Paused && c.Rate == 0 && c.Count == 0, "Empty host retained a live incident");
+        Near(c.Ut, 101);
+        c.Join("C", 600);
+        Check(!c.Paused && c.Rate == 1, "First join after an emergency did not start at 1x");
+        Check(!c.Resume("C", 1, incident, 600), "Previous incident resumed after idle");
+        c.Tick(601);
+        Near(c.Ut, 102);
+    }
+
+    private static void ConcurrentResume(string dir)
+    {
+        // The plugin serializes commands. Test both arrival orders at the same instant.
+        foreach (var first in new[] { "A", "C" })
+        {
+            var c = Pair(Path.Combine(dir, first));
+            string second = first == "A" ? "C" : "A";
+            c.Join("C", 0);
+            c.Join("D", 0);
+            c.Emergency(1);
+            long firstDrop = c.EmergencyId;
+            c.Leave("B", 2);
+            c.Emergency(3);
+            long secondDrop = c.EmergencyId;
+            c.Leave("D", 4);
+            Check(secondDrop > firstDrop, "Second loss reused the first incident");
+            Check(!c.Resume(first, 1, firstDrop, 5), "Old button resumed a new loss");
+            Check(c.Rate == 0 && c.Paused, "Second incident stopped waiting");
+            c.Command(first, 3, c.Revision, 50, None, false, 6);
+            Check(!c.Resume(first, 2, secondDrop, 6), "Old command bypassed sequence check");
+            Check(c.Resume(first, 4, secondDrop, 6), "First valid click failed");
+            long resumed = c.Revision;
+            Check(!c.Resume(second, 1, secondDrop, 6), "Concurrent click applied twice");
+            Check(!c.Resume(first, 4, secondDrop, 7), "Duplicate applied twice");
+            Check(!c.Resume(first, 5, secondDrop, 8), "Completed incident accepted fresh click");
+            Check(c.Revision == resumed && !c.Paused && c.Rate == 1, "Resume was not idempotent");
+            c.Tick(8);
+            Near(c.Ut, 103);
+        }
+    }
+
+    private static void AlarmsWhilePaused(string dir)
+    {
+        var c = Pair(dir);
+        c.Command("A", 1, c.Revision, 10, 110, false, 0);
+        c.Emergency(0.5);
+        long incident = c.EmergencyId;
+        c.Command("B", 2, c.Revision, 0, 107, false, 1);
+        c.Command("B", 1, c.Revision, 0, None, false, 2);
+        c.Command("A", 2, c.Revision, 0, 109, false, 3);
+        c.Tick(1000);
+        Near(c.Ut, 105);
+        Near(c.NextAlarmUt, 107);
+        Check(c.Rate == 0 && c.EmergencyId == incident, "Alarm edit released the pause");
+        Check(c.Resume("A", 3, incident, 1000), "Alarm edit invalidated the resume button");
+        c.Command("A", 4, c.Revision, 10, 109, false, 1000);
+        c.Tick(1000.5);
+        Check(c.Rate == 1, "First alarm skipped after resume");
+        Near(c.LastStopUt, 107);
+        Near(c.Ut, 107.3);
+        Near(c.NextAlarmUt, 109);
+        c.Command("B", 3, c.Revision, 100, 107, false, 1000.5);
+        c.Tick(1000.6);
+        Near(c.LastStopUt, 109);
+        Check(c.Rate == 1 && double.IsPositiveInfinity(c.NextAlarmUt), "Remaining alarm lost or replayed");
+    }
+
+    private static void AtmosphericFlight(string dir)
+    {
+        var c = Pair(dir);
+        c.Command("A", 2, c.Revision, 0, None, false, 0, true);
+        c.Command("B", 1, c.Revision, 1000000, None, false, 0);
+        c.Tick(1);
+        Check(c.Rate == 1, "Orbital jump before atmospheric veto");
+        Near(c.Ut, 101);
+        c.Command("B", 2, c.Revision, 4, None, false, 1);
+        c.Command("A", 1, c.Revision, 0, None, false, 1, false);
+        c.Command("B", 3, c.Revision, 5, None, false, 1);
+        c.Tick(2);
+        Check(c.Rate == 4, "Stale atmospheric exit or failed physical warp");
+        Near(c.Ut, 105);
+        c.Command("A", 3, c.Revision, 0, None, false, 2, false);
+        c.Command("B", 4, c.Revision, 100, None, false, 2);
+        Check(c.Rate == 100, "Atmospheric veto outlived exit");
+        c.Command("A", 4, c.Revision, 0, None, false, 2.1, true);
+        Check(c.Rate == 1, "Entry failed to interrupt rails");
+        Near(c.Ut, 115);
+        c.Emergency(3);
+        c.Command("B", 5, c.Revision, 4, None, false, 4);
+        Check(c.Paused && c.Rate == 0, "Flight bypassed emergency");
+        c.Leave("A", 5);
+        Check(c.Resume("B", 6, c.EmergencyId, 5), "Resume failed");
+        c.Command("B", 7, c.Revision, 50, None, false, 5);
+        Check(c.Rate == 50, "Departed pilot left a veto");
+    }
+
     public static int Main(string[] args)
     {
         string root = Path.Combine(args.Length == 0 ? Path.GetTempPath() : args[0],
@@ -347,7 +498,9 @@ public static class ClockTests
             foreach (var test in new Action<string>[] { EmptyWorld, Restart, Control, Arbitration,
                                                          Alarms, EqualAndLateAlarms, SafeUpdates, Corrupt, SafetyStop,
                                                          SafetyAndLimits, ReductionAndIncrease, CommandAtDeadline,
-                                                         MembershipAtWarp, AutomaticRamp })
+                                                         MembershipAtWarp, AutomaticRamp, DropDuringWarp,
+                                                         RejoinWhilePaused, EmergencyToIdle, ConcurrentResume,
+                                                         AlarmsWhilePaused, AtmosphericFlight })
             {
                 test(Path.Combine(root, test.Method.Name));
                 Console.WriteLine("PASS " + test.Method.Name);

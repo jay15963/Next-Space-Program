@@ -41,6 +41,12 @@ $observerSources = @(
     'Systems\VesselDecoupleSys\VesselDecouple.cs'
 )
 $clockSources = @(
+    'Harmony\OrbitDriver_UpdateOrbit.cs'
+    'Network\NetworkConnection.cs'
+    'Systems\VesselPositionSys\ExtensionMethods\VesselPositioner.cs'
+    'Systems\VesselPositionSys\VesselPositionMessageSender.cs'
+    'Systems\VesselResourceSys\VesselResourceSystem.cs'
+    'Windows\WindowsHandler.cs'
     'Systems\ModApi\ModApiMessageHandler.cs'
     'Systems\Warp\WarpEvents.cs'
     'Systems\Warp\WarpSystem.cs'
@@ -106,7 +112,7 @@ if ($ObserverPrototype) {
 }
 if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
-    foreach ($name in 'Wire','AlarmBridge','ClockClient') {
+    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }
 }

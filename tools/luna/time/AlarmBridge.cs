@@ -15,6 +15,8 @@ namespace LmpClient.Nsp
             if (stop == null) throw new ArgumentNullException(nameof(stop));
             if (notify == null)
             {
+                GameEvents.onGameSceneLoadRequested.Add(listener.Loading);
+                GameEvents.onLevelWasLoadedGUIReady.Add(listener.Ready);
                 GameEvents.onAlarmTriggered.Add(listener.Triggered);
                 GameEvents.onAlarmRemoved.Add(listener.Removed);
                 GameEvents.onVesselSOIChanged.Add(listener.ChangedBody);
@@ -26,6 +28,8 @@ namespace LmpClient.Nsp
         {
             if (notify == null) return;
             notify = null;
+            GameEvents.onGameSceneLoadRequested.Remove(listener.Loading);
+            GameEvents.onLevelWasLoadedGUIReady.Remove(listener.Ready);
             GameEvents.onAlarmTriggered.Remove(listener.Triggered);
             GameEvents.onAlarmRemoved.Remove(listener.Removed);
             GameEvents.onVesselSOIChanged.Remove(listener.ChangedBody);
@@ -58,6 +62,9 @@ namespace LmpClient.Nsp
             }
             return earliest;
         }
+
+        private void Loading(GameScenes _) => ClockClient.ChangingScene();
+        private void Ready(GameScenes _) => ClockClient.SceneReady();
 
         private void Removed(uint id) => sent.Remove(id);
 

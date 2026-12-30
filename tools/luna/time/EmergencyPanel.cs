@@ -1,0 +1,220 @@
+using System;
+using System.Linq;
+using LmpClient.Systems.Lock;
+using LmpClient.Systems.SettingsSys;
+using LmpClient.VesselUtilities;
+using UnityEngine;
+using Wire = global::Nsp.Time.Wire;
+
+namespace LmpClient.Nsp
+{
+    // Lives across scene changes. Input, networking and the warning must
+    // still run when the physics clock (and therefore FixedUpdate) stops.
+    internal sealed class EmergencyPanel : MonoBehaviour
+    {
+        private const string Block = "NSP.Emergency";
+        private static EmergencyPanel panel;
+        private Wire.Frame state;
+        private string action, status;
+        private bool switching, claimed;
+        private float retry, started;
+        internal static bool Visible => panel != null && panel.state != null;
+
+        internal static void Show(Wire.Frame frame)
+        {
+            if (panel == null)
+            {
+                var host = new GameObject("NSP Emergency");
+                DontDestroyOnLoad(host);
+                panel = host.AddComponent<EmergencyPanel>();
+            }
+            if (panel.state == null || frame.Incident != panel.state.Incident)
+            {
+                panel.action = panel.status = null;
+                panel.claimed = panel.switching = false;
+                LunaLog.Log($"NSP pause #{frame.Incident} UT={frame.Ut:F6}");
+            }
+            panel.state = frame;
+            Hold();
+        }
+
+        internal static void Hold()
+        {
+            if (!Visible || !HighLogic.LoadedSceneIsGame) return;
+            if (InputLockManager.GetControlLock(Block) == ControlTypes.None)
+                InputLockManager.SetControlLock(ControlTypes.All, Block);
+            UnityEngine.Time.timeScale = 0;
+            if (Planetarium.fetch != null && Math.Abs(Planetarium.GetUniversalTime() - panel.state.Ut) > 0.000001)
+                Planetarium.SetUniversalTime(panel.state.Ut);
+        }
+
+        internal static void Release()
+        {
+            if (!Visible) return;
+            LunaLog.Log($"NSP resume #{panel.state.Incident}");
+            panel.state = null;
+            InputLockManager.RemoveControlLock(Block);
+            UnityEngine.Time.timeScale = 1;
+            Destroy(panel.gameObject);
+            panel = null;
+        }
+
+        private void LateUpdate() => Hold();
+
+        private void Update()
+        {
+            if (state == null) return;
+            Hold();
+            string selected = action;
+            action = null;
+            if (selected == "resume") ClockClient.Resume(state.Incident);
+            if (selected == "wait") status = "Aguardando. A partida continua pausada.";
+            try
+            {
+                if (selected == "take") SelectVessel();
+                if (switching) CheckOwnership();
+            }
+            catch (Exception ex)
+            {
+                LunaLog.LogWarning("NSP takeover unavailable: " + ex.GetType().Name);
+                Failed("Não foi possível assumir agora. A partida continua pausada.");
+            }
+        }
+
+        private void Failed(string message)
+        {
+            status = message;
+            switching = claimed = false;
+        }
+
+        private void SelectVessel()
+        {
+            Guid id = state.Vessel;
+            if (id == Guid.Empty || switching) return;
+            var v = FlightGlobals.FindVessel(id);
+            if (v == null)
+            {
+                Failed("Nave ainda não sincronizada. Tente novamente.");
+                return;
+            }
+            var owner = LockSystem.LockQuery.GetControlLockOwner(id);
+            if (!string.IsNullOrEmpty(owner) && owner != SettingsSystem.CurrentSettings.PlayerName)
+            {
+                Failed("O controle continua ocupado. Aguarde a liberação ou a volta do piloto.");
+                return;
+            }
+            retry = started = UnityEngine.Time.realtimeSinceStartup;
+            switching = true;
+            status = "Aguardando a confirmação de controle do servidor…";
+            if (HighLogic.LoadedSceneIsFlight)
+            {
+                if (FlightGlobals.ActiveVessel != v && !FlightGlobals.SetActiveVessel(v))
+                    Failed("Troca de nave indisponível neste voo. A pausa foi mantida.");
+                return;
+            }
+            if (HighLogic.LoadedScene != GameScenes.SPACECENTER &&
+                HighLogic.LoadedScene != GameScenes.TRACKSTATION)
+            {
+                Failed("Volte ao centro espacial ou à estação de rastreio para assumir.");
+                return;
+            }
+            var game = HighLogic.CurrentGame.Updated();
+            var ships = game.flightState.protoVessels;
+            int index = ships.FindIndex(p => p != null && p.vesselID == id);
+            if (index < 0 || ships.Count(p => p != null && p.vesselID == id) != 1)
+            {
+                Failed("Não foi possível identificar a nave com segurança.");
+                return;
+            }
+            FlightDriver.StartAndFocusVessel(game, index);
+        }
+
+        private void CheckOwnership()
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (now - started > 20)
+            {
+                Failed("Controle não confirmado. Aguarde a sincronização e tente novamente.");
+                return;
+            }
+            var id = state.Vessel;
+            if (!HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel == null ||
+                FlightGlobals.ActiveVessel.id != id || now < retry) return;
+            retry = now + 0.6f;
+            if (LockSystem.LockQuery.ControlLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName))
+            {
+                if (VesselCommon.IsSpectating) return;
+                claimed = true;
+                switching = false;
+                status = "Controle confirmado. Confira a potência dos motores ao retomar.";
+                LunaLog.Log("NSP takeover confirmed");
+                return;
+            }
+            if (string.IsNullOrEmpty(LockSystem.LockQuery.GetControlLockOwner(id)))
+                LockSystem.Singleton.AcquireControlLock(id);
+        }
+
+        private static void Fill(Rect area, Color color)
+        {
+            GUI.color = color;
+            GUI.DrawTexture(area, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        private void OnGUI()
+        {
+            if (state == null || !HighLogic.LoadedSceneIsGame) return;
+            int depth = GUI.depth;
+            Color original = GUI.color;
+            bool enabled = GUI.enabled;
+            Matrix4x4 previous = GUI.matrix;
+            try
+            {
+                GUI.depth = -10000;
+                GUI.enabled = true;
+                GUI.matrix = Matrix4x4.identity;
+                Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.01f,0.02f,0.05f,0.76f));
+                float s = Mathf.Min(Screen.width / 790f, Screen.height / 430f, 1.42f);
+                GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - s * 740) / 2,
+                    (Screen.height - s * 374) / 2, 0), Quaternion.identity, new Vector3(s,s,1));
+                Fill(new Rect(0,0,740,374), new Color(.055f,.09f,.14f,1));
+                var gold = new Color(1,.69f,.25f);
+                Fill(new Rect(0,0,740,6), gold);
+                var label = new GUIStyle(GUI.skin.label) { richText=false, wordWrap=true, fontSize=14 };
+                label.normal.textColor = gold;
+                GUI.Label(new Rect(32,21,675,23), "NEXT SPACE PROGRAM     /     EMERGÊNCIA EM VOO", label);
+                label.fontSize = 36;
+                label.fontStyle = FontStyle.Bold;
+                label.normal.textColor = Color.white;
+                GUI.Label(new Rect(30,49,680,56), "Partida pausada", label);
+                label.fontSize = 18;
+                label.fontStyle = FontStyle.Normal;
+                string name = string.IsNullOrEmpty(state.Missing) ? "um jogador" : state.Missing;
+                GUI.Label(new Rect(32,109,675,62), state.Returned ?
+                    name + " voltou. Combinem quem vai pilotar antes de retomar." :
+                    "Perdemos a conexão com " + name + ". Aguardando o retorno do jogador.", label);
+                GUI.Label(new Rect(32,169,676,73),
+                    "Se a queima continuar sem piloto, a missão pode ser perdida. Antes de retomar, espere o piloto voltar ou assuma a nave.", label);
+                label.fontSize = 16;
+                label.normal.textColor = gold;
+                GUI.Label(new Rect(32,237,675,54), status ?? (state.Vessel == Guid.Empty ?
+                    "O servidor não identificou uma nave sob controle desse jogador." :
+                    "Assumir a nave mantém a pausa até alguém escolher retomar."), label);
+                var button = new GUIStyle(GUI.skin.button) { fontSize=16, fontStyle=FontStyle.Bold };
+                if (GUI.Button(new Rect(32,301,164,46), "Aguardar", button)) action = "wait";
+                GUI.enabled = !switching && !claimed && state.Vessel != Guid.Empty;
+                if (GUI.Button(new Rect(209,301,200,46), claimed ? "Nave assumida" : "Assumir nave", button)) action = "take";
+                GUI.enabled = !switching;
+                if (GUI.Button(new Rect(422,301,286,46), claimed || state.Returned ?
+                    "Retomar em 1×" : "Retomar mesmo assim", button)) action = "resume";
+            }
+            finally
+            {
+                GUI.matrix = previous;
+                GUI.enabled = enabled;
+                GUI.color = original;
+                GUI.depth = depth;
+            }
+        }
+    }
+}

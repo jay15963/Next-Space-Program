@@ -10,7 +10,7 @@ public static class WireTests
 
     private static Wire.Command Command() => new Wire.Command {
         Session = 637123456789012345, Seq = 4294967301, Revision = 13,
-        Rate = 50, Reason = 0, Alarm = 124.125
+        Rate = 50, Reason = 0, Alarm = 124.125, Vessel = Guid.NewGuid(), InAtmosphere = true
     };
 
     private static Wire.Frame Frame() => new Wire.Frame {
@@ -48,16 +48,18 @@ public static class WireTests
     private static void RoundTrip()
     {
         var c = Command();
-        Lengths<Wire.Command>(c.Encode(), 40, Wire.Command.Parse, x =>
+        Lengths<Wire.Command>(c.Encode(), 57, Wire.Command.Parse, x =>
             x.Session == c.Session && x.Seq == c.Seq && x.Revision == c.Revision &&
-            x.Rate == c.Rate && x.Reason == c.Reason && x.Alarm == c.Alarm);
+            x.Vessel == c.Vessel && x.InAtmosphere && x.Rate == c.Rate && x.Reason == c.Reason && x.Alarm == c.Alarm);
         var f = Frame();
-        Lengths<Wire.Frame>(f.Encode(), 72, Wire.Frame.Parse, x =>
+        Lengths<Wire.Frame>(f.Encode(), 161, Wire.Frame.Parse, x =>
             x.Session == f.Session && x.Serial == f.Serial && x.Revision == f.Revision &&
             x.Ack == f.Ack && x.Ticks == f.Ticks && x.Ut == f.Ut && x.Alarm == f.Alarm &&
-            x.LastStop == f.LastStop && x.Rate == f.Rate && x.Players == f.Players);
-        Check(Wire.Command.Parse(f.Encode(), 72) == null && Wire.Frame.Parse(c.Encode(), 40) == null,
+            x.LastStop == f.LastStop && x.Rate == f.Rate && x.Players == f.Players &&
+            x.Incident == 0 && x.Vessel == Guid.Empty && !x.Returned && x.Missing == "");
+        Check(Wire.Command.Parse(f.Encode(), Wire.FrameBytes) == null && Wire.Frame.Parse(c.Encode(), 57) == null,
               "Accepted a packet in the opposite direction");
+        Check(Wire.Frame.Parse(new byte[72], 72) == null, "Accepted v1 clock frame");
     }
 
     private static void CheckCommand(Action<Wire.Command> edit, bool valid, string label)
@@ -94,7 +96,7 @@ public static class WireTests
         }
         CheckFrame(f => f.Players = 0, false, "empty host has no recipients");
         CheckFrame(f => f.Players = int.MinValue, false, "negative players");
-        for (int n = -1; n <= 6; n++)
+        for (int n = -1; n <= 8; n++)
             CheckCommand(c => c.Reason = n, n >= 0 && n <= 5, "reason " + n);
         foreach (int n in new[] { 1, 2, 3, 4, 5, 10, 50, 100, 1000, 10000, 100000, 1000000 })
         {
@@ -132,12 +134,62 @@ public static class WireTests
         CheckFrame(x => x.LastStop = x.Ut + 0.125, false, "future stop");
     }
 
+    private static void EmergencyCommands()
+    {
+        Check(Wire.Channel == "NSP.Clock.2" && Wire.Leaving == 6 && Wire.Resume == 7,
+              "Unexpected emergency protocol identifiers");
+        foreach (int reason in new[] { Wire.Leaving, Wire.Resume })
+        {
+            var c = Command();
+            c.Reason = reason;
+            c.Rate = 1;
+            c.Revision = 4294967305;
+            c.Alarm = double.PositiveInfinity;
+            Lengths<Wire.Command>(c.Encode(), 57, Wire.Command.Parse, x =>
+                x.Reason == reason && x.Rate == 1 && x.Revision == c.Revision &&
+                x.Session == c.Session && x.Seq == c.Seq && double.IsPositiveInfinity(x.Alarm));
+            foreach (int rate in new[] { 0, 2, 100, 1000000 })
+                CheckCommand(x => { x.Reason = reason; x.Rate = rate; }, false, "invalid emergency rate");
+        }
+        CheckCommand(x => { x.Reason = Wire.Resume; x.Rate = 1; x.Revision = 0; }, false, "missing incident");
+        CheckCommand(x => { x.Reason = 8; x.Rate = 1; }, false, "unknown emergency command");
+    }
+
+    private static void EmergencyFrames()
+    {
+        var f = Frame();
+        f.Rate = 0;
+        f.Incident = 4294967305;
+        f.Revision = f.Incident + 2;
+        f.Vessel = new Guid("12345678-90ab-cdef-1234-567890abcdef");
+        f.Missing = "Sônia 02";
+        foreach (bool returned in new[] { false, true })
+        {
+            f.Returned = returned;
+            Lengths<Wire.Frame>(f.Encode(), 161, Wire.Frame.Parse, x =>
+                x.Incident == f.Incident && x.Revision == f.Revision && x.Rate == 0 &&
+                x.Returned == returned && x.Missing == f.Missing && x.Vessel == f.Vessel &&
+                x.Ut == f.Ut && x.Alarm == f.Alarm && x.LastStop == f.LastStop);
+        }
+        f.Missing = new string('Z', 64);
+        var truncated = Wire.Frame.Parse(f.Encode(), Wire.FrameBytes);
+        Check(truncated != null && truncated.Missing == new string('Z', 32), "Unbounded missing name");
+        CheckFrame(x => { x.Incident = x.Revision; x.Rate = 0; }, true, "incident without a vessel");
+        CheckFrame(x => { x.Incident = -1; x.Rate = 0; }, false, "negative incident");
+        CheckFrame(x => { x.Incident = x.Revision + 1; x.Rate = 0; }, false, "future incident");
+        CheckFrame(x => { x.Incident = 1; x.Rate = 1; }, false, "incident at normal speed");
+        CheckFrame(x => x.Incident = 1, false, "incident during warp");
+        CheckFrame(x => x.Rate = 0, false, "pause without an incident");
+    }
+
     public static int Main()
     {
         RoundTrip();
         IntegerLimits();
         Times();
-        Console.WriteLine("PASS Wire round trips, lengths, counters, rates and clock sentinels");
+        EmergencyCommands();
+        EmergencyFrames();
+        Console.WriteLine("PASS Wire round trips, lengths, counters, rates, sentinels and emergency messages");
         return 0;
     }
 }

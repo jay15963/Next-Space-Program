@@ -22,12 +22,35 @@ namespace Nsp.Time
         {
             internal long Session, Ack;
             internal double LastSeen;
-            internal bool Ready;
+            internal bool Ready, Leaving, Interrupted;
+            internal Guid ActiveVessel;
+            // Loading a flight from KSC blocks the main thread. Keep the
+            // short watchdog for a pilot already flying. A real disconnect
+            // bypasses both grace periods in OnClientDisconnect.
+            internal double Deadline => LastSeen + (ActiveVessel == Guid.Empty ? 8 : 2);
             internal string Key => Session.ToString(CultureInfo.InvariantCulture);
         }
         private readonly object gate = new object();
         private readonly Dictionary<ClientStructure, Seat> seats = new Dictionary<ClientStructure, Seat>();
         private UniverseClock clock;
+        private string missing;
+        private Guid vessel;
+
+        private void Interrupt(ClientStructure client, Seat seat, double now)
+        {
+            if (seat.Interrupted || seat.Leaving || seats.Count < 2) return;
+            seat.Interrupted = true;
+            missing = client.PlayerName;
+            vessel = global::Server.System.LockSystem.LockQuery.GetAllControlLocks(missing)
+                .Select(l => l.VesselId).FirstOrDefault();
+            // The control lock can be released in a scene transition. Only
+            // fall back to a vessel the server still assigns to this client.
+            if (vessel == Guid.Empty && seat.ActiveVessel != Guid.Empty &&
+                global::Server.System.LockSystem.LockQuery.UpdateLockBelongsToPlayer(seat.ActiveVessel, missing))
+                vessel = seat.ActiveVessel;
+            clock.Emergency(now);
+            Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
+        }
         private long session = DateTime.UtcNow.Ticks, serial, sent = -1;
         private double next;
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -85,16 +108,28 @@ namespace Nsp.Time
             {
                 if (clock == null || !seats.TryGetValue(client, out var seat)) return;
                 CheckTimeout(Now);
+                Interrupt(client, seat, Now);
                 seats.Remove(client);
                 clock.Leave(seat.Key, Now);
                 Publish(Now);
             }
         }
 
-        private bool Ready(double now) => seats.Values.All(s => s.Ready && now - s.LastSeen <= 2);
+        private bool Ready(double now) => seats.Values.All(s => s.Ready && !s.Leaving && now - s.LastSeen <= 2);
 
         private void CheckTimeout(double now)
         {
+            // A simultaneous scheduling stall must not replace the pilot
+            // that triggered the warning. Confirmed disconnects are separate.
+            if (clock.Paused) return;
+            var overdue = seats.Where(p => p.Value.Ready && !p.Value.Interrupted &&
+                !p.Value.Leaving && now > p.Value.Deadline)
+                .OrderBy(p => p.Value.Deadline).FirstOrDefault();
+            if (overdue.Value != null)
+            {
+                Interrupt(overdue.Key, overdue.Value, overdue.Value.Deadline);
+                if (clock.Paused) return;
+            }
             if (clock.Rate <= 1 || Ready(now)) return;
             clock.SafetyStop(Math.Min(now, seats.Values.Min(s => s.LastSeen) + 2));
             Log($"safety stop, unresponsive client");
@@ -129,12 +164,14 @@ namespace Nsp.Time
                 if (clock == null || c == null || !seats.TryGetValue(client, out var seat) ||
                     c.Session != seat.Session) return;
                 double now = Now;
+                if (c.Seq > seat.Ack && (c.Reason == 5 || c.Reason == Wire.Leaving))
+                    seat.Ready = false;
                 CheckTimeout(now);
                 if (c.Seq <= seat.Ack)
                 {
-                    if (c.Reason != 0 || c.Rate == 1 || (c.Rate > 1 && c.Rate < clock.Rate))
+                    if (c.Reason < Wire.Leaving && (c.Reason != 0 || c.Rate == 1 || (c.Rate > 1 && c.Rate < clock.Rate)))
                     {
-                        clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, c.Reason != 0, now);
+                        clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, c.Reason != 0, now, c.InAtmosphere);
                         if (sent != clock.Revision) Publish(now);
                     }
                     return;
@@ -142,8 +179,25 @@ namespace Nsp.Time
                 seat.Ack = c.Seq;
                 seat.LastSeen = now;
                 seat.Ready = c.Reason != 5;
+                if (seat.Ready && !clock.Paused) seat.ActiveVessel = c.Vessel;
+                if (seat.Interrupted && !clock.Paused) seat.Interrupted = false;
+                if (c.Reason == Wire.Leaving)
+                {
+                    seat.Leaving = true;
+                    clock.SafetyStop(now);
+                    Log($"voluntary departure session={seat.Session}");
+                    Publish(now);
+                    return;
+                }
+                if (c.Reason == Wire.Resume)
+                {
+                    if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
+                        Log($"resumed incident={c.Revision} ut={clock.Ut:F6}");
+                    Publish(now);
+                    return;
+                }
                 bool stop = c.Reason != 0 || (c.Rate > 1 && !Ready(now));
-                clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, stop, now);
+                clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, stop, now, c.InAtmosphere);
                 if (c.Rate != 0 || stop || sent != clock.Revision)
                 {
                     Log($"command rate={c.Rate} reason={c.Reason} acceptedRate={clock.Rate} seq={c.Seq}");
@@ -162,12 +216,15 @@ namespace Nsp.Time
             sent = clock.Revision;
             next = now + (clock.Rate > 1 ? 0.05 : 0.25);
             serial++;
+            bool back = clock.Paused && seats.Any(p => p.Key.PlayerName == missing &&
+                !p.Value.Leaving && p.Value.Ready && now - p.Value.LastSeen < 2);
             foreach (var pair in seats)
             {
                 var f = new Wire.Frame {
                     Session = pair.Value.Session, Serial = serial, Revision = sent, Ack = pair.Value.Ack,
                     Ticks = ticks, Ut = clock.Ut, Alarm = clock.NextAlarmUt, LastStop = clock.LastStopUt,
-                    Rate = clock.Rate, Players = clock.Count
+                    Rate = clock.Rate, Players = clock.Count, Incident = clock.EmergencyId,
+                    Vessel = clock.Paused ? vessel : Guid.Empty, Missing = clock.Paused ? missing : null, Returned = back
                 };
                 var data = ServerContext.ServerMessageFactory.CreateNewMessageData<ModMsgData>();
                 data.ModName = Wire.Channel;

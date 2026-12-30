@@ -36,3 +36,20 @@ O build normal preserva o consentimento, a rede e os padrões do Luna. Não há 
 - `node tools/luna/measure-session.mjs controle.log original.log corrigido.log` compara registros KSP.log completos de sessões individuais. Use o controle como primeiro argumento. A ferramenta só exibe métricas e não modifica arquivos. A contagem de ajustes representa tentativas registradas. A sequência de entrada exige inicialização, handshake, início da partida, interface do KSC e atualização posterior.
 - O valor `testedSerializer` indica a presença de um registro de sucesso do adaptador exclusivo do Retooled. Em 1.12.5, o Luna usa a verificação original e esse valor fica falso.
 - Os resultados não atestam voo próximo, compatibilidade da Lite inteira, suporte entre PCs ou segurança para um save real.
+
+## Protótipo opcional de acoplagem
+
+Para compilar o cliente com a correção, use uma nova pasta em `$params.Output` e execute `./tools/luna/Build-Client.ps1 @params -DockingPrototype`. A opção gera três fontes modificadas apenas na saída. O [adaptador](NspDocking.cs) aguarda as duas portas recíprocas em estados complementares por duas observações de física antes de enviar a união. Quando a divisão termina, ele atualiza os encaixes livres. No receptor, usa a ação nativa da porta quando há um par válido e preserva o caminho do Luna para outros tipos de peça.
+
+O envio pode expirar em cinco segundos ou ser cancelado por mudança de cena, permissão ou composição. Não há transação no servidor. Veja [limitações e medições](../../tests/p1-acoplagem.md). Manter o protótipo fora de campanhas.
+
+```powershell
+pwsh -NoProfile -File tools/luna/Test-Docking.ps1
+node --test tools/luna/tests/clock-pair.test.mjs tools/luna/tests/check-parts.test.mjs
+node tools/luna/clock-pair.mjs observador.csv piloto.csv 12054 12102
+node tools/luna/check-parts.mjs piloto.trace 11.12.13.14.15.16
+```
+
+- Os dois primeiros comandos são testes isolados. Os dois últimos exigem telemetria privada do ensaio e os limites ou IDs reais da coleta. Nenhum comando inicia o jogo.
+- CSV sem cabeçalho por cliente, com ponto decimal. Os campos são tempo monotônico em segundos na mesma máquina, quadro, cena (`SPACECENTER` ou `FLIGHT`), tempo universal do KSP em segundos, subespaço, fator de warp, escala de tempo e erro de relógio local em segundos.
+- Cada amostra de peças segue o formato `12.300 UT=90.000 nave:ORBITING:True:False:120000:210:11.12.13`. Repetir o grupo por nave, separado por espaço. O último campo contém os IDs de voo. O verificador retorna código 1 se qualquer amostra tiver peças repetidas, extras ou ausentes. Usar um cenário isolado com o conjunto de peças conhecido. O instrumento que cria e move as sondas permanece apenas no laboratório.

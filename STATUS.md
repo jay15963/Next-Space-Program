@@ -1,19 +1,19 @@
 # Estado do projeto
 
-**P1 • compatibilidade inicial demonstrada em um PC**
+**P1 • cliente experimental e acoplagem em laboratório local**
 
-O [ensaio do Retooled](tests/p1-retooled.md) usou dois clientes 1.13.0.11134 e um 1.12.5.3190 no mesmo servidor local do Luna 0.29.2. Houve conexão, lançamento e reconexão em Sandbox com peças padrão. A campanha habitual não participou do ensaio.
+O [primeiro ensaio](tests/p1-retooled.md) validou entrada, lançamento e reconexão com dois clientes Retooled e um KSP 1.12.5. No [ensaio de acoplagem](tests/p1-acoplagem.md), duas instâncias Retooled completaram três uniões em Sandbox. O arquivo salvo voltou com as seis peças e as portas acopladas após reiniciar o servidor.
 
 | Área | Estado |
 |---|---|
 | Produto | [42 regras](specs/01-regras.md) e [decisões abertas](docs/decisoes.md) |
 | Base | LunaMultiplayer 0.29.2, revisão definida em D06 |
-| Implementação | [Adaptador e compilação](tools/luna/README.md). Servidor original. Sem launcher próprio |
-| Evidência | T01 e T14 parciais. Sete testes isolados da condição de compatibilidade. T02, T03 e T04 ainda sem aceite |
-| Alvo | Manter o Retooled em laboratório. A [Lite completa](docs/compatibilidade.md) segue sem validação multiplayer |
+| Implementação | [Cliente experimental](tools/luna/README.md), correção de portas opcional. Sem launcher próprio |
+| Evidência | T01 e T14 parciais. T02 medido somente em 1×. T04 falha durante as transições no observador. T03 sem aceite |
+| Alvo | Manter Retooled em laboratório. A [Lite completa](docs/compatibilidade.md) segue sem validação multiplayer |
 
 ## Próximo passo
 
-Repetir sem carga concorrente de disco e comparar com dois PCs. Medir tempo e acoplagem antes de combinar mods do Homestead. Investigar a resolução de XML, a normalização de DiscoveryInfo e a diferença entre correção local de relógio e atraso de rede. Ver [plano](docs/plano.md).
+Garantir que o observador sempre veja as mesmas seis peças, inclusive durante a separação e a união. Proteger a gravação no servidor contra interrupções entre a remoção da nave menor e o backup da principal. Repetir em dois PCs. Tratar a diferença de relógio na entrada em voo antes de implementar os alarmes globais. Ver [plano](docs/plano.md).
 
-Não usar a instalação principal nem um save de campanha para essas provas. O adaptador não implementa o tempo compartilhado, os comandos simultâneos ou a restauração global do Next Space Program.
+A campanha e a instalação de uso diário ficam fora dos ensaios. A versão atual ainda não implementa tempo compartilhado, comandos simultâneos nem restauração global.

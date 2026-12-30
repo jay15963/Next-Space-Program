@@ -13,7 +13,7 @@ function readDirectory(dir) {
   for (const entry of readdirSync(new URL('../' + dir, import.meta.url), { withFileTypes: true })) {
     const path = dir + entry.name
     if (entry.isDirectory()) readDirectory(path + '/')
-    else if (entry.isFile() && /\.(md|yaml|cs|ps1)$/.test(path)) docs.set(path, readFileSync(root + path, 'utf8').replaceAll('\r', ''))
+    else if (entry.isFile() && /\.(md|yaml|cs|ps1|mjs)$/.test(path)) docs.set(path, readFileSync(root + path, 'utf8').replaceAll('\r', ''))
   }
 }
 for (const name of ['README.md', 'STATUS.md', 'AGENTS.md']) docs.set(name, readFileSync(root + name, 'utf8'))

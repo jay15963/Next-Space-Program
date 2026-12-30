@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$StockManaged,
     [Parameter(Mandatory)][string]$ReleaseData,
     [Parameter(Mandatory)][string]$Output,
+    [switch]$DockingPrototype,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -25,6 +26,13 @@ $Output = (New-Item -ItemType Directory -Path $Output).FullName
 # Respect the upstream list of C# files. Do not execute project build events.
 $plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
 $patched = 0
+$dockSources = @(
+    'Systems\VesselProtoSys\VesselProtoEvents.cs'
+    'Systems\VesselProtoSys\VesselProtoSystem.cs'
+    'Systems\VesselUndockSys\VesselUndock.cs'
+)
+$dockCount = 0
+if ($DockingPrototype) { . "$PSScriptRoot\DockSource.ps1" }
 $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.projitems','LmpCommon\LmpCommon.projitems') {
     $path = Join-Path $LunaSource $file
     $xml = [xml](Get-Content -LiteralPath $path -Raw)
@@ -41,6 +49,10 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             [IO.File]::WriteAllText($full,$text.Replace($old,$new))
             $patched++
         }
+        if ($DockingPrototype -and $name -in $dockSources) {
+            $full = New-NspDockSource $full $Output
+            $dockCount++
+        }
         $full
     }
 }
@@ -53,6 +65,10 @@ foreach($dll in 'Assembly-CSharp','UnityEngine','UnityEngine.AnimationModule','U
     $refs+=Join-Path $StockManaged "$dll.dll"
 }
 $files+=Join-Path $PSScriptRoot 'NspRetooled.cs'
+if ($DockingPrototype) {
+    if ($dockCount -ne $dockSources.Count) { throw 'Expected three Luna docking sources' }
+    $files+=Join-Path $PSScriptRoot 'NspDocking.cs'
+}
 $lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
 $lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})
 $lines+=@($files|ForEach-Object {'"'+$_+'"'})

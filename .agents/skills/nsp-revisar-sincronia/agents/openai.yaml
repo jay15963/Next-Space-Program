@@ -1,0 +1,4 @@
+interface:
+  display_name: "Revisar sincronização"
+  short_description: "Detectar divergências e efeitos duplicados"
+  default_prompt: "Use $nsp-revisar-sincronia para revisar a mudança e propor o menor cenário de regressão."

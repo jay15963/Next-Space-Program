@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ensaiar uma sessão"
+  short_description: "Reproduzir voos e comparar estados dos PCs"
+  default_prompt: "Use $nsp-ensaio para preparar um ensaio seguro e registrar somente resultados observados."

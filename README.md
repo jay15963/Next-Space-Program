@@ -1,0 +1,37 @@
+# Next Space Program
+
+Multiplayer privado de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
+
+**Fase atual • preparação**
+
+O repositório contém decisões, propostas, testes planejados e instruções de trabalho. Não existe uma versão jogável do Next Space Program. Nenhuma base multiplayer foi escolhida. A partida de uso diário fica fora do projeto.
+
+## Comece aqui
+
+| Se você quer… | Abra |
+|---|---|
+| Entender como vamos jogar | [As 42 decisões atualizadas](specs/01-regras.md) |
+| Retomar uma tarefa com IA | [Regras de ouro](AGENTS.md) e [estado do projeto](STATUS.md) |
+| Entender a simulação e as falhas possíveis | [Proposta técnica](specs/02-simulacao.md) |
+| Planejar testes reproduzíveis | [Cenários de aceitação](tests/aceitacao.md) e [roteiro em dois PCs](tests/dois-pcs.md) |
+| Comparar candidatos e mods | [Compatibilidade](docs/compatibilidade.md) |
+| Saber o que vem depois | [Plano por etapas](docs/plano.md) e [decisões em aberto](docs/decisoes.md) |
+| Trabalhar com agentes | [Fluxo e skills](docs/agentes.md) |
+
+## O voo que importa
+
+Duas pessoas lançam juntas. Na separação, uma pousa o booster e a outra leva a carga à estação. Um alarme reduz a aceleração para ambas. Depois da acoplagem, o host usa F9. Os dois devem encontrar o mesmo universo de antes do lançamento, sem carga duplicada, pagamento indevido ou tripulação perdida.
+
+## Verificar a documentação
+
+Com Node.js 20 ou mais recente, execute na raiz do repositório
+
+```powershell
+node tools/check-docs.mjs
+```
+
+O comando verifica numeração, referências a cenários, links internos e presença das skills. A validação documental não mede a física nem a conexão entre computadores.
+
+## Conteúdo privado
+
+Mantenha o jogo, saves, configurações pessoais, endereços de rede e arquivos de mods fora do controle de versão. [Política de arquivos e reversão](docs/ambiente.md).

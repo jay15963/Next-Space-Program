@@ -1,0 +1,4 @@
+interface:
+  display_name: "Planejar uma mudança"
+  short_description: "Mapear decisões, arquivos e testes da Lite"
+  default_prompt: "Use $nsp-planejar para planejar esta mudança e identificar o que ainda precisa ser decidido."

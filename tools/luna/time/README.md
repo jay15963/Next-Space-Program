@@ -42,3 +42,13 @@ O [ensaio de emergência](../../../tests/p2-emergencia.md) cobre a mudança em R
 - A saída de Kerbin usa os arquivos `SoiBoundary.cs`, `SoiPosition.cs` e `SoiCheck.cs`. O teste numérico da fronteira roda em `Test-Clock.ps1` junto das verificações do relógio e das mensagens.
 
 O protótipo não mantém um histórico de várias naves desconectadas ao mesmo tempo. Uma segunda queda confirmada pode substituir a indicação da primeira e invalida uma retomada antiga. A emergência é de sessão. Se todos saírem, volta a regra do universo vazio.
+
+## Pilotagem compartilhada
+
+A opção de relógio inclui o [teclado coletivo de T03](../../../tests/p2-tripulacao.md). Use **NSP · Tripulação** no centro espacial, na estação de rastreio ou no voo. Escolha **Pilotar junto** na nave de alguém ou **Assistir** para apenas observar. Para deixar de enviar comandos sem sair da nave, escolha **Só assistir**.
+
+- Cada jogo participante lê 41 controles digitais de voo, entre eles movimentos, acelerador, translação, rodas, SAS, RCS, freios, luzes, estágio e grupos de ação. Câmera e menus permanecem locais. A intercepção se limita à leitura de teclas de voo pelo KSP. O cliente descarta comandos ao perder foco ou abrir o chat e pede uma nova pressão após a volta.
+- O servidor valida sessão, foco, nave, ordem, controle ou condição de espectador e a revisão após uma pausa. O canal confiável `NSP.Keys.1` transmite o estado inteiro quando ele muda e a cada 100 ms. Uma contribuição expira após 450 ms sem renovação. O host combina os bits por tecla e por nave. Um comando mantido por duas pessoas só termina após ambas soltarem a tecla.
+- O cliente que tem o controle físico do Luna usa o teclado combinado, incluindo suas próprias teclas. Os demais colaboradores observam a simulação da mesma nave. Não há votação nem desempate por jogador. O KSP determina os efeitos das teclas opostas. A simulação de voo solo usa os controles locais.
+- O prazo do transporte no servidor de laboratório passa a 5 s, com intervalo de 500 ms entre verificações de conexão. A pausa do relógio continua independente desse prazo. Uma perda de rede longa pode desconectar o cliente. Depois que o Luna confirma uma nova autoridade, a tripulação ainda precisa retomar a partida.
+- Na troca de piloto, a reconciliação de ignição cobre um único módulo de motor padrão por peça, religável e com acelerador livre. O acelerador começa zerado. Confirme a ignição e o empuxo antes de continuar. Não se reproduz o disparo de um estágio.

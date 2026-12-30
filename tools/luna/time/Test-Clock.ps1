@@ -6,3 +6,5 @@ Add-Type -Path "$PSScriptRoot\Wire.cs","$PSScriptRoot\WireTests.cs"
 if ([WireTests]::Main()) { throw 'Wire test failed' }
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
+Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"
+if ([CrewTests]::Main()) { throw 'Shared input test failed' }

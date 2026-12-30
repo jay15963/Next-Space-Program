@@ -16,7 +16,7 @@ using Server.Server;
 namespace Nsp.Time
 {
     // The Luna connection is the identity. A reconnect always gets a fresh session.
-    public sealed class ClockPlugin : LmpPlugin
+    public sealed partial class ClockPlugin : LmpPlugin
     {
         private sealed class Seat
         {
@@ -24,6 +24,7 @@ namespace Nsp.Time
             internal double LastSeen;
             internal bool Ready, Leaving, Interrupted;
             internal Guid ActiveVessel;
+            internal readonly Contribution Input = new Contribution();
             // Loading a flight from KSC blocks the main thread. Keep the
             // short watchdog for a pilot already flying. A real disconnect
             // bypasses both grace periods in OnClientDisconnect.
@@ -49,6 +50,7 @@ namespace Nsp.Time
                 global::Server.System.LockSystem.LockQuery.UpdateLockBelongsToPlayer(seat.ActiveVessel, missing))
                 vessel = seat.ActiveVessel;
             clock.Emergency(now);
+            foreach (var p in seats.Values) p.Input.Clear();
             Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
         }
         private long session = DateTime.UtcNow.Ticks, serial, sent = -1;
@@ -62,6 +64,8 @@ namespace Nsp.Time
             lock (gate)
             {
                 seats.Clear();
+                keyFloor = keySerial = 0;
+                nextKeys = 0;
                 try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
                 catch (Exception ex)
                 {
@@ -110,6 +114,7 @@ namespace Nsp.Time
                 CheckTimeout(Now);
                 Interrupt(client, seat, Now);
                 seats.Remove(client);
+                PublishKeys(Now, true);
                 clock.Leave(seat.Key, Now);
                 Publish(Now);
             }
@@ -143,6 +148,7 @@ namespace Nsp.Time
                 var now = Now;
                 CheckTimeout(now);
                 clock.Tick(now);
+                PublishKeys(now, false);
                 if (sent != clock.Revision || now >= next) Publish(now);
             }
         }
@@ -155,9 +161,10 @@ namespace Nsp.Time
                 message.Handled = true;
                 return;
             }
-            if (!(message.Data is ModMsgData data) || data.ModName != Wire.Channel) return;
+            if (!(message.Data is ModMsgData data) || (data.ModName != Wire.Channel && data.ModName != KeySample.Channel)) return;
             message.Handled = true;
             if (!client.Authenticated || message.VersionMismatch || data.Relay || !data.Reliable) return;
+            if (data.ModName == KeySample.Channel) { ReceiveKeys(client, data); return; }
             var c = Wire.Command.Parse(data.Data, data.NumBytes);
             lock (gate)
             {
@@ -179,6 +186,11 @@ namespace Nsp.Time
                 seat.Ack = c.Seq;
                 seat.LastSeen = now;
                 seat.Ready = c.Reason != 5;
+                if (!seat.Ready || seat.ActiveVessel != c.Vessel || c.Reason == Wire.Leaving)
+                {
+                    seat.Input.Clear();
+                    PublishKeys(now, true);
+                }
                 if (seat.Ready && !clock.Paused) seat.ActiveVessel = c.Vessel;
                 if (seat.Interrupted && !clock.Paused) seat.Interrupted = false;
                 if (c.Reason == Wire.Leaving)
@@ -192,7 +204,10 @@ namespace Nsp.Time
                 if (c.Reason == Wire.Resume)
                 {
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
+                    {
+                        keyFloor = clock.Revision;
                         Log($"resumed incident={c.Revision} ut={clock.Ut:F6}");
+                    }
                     Publish(now);
                     return;
                 }

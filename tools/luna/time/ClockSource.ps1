@@ -51,6 +51,18 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='Windows[i].OnGui();'
             @{ $mark = "if (!LmpClient.Nsp.EmergencyPanel.Visible || !(Windows[i] is LmpClient.Windows.Status.StatusWindow)) $mark" }
         }
+        'VesselPartSyncField.cs' {
+            $mark='module.moduleValues.SetValue(FieldName, BoolValue);'
+            @{ $mark = "$mark`n                        LmpClient.Nsp.EngineHandoff.Observe(vessel, PartFlightId, ModuleName, FieldName, BoolValue);" }
+        }
+        'VesselLockEvents.cs' {
+            $mark='spectatedVessel.ctrlState.wheelThrottle = 0f;'
+            @{ $mark = "$mark`n                                LmpClient.Nsp.EngineHandoff.OnControl(spectatedVessel);" }
+        }
+        'VesselLockSystem.cs' {
+            $mark='string SpectatingMessage => '
+            @{ $mark = $mark + 'LmpClient.Nsp.FlightKeys.Crew > 1 ? "Pilotagem compartilhada em andamento" : ' }
+        }
         'VesselResourceSystem.cs' {
             $send='new RoutineDefinition(2500, RoutineExecution.Update, SendVesselResources)'
             $read='new RoutineDefinition(2500, RoutineExecution.Update, ProcessVesselResources)'

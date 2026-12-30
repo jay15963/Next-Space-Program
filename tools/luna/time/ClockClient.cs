@@ -44,7 +44,7 @@ namespace LmpClient.Nsp
         internal static bool Active => active;
         internal static bool Warping => active && (Paused || applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
         private static double loadingUntil;
-        private static bool Paused => frame != null && frame.Incident != 0;
+        internal static bool Paused => frame != null && frame.Incident != 0;
         internal static bool HasClock => active && frame != null;
         internal static double Target
         {
@@ -72,12 +72,16 @@ namespace LmpClient.Nsp
             reportAt = 0;
             announced = double.PositiveInfinity;
             AlarmBridge.Activate(Stop);
+            CockpitMenu.StartMenu();
         }
 
         internal static void End()
         {
             EmergencyPanel.Release();
             AlarmBridge.Deactivate();
+            FlightKeys.Reset(true);
+            EngineHandoff.Clear();
+            CockpitMenu.EndMenu();
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
             active = false;
@@ -88,6 +92,11 @@ namespace LmpClient.Nsp
 
         internal static bool Receive(ModMsgData data)
         {
+            if (data.ModName == global::Nsp.Time.KeySample.Channel)
+            {
+                if (active) FlightKeys.Receive(data, frame);
+                return true;
+            }
             if (data.ModName != Wire.Channel) return false;
             if (!active || data.Relay || !data.Reliable) return true;
             var value = Wire.Frame.Parse(data.Data, data.NumBytes);
@@ -112,6 +121,9 @@ namespace LmpClient.Nsp
             if (!HasClock || Paused || MainSystem.NetworkState != ClientState.Running) return;
             // The KSP main thread can be blocked for seconds before the
             // next Update. Announce this before the loading screen starts.
+            FlightKeys.Reset();
+            if (HighLogic.LoadedSceneIsFlight) FlightKeys.Joined = Guid.Empty;
+            EngineHandoff.Clear();
             loadingUntil = Now + 20;
             unavailable = true;
             Send(1, 5, announced);
@@ -275,6 +287,7 @@ namespace LmpClient.Nsp
                     applied = 1;
                     pending = 0;
                 }
+                FlightKeys.Reset();
                 EmergencyPanel.Show(frame);
                 if (now >= reportAt) Send(0, 0, announced);
                 return;
@@ -287,6 +300,7 @@ namespace LmpClient.Nsp
             }
             if (!Playable)
             {
+                FlightKeys.Reset();
                 ResetMeter();
                 if (!unavailable) { unavailable = true; Send(1, 5, announced); }
                 return;
@@ -295,6 +309,7 @@ namespace LmpClient.Nsp
             if (unavailable) { unavailable = false; reportAt = 0; dirty = true; }
             if (now - received > 2 || (pending != 0 && now - pendingAt > 2))
             {
+                FlightKeys.Reset();
                 if (!lost)
                 {
                     lost = true;
@@ -306,6 +321,7 @@ namespace LmpClient.Nsp
                 return;
             }
 
+            FlightKeys.Tick(frame);
             double deadline = Deadline();
             if (now >= reportAt || Math.Abs(deadline - announced) > 0.001 || sentAtmosphere != AtmosphericFlight())
                 Send(0, 0, deadline);

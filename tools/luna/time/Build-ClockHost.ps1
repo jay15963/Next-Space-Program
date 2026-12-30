@@ -16,8 +16,35 @@ $lines=@('/target:library','/nologo','/nostdlib+','/langversion:latest','/optimi
 $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
-foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
 $lines|Set-Content -LiteralPath "$ServerPath\clock.rsp" -Encoding utf8BOM
 & $Compiler "@$ServerPath\clock.rsp"
 if($LASTEXITCODE){throw 'Clock plugin build failed'}
+# Shorten the host's transport timeout only in the disposable loopback copy.
+# Luna writes a UTF-16 declaration even for UTF-8 files. Match its StreamReader.
+$configPath = Join-Path $ServerPath 'Config\ConnectionSettings.xml'
+if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+    $reader = [IO.StreamReader]::new($configPath, [Text.UTF8Encoding]::new($false, $true), $true)
+    try {
+        $xml = [Xml.XmlDocument]::new()
+        $xml.PreserveWhitespace = $true
+        $xml.XmlResolver = $null
+        $xml.LoadXml($reader.ReadToEnd())
+        $encoding = $reader.CurrentEncoding
+    } finally { $reader.Dispose() }
+    $link = $xml.SelectSingleNode('/ConnectionSettingsDefinition')
+    if (!$link -or $xml.DocumentType) { throw 'Invalid lab connection settings' }
+    foreach ($field in 'ListenAddress','Upnp','HearbeatMsInterval','ConnectionMsTimeout') {
+        if ($link.SelectNodes($field).Count -ne 1) { throw "Missing or duplicate setting $field" }
+    }
+    if ($link.ListenAddress -ne '127.0.0.1' -or $link.Upnp -ne 'false' -or
+        $link.HearbeatMsInterval -notmatch '^\d+$' -or $link.ConnectionMsTimeout -notmatch '^\d+$') {
+        throw 'Expected an isolated loopback host and numeric transport intervals'
+    }
+    $link.HearbeatMsInterval = '500'
+    $link.ConnectionMsTimeout = '5000'
+    [IO.File]::WriteAllText($configPath, $xml.OuterXml, $encoding)
+} else {
+    Write-Warning 'No Config\ConnectionSettings.xml. The lab transport timeout was not changed.'
+}
 Get-FileHash -LiteralPath $dst

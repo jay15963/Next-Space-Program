@@ -2,6 +2,8 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+O [voo desde a plataforma](tests/p2-pouso.md) terminou com A em órbita e B de pé nas quatro pernas depois de um pouso propulsivo sem paraquedas. O terceiro lançamento de laboratório conservou as 17 peças e os saldos finais no servidor. Os dois pilotos automatizados estavam no mesmo PC. Logo após a troca, as estimativas locais da distância entre os veículos divergiram em 176 m.
+
 O [ensaio de separação](tests/p2-separacao.md) confirmou o controle independente dos dois estágios em uma missão automatizada no mesmo PC. A nave entrou em órbita e o booster pousou de paraquedas com as sete peças. Depois de duas tentativas interrompidas, a terceira preservou os onze identificadores de voo até o salvamento final. A correção da interface do mapa passou em quatro encerramentos.
 
 O [ensaio de estágios, menus e tanques](tests/p2-pecas.md) mediu de 27,5 a 65,6 ms para a mudança de estágio aparecer nos outros clientes em quatro rodadas no mesmo PC. Dois copilotos comandaram o motor Spark no menu padrão. Nas oito trocas o sucessor recebeu as quantidades confirmadas pelo servidor. Uma queda pode perder o último passo ainda sem confirmação.
@@ -22,7 +24,7 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Repetir a separação dentro da atmosfera e com pouso propulsivo. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
+Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Investigar a diferença nas posições remotas durante a entrega do booster, repetir o voo atmosférico e verificar uma reconexão após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
 
 Para T04, substituir o cadastro de seis peças por grupos dinâmicos com uma versão por operação confirmada no host. Testar falhas durante o carregamento do segundo veículo, troca de piloto, atraso de rede e tripulação.
 

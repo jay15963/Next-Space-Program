@@ -48,4 +48,4 @@ Os quatro encerramentos das rodadas 2 e 3, incluindo saída com o mapa aberto e 
 
 ## Limites
 
-O voo simultâneo passou uma vez de ponta a ponta após duas tentativas interrompidas. T11 continua parcial. Faltam o bloqueio do FMRS em dupla, o ingresso durante uma recuperação solo, pilotos humanos em PCs distintos, latência e perda de pacotes, foguetes maiores, separação dentro da atmosfera, pouso propulsivo e o conjunto completo de mods. Para repetir os testes em memória, execute `pwsh -NoProfile -File tools/luna/Test-Split.ps1`. Veja o [guia de pilotagem](../tools/luna/time/README.md).
+O voo simultâneo passou uma vez de ponta a ponta após duas tentativas interrompidas. T11 continua parcial. Faltam o bloqueio do FMRS em dupla, o ingresso durante uma recuperação solo, pilotos humanos em PCs distintos, latência e perda de pacotes, foguetes maiores e o conjunto completo de mods. A separação na atmosfera e o pouso propulsivo foram testados depois no [voo desde a plataforma](p2-pouso.md). Para repetir os testes em memória, execute `pwsh -NoProfile -File tools/luna/Test-Split.ps1`. Veja o [guia de pilotagem](../tools/luna/time/README.md).

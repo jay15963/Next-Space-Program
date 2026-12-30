@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [switch]$DockingPrototype,
     [switch]$ObserverPrototype,
+    [switch]$SharedTimePrototype,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -39,6 +40,14 @@ $observerSources = @(
     'Systems\VesselUndockSys\VesselUndock.cs'
     'Systems\VesselDecoupleSys\VesselDecouple.cs'
 )
+$clockSources = @(
+    'Systems\ModApi\ModApiMessageHandler.cs'
+    'Systems\Warp\WarpEvents.cs'
+    'Systems\Warp\WarpSystem.cs'
+    'Systems\TimeSync\TimeSyncSystem.cs'
+)
+$clockCount = 0
+if ($SharedTimePrototype) { . "$PSScriptRoot\time\ClockSource.ps1" }
 $observerCount = 0
 if ($ObserverPrototype) {
     $DockingPrototype = $true
@@ -70,6 +79,10 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             $full = New-NspObserverSource $full $Output
             $observerCount++
         }
+        if ($SharedTimePrototype -and $name -in $clockSources) {
+            $full = New-NspClockSource $full $Output
+            $clockCount++
+        }
         $full
     }
 }
@@ -90,6 +103,12 @@ if ($ObserverPrototype) {
     if ($observerCount -ne $observerSources.Count) { throw 'Unexpected number of observer sources' }
     $files+=Join-Path $PSScriptRoot 'NspFleet.cs'
     $files+=Join-Path $PSScriptRoot 'NspReceiver.cs'
+}
+if ($SharedTimePrototype) {
+    if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
+    foreach ($name in 'Wire','AlarmBridge','ClockClient') {
+        $files+=Join-Path $PSScriptRoot "time\$name.cs"
+    }
 }
 $lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
 $lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})

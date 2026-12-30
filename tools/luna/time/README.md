@@ -1,0 +1,30 @@
+# Relógio compartilhado do laboratório
+
+O protótipo atende a R05, R06 e R07. A [rodada com dois jogos](../../../tests/p2-tempo.md) registra os limites da evidência. As decisões de D02 continuam experimentais.
+
+## Compilação e teste
+
+No PowerShell 7, use os mesmos caminhos locais do [cliente](../README.md) e o servidor recém-criado pelo [laboratório](../lab/README.md). O comando do host instala um plugin na cópia descartável antes da primeira inicialização. Escolha uma pasta de saída nova para o cliente e repita a compilação com os mesmos parâmetros nos dois lados.
+
+```powershell
+pwsh -NoProfile -File tools/luna/time/Test-Clock.ps1
+& ./tools/luna/Build-Client.ps1 -LunaSource $luna -StockManaged $managed -ReleaseData $gameData -Output $out -ObserverPrototype -SharedTimePrototype
+& ./tools/luna/time/Build-ClockHost.ps1 -ServerPath $server -Runtime $runtime
+```
+
+Os comandos não iniciam processos de jogo. O teste cria pastas sintéticas no diretório temporário ou em `-Output`. O compilador usa a versão do Luna fixada pelo projeto e o runtime local do laboratório. O cliente padrão continua disponível sem a opção. O servidor com relógio e todos os clientes devem usar o mesmo protocolo. Não misturar com clientes comuns ou universos de campanha. Ainda falta o bloqueio de entrada por perfil divergente.
+
+## Como funciona
+
+- O plugin do host controla o tempo universal em segundos com um cronômetro monotônico. Entrar ou sair reduz a 1×. A saída do último jogador autenticado congela o relógio em 0×. Só a primeira entrada o reativa. Abrir o servidor por si só deixa o universo vazio em pausa.
+- O cliente mantém a linha do tempo 0 do Luna. A nova comunicação usa o canal de mods confiável do próprio Luna, sem retransmissão entre clientes. O host associa cada comando à conexão autenticada. Sessão, sequência, revisão e confirmação permitem rejeitar comandos de outra sessão, repetições e aumentos atrasados.
+- Uma redução tem prioridade em pedidos concorrentes. O avanço automático do KSP pode solicitar vários aumentos seguidos durante 250 ms com a mesma revisão enquanto ninguém intervier. Uma freada, um alarme ou uma troca de participantes encerra essa sequência. Qualquer jogador pode retomar a aceleração com uma revisão atual.
+- Cada cliente envia o primeiro limite conhecido e repete a informação a cada 400 ms. Entram no cálculo os alarmes nativos, o avanço automático e a próxima transição orbital prevista da nave ativa. O evento de mudança de corpo também interrompe o grupo. A programação e as ações dos alarmes continuam pertencendo ao KSP local.
+- O host publica o relógio a cada 250 ms em 1× e 50 ms durante a aceleração, além das mudanças. O cliente modula o avanço em órbita com uma margem de 40 ms reais e freia em etapas perto do limite. Um evento recebido interrompe o avanço automático. A 1× o Luna corrige a diferença residual. Não há garantia de igualdade quadro a quadro.
+- Uma cena sem suporte ou a falta de atualização por dois segundos impede a aceleração ou a reduz a 1×. Essa medida de segurança não implementa a pausa de emergência de R36.
+
+## Persistência e falhas
+
+`Universe/NSP-Clock.txt` contém versão, instante universal, revisão e soma de verificação. A troca do arquivo usa uma gravação temporária no mesmo volume. Há gravações nas mudanças, na saída e periodicamente durante a simulação. Uma captura inválida interrompe a inicialização. Preserve o arquivo junto com o universo. O protótipo parte de zero quando o arquivo está ausente.
+
+O horário de calendário não entra na recuperação. Uma interrupção abrupta pode perder o progresso desde a última gravação. O relógio e os arquivos de naves ainda têm gravações independentes. F5/F9 global exige um ponto de restauração consistente para esses dados e os demais sistemas da campanha.

@@ -55,3 +55,7 @@ node tools/luna/check-parts.mjs piloto.trace 11.12.13.14.15.16
 - Os dois primeiros comandos são testes isolados. Os dois últimos exigem telemetria privada do ensaio e os limites ou IDs reais da coleta. Nenhum comando inicia o jogo.
 - CSV sem cabeçalho por cliente, com ponto decimal. Os campos são tempo monotônico em segundos na mesma máquina, quadro, cena (`SPACECENTER` ou `FLIGHT`), tempo universal do KSP em segundos, subespaço, fator de warp, escala de tempo e erro de relógio local em segundos.
 - Cada amostra de peças segue o formato `12.300 UT=90.000 nave:ORBITING:True:False:120000:210:11.12.13`. Repetir o grupo por nave, separado por espaço. O último campo contém os IDs de voo. O verificador retorna código 1 se qualquer amostra tiver peças repetidas, extras ou ausentes. Usar um cenário isolado com o conjunto de peças conhecido. O instrumento que cria e move as sondas permanece apenas no laboratório.
+
+## Tempo compartilhado
+
+O [protótipo de relógio](time/README.md) acrescenta a opção `-SharedTimePrototype` e um plugin para o host descartável. Veja os [resultados e limites do ensaio](../../tests/p2-tempo.md).

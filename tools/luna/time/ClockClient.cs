@@ -1,0 +1,298 @@
+using System;
+using System.Reflection;
+using LmpClient.Events;
+using LmpClient.Network;
+using LmpClient.Systems.TimeSync;
+using LmpCommon.Enums;
+using LmpCommon.Message.Client;
+using LmpCommon.Message.Data;
+using LmpCommon.Time;
+using Wire = global::Nsp.Time.Wire;
+using Watch = System.Diagnostics.Stopwatch;
+
+namespace LmpClient.Nsp
+{
+    // ModApi messages, input and lifecycle callbacks all run on Unity's main thread.
+    internal static class ClockClient
+    {
+        private static readonly MethodInfo SetMode = typeof(TimeWarp).GetMethod("setMode",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo AutoWarpEngaged = typeof(TimeWarp).GetField("autoWarpEngaged",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        private static TimeWarp.Modes? lastMode;
+        private static Wire.Frame frame;
+        private static bool active, applying, dirty, unavailable, lost;
+        private static long seq, pending;
+        private static double received, offset, reportAt, announced, pendingAt;
+        private static int applied;
+        private static bool metered;
+
+        private static void ResetMeter()
+        {
+            if (metered && UnityEngine.Time.timeScale > 0) UnityEngine.Time.timeScale = 1;
+            metered = false;
+        }
+        private static double Now => Watch.GetTimestamp() / (double)Watch.Frequency;
+        internal static bool Active => active;
+        internal static bool Warping => active && (applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
+        internal static bool HasClock => active && frame != null;
+        internal static double Target
+        {
+            get
+            {
+                if (frame == null) return 0;
+                double elapsed = Math.Min(2, Math.Max(0, Now - received + offset));
+                double target = frame.Ut + frame.Rate * elapsed;
+                if (frame.Rate > 1 && target > frame.Alarm)
+                    target = frame.Alarm + (target - frame.Alarm) / frame.Rate;
+                return target;
+            }
+        }
+
+        internal static void Start()
+        {
+            active = true;
+            lastMode = null;
+            applying = dirty = lost = unavailable = false;
+            applied = 1;
+            pending = seq = 0;
+            reportAt = 0;
+            announced = double.PositiveInfinity;
+            AlarmBridge.Activate(Stop);
+        }
+
+        internal static void End()
+        {
+            AlarmBridge.Deactivate();
+            ResetMeter();
+            if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
+            active = false;
+            frame = null;
+            seq = pending = 0;
+            applied = 1;
+        }
+
+        internal static bool Receive(ModMsgData data)
+        {
+            if (data.ModName != Wire.Channel) return false;
+            if (!active || data.Relay || !data.Reliable) return true;
+            var value = Wire.Frame.Parse(data.Data, data.NumBytes);
+            if (value == null || (frame != null && (frame.Session != value.Session ||
+                value.Serial <= frame.Serial || value.Revision < frame.Revision))) return true;
+            bool changed = frame == null || frame.Rate != value.Rate || lost;
+            received = Now;
+            offset = Math.Min(0.20, Math.Max(0, (LunaNetworkTime.UtcNow.Ticks - value.Ticks) / 10000000d));
+            frame = value;
+            lost = false;
+            if (pending > 0 && value.Ack >= pending) { dirty = true; pending = 0; }
+            if (changed)
+            {
+                dirty = true;
+                LunaLog.Log($"NSP clock r={value.Revision} rate={value.Rate} UT={value.Ut:F4}");
+            }
+            return true;
+        }
+
+        private static bool Playable => MainSystem.NetworkState == ClientState.Running &&
+            TimeWarp.fetch != null && (HighLogic.LoadedScene == GameScenes.SPACECENTER ||
+            HighLogic.LoadedScene == GameScenes.TRACKSTATION ||
+            (HighLogic.LoadedSceneIsFlight && FlightGlobals.ready));
+        private static int Rate() => TimeWarp.fetch == null ? 1 :
+            Math.Max(1, (int)Math.Round(TimeWarp.fetch.tgt_rate));
+
+        private static void Send(int rate, int reason, double alarm)
+        {
+            if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
+            if (Math.Abs(announced - alarm) < 0.001) alarm = announced;
+            var cmd = new Wire.Command { Session = frame.Session, Seq = ++seq,
+                Revision = frame.Revision, Rate = rate, Alarm = alarm, Reason = reason };
+            if (rate != 0 || reason != 0)
+            {
+                if (pending == 0) pendingAt = Now;
+                pending = seq;
+                // KSP starts a requested increase before the server can
+                // acknowledge it. Hold the local on-rails clock at no more
+                // than the last confirmed speed while that packet travels.
+                if (rate > frame.Rate && rate >= 5 && UnityEngine.Time.timeScale > 0)
+                {
+                    metered = true;
+                    UnityEngine.Time.timeScale = (float)frame.Rate / rate;
+                }
+            }
+            var data = NetworkMain.CliMsgFactory.CreateNewMessageData<ModMsgData>();
+            data.ModName = Wire.Channel;
+            data.Data = cmd.Encode(); data.NumBytes = data.Data.Length;
+            data.Reliable = true; data.Relay = false;
+            NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(data));
+            announced = alarm;
+            reportAt = Now + 0.4;
+        }
+
+        private static double Deadline()
+        {
+            double limit = AlarmBridge.Next(Planetarium.GetUniversalTime());
+            var warp = TimeWarp.fetch;
+            // setAutoWarp is only the initial request. The stock coroutine
+            // clears it as soon as it starts pursuing the target.
+            if (warp != null && (warp.setAutoWarp || AutoWarpEngaged?.GetValue(warp) is true) &&
+                warp.warpToUT > Planetarium.GetUniversalTime())
+                limit = Math.Min(limit, warp.warpToUT);
+            return limit;
+        }
+
+        internal static void OnRate()
+        {
+            if (!active || applying || !Playable) return;
+            ResetMeter();
+            int rate = Rate();
+            if (!HasClock || lost || !Wire.Rate(rate))
+            {
+                Apply(1);
+                if (HasClock) Send(1, 4, Deadline());
+                return;
+            }
+            bool switched = lastMode != null && lastMode != TimeWarp.WarpMode;
+            lastMode = TimeWarp.WarpMode;
+            // Switching HIGH/LOW at rest fires a synthetic 1x before the
+            // real request. Do not let it defeat the following keypress.
+            if (switched && rate == 1 && frame.Rate == 1 && pending == 0) return;
+            LunaLog.Log($"NSP local warp request {rate}");
+            Send(rate, 0, Deadline());
+        }
+
+        private static void Stop(string reason)
+        {
+            if (!HasClock || applying) return;
+            LunaLog.Log("NSP stop " + reason);
+            if (TimeWarp.fetch != null) Apply(1);
+            Send(1, reason == "alarm" ? 1 : 2, Deadline());
+        }
+
+        private static int Apply(int requested)
+        {
+            var warp = TimeWarp.fetch;
+            if (warp == null || applying) return 1;
+            ResetMeter();
+            applying = true;
+            try
+            {
+                if (requested == 1 || requested < Rate())
+                {
+                    warp.setAutoWarp = false;
+                    warp.CancelAutoWarp(0, false);
+                }
+                if (requested == 1)
+                {
+                    TimeWarp.SetRate(0, true, false);
+                    return Rate();
+                }
+                bool physics = requested >= 2 && requested <= 4;
+                var mode = physics ? TimeWarp.Modes.LOW : TimeWarp.Modes.HIGH;
+                var rates = physics ? warp.physicsWarpRates : warp.warpRates;
+                int index = Array.IndexOf(rates, (float)requested);
+                if (index < 0) { TimeWarp.SetRate(0, true, false); return 1; }
+                if (TimeWarp.WarpMode != mode)
+                {
+                    TimeWarp.SetRate(0, true, false);
+                    if (SetMode == null || !(bool)SetMode.Invoke(warp, new object[] { mode })) return 1;
+                }
+                TimeWarp.SetRate(index, true, false);
+                return Rate();
+            }
+            finally { lastMode = TimeWarp.WarpMode; applying = false; }
+        }
+
+        internal static void Tick()
+        {
+            if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
+            double now = Now;
+            if (!Playable)
+            {
+                ResetMeter();
+                if (!unavailable) { unavailable = true; Send(1, 5, announced); }
+                return;
+            }
+            if (!lastMode.HasValue) lastMode = TimeWarp.WarpMode;
+            if (unavailable) { unavailable = false; reportAt = 0; dirty = true; }
+            if (now - received > 2 || (pending != 0 && now - pendingAt > 2))
+            {
+                if (!lost)
+                {
+                    lost = true;
+                    pending = 0;
+                    Apply(1);
+                    Send(1, 3, Deadline());
+                    LunaLog.LogWarning("NSP clock unavailable, returning to 1x");
+                }
+                return;
+            }
+
+            double deadline = Deadline();
+            if (now >= reportAt || Math.Abs(deadline - announced) > 0.001)
+                Send(0, 0, deadline);
+            if (pending != 0) return;
+            if (frame.Rate > 1 && Math.Max(Target, Planetarium.GetUniversalTime()) +
+                frame.Rate * 0.20 >= Math.Min(frame.Alarm, deadline))
+            {
+                // Bound the final step before a shared deadline even if the
+                // owner of the alarm is between two network updates.
+                int next = frame.Rate >= 1000 ? frame.Rate / 10 :
+                    frame.Rate >= 50 ? 10 : 1;
+                int actual = Apply(next);
+                Send(actual > next ? 1 : actual, actual > next ? 4 : 0, deadline);
+                return;
+            }
+
+            if (dirty)
+            {
+                dirty = false;
+                int old = applied;
+                if (old >= 5 && frame.Rate < old)
+                {
+                    // Finish only the on-rails segment the server has confirmed.
+                    // Don't move a loaded physics vessel or cross a local limit.
+                    var v = FlightGlobals.ActiveVessel;
+                    double end = Math.Min(Target, Math.Min(frame.Alarm, deadline));
+                    if (end > Planetarium.GetUniversalTime() + 0.04 &&
+                        (!HighLogic.LoadedSceneIsFlight || (v != null && v.packed)))
+                        TimeSyncSystem.Singleton.SetGameTime(end);
+                }
+                int actual = Apply(frame.Rate);
+                applied = actual;
+                if (actual != frame.Rate)
+                {
+                    LunaLog.LogWarning($"NSP rate limited: {frame.Rate} to {actual}");
+                    Send(Math.Min(actual, frame.Rate), actual > frame.Rate ? 4 : 0, deadline);
+                }
+                if (old > 1 && actual == 1) WarpEvent.onTimeWarpStopped.Fire();
+            }
+            else if (Rate() != frame.Rate)
+            {
+                // Some KSP safety limits change the target without an input event.
+                if (Rate() < frame.Rate) Send(Rate(), 0, deadline);
+                else dirty = true;
+            }
+            // Correct drift on rails only. Loaded physics at 1x uses Luna's
+            // normal bounded time-scale correction. Never synthesize flight input.
+            if (pending == 0 && Rate() == frame.Rate && frame.Rate >= 5 && TimeWarp.WarpMode == TimeWarp.Modes.HIGH)
+            {
+                double target = Target;
+                double ut = Planetarium.GetUniversalTime();
+                // Leave a short network margin on rails. Avoid turning the
+                // delay of a stop packet into a backwards jump in game time.
+                const double margin = 0.04;
+                double gap = (target - ut) / frame.Rate;
+                if (gap > margin + 0.04)
+                {
+                    double catchUp = Math.Min(target - frame.Rate * margin, Math.Min(frame.Alarm, deadline));
+                    if (catchUp > ut) TimeSyncSystem.Singleton.SetGameTime(catchUp);
+                }
+                if (UnityEngine.Time.timeScale > 0)
+                {
+                    metered = true;
+                    UnityEngine.Time.timeScale = (float)Math.Max(0.25, Math.Min(1.05, 1 + 8 * (gap - margin)));
+                }
+            }
+        }
+    }
+}

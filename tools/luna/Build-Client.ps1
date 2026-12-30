@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$ReleaseData,
     [Parameter(Mandatory)][string]$Output,
     [switch]$DockingPrototype,
+    [switch]$ObserverPrototype,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -31,6 +32,18 @@ $dockSources = @(
     'Systems\VesselProtoSys\VesselProtoSystem.cs'
     'Systems\VesselUndockSys\VesselUndock.cs'
 )
+$observerSources = @(
+    'Systems\VesselProtoSys\VesselProtoSystem.cs'
+    'Systems\VesselRemoveSys\VesselRemoveMessageHandler.cs'
+    'Systems\VesselCoupleSys\VesselCoupleMessageHandler.cs'
+    'Systems\VesselUndockSys\VesselUndock.cs'
+    'Systems\VesselDecoupleSys\VesselDecouple.cs'
+)
+$observerCount = 0
+if ($ObserverPrototype) {
+    $DockingPrototype = $true
+    . "$PSScriptRoot\ObserverSource.ps1"
+}
 $dockCount = 0
 if ($DockingPrototype) { . "$PSScriptRoot\DockSource.ps1" }
 $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.projitems','LmpCommon\LmpCommon.projitems') {
@@ -53,6 +66,10 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             $full = New-NspDockSource $full $Output
             $dockCount++
         }
+        if ($ObserverPrototype -and $name -in $observerSources) {
+            $full = New-NspObserverSource $full $Output
+            $observerCount++
+        }
         $full
     }
 }
@@ -68,6 +85,11 @@ $files+=Join-Path $PSScriptRoot 'NspRetooled.cs'
 if ($DockingPrototype) {
     if ($dockCount -ne $dockSources.Count) { throw 'Expected three Luna docking sources' }
     $files+=Join-Path $PSScriptRoot 'NspDocking.cs'
+}
+if ($ObserverPrototype) {
+    if ($observerCount -ne $observerSources.Count) { throw 'Unexpected number of observer sources' }
+    $files+=Join-Path $PSScriptRoot 'NspFleet.cs'
+    $files+=Join-Path $PSScriptRoot 'NspReceiver.cs'
 }
 $lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
 $lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})

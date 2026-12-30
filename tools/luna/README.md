@@ -39,6 +39,8 @@ O build normal preserva o consentimento, a rede e os padrões do Luna. Não há 
 
 ## Protótipo opcional de acoplagem
 
+A opção `-ObserverPrototype` inclui `-DockingPrototype` e habilita o [laboratório de seis peças](lab/README.md). Veja os [resultados e limites da recuperação](../../tests/p1-recuperacao.md). Sem essas opções o build padrão continua disponível.
+
 Para compilar o cliente com a correção, use uma nova pasta em `$params.Output` e execute `./tools/luna/Build-Client.ps1 @params -DockingPrototype`. A opção gera três fontes modificadas apenas na saída. O [adaptador](NspDocking.cs) aguarda as duas portas recíprocas em estados complementares por duas observações de física antes de enviar a união. Quando a divisão termina, ele atualiza os encaixes livres. No receptor, usa a ação nativa da porta quando há um par válido e preserva o caminho do Luna para outros tipos de peça.
 
 O envio pode expirar em cinco segundos ou ser cancelado por mudança de cena, permissão ou composição. Não há transação no servidor. Veja [limitações e medições](../../tests/p1-acoplagem.md). Manter o protótipo fora de campanhas.

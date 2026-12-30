@@ -1,0 +1,37 @@
+# Laboratório de acoplagem e recuperação
+
+O [ensaio local](../../../tests/p1-recuperacao.md) trata um grupo de duas sondas sem tripulação e seis peças conhecidas. Use uma instalação descartável fora do repositório. A recuperação grava os arquivos de naves do grupo ao iniciar. Aplicar a uma campanha que tenha perdido ou construído peças poderia desfazer mudanças legítimas.
+
+## Testes sem o jogo
+
+Use PowerShell 7 na raiz do projeto. A primeira verificação usa classes C# e arquivos sintéticos. A segunda exercita os métodos reais do servidor sem iniciar a rede. Cada pasta de saída deve ser nova.
+
+```powershell
+pwsh -NoProfile -File tools/luna/Test-Observer.ps1
+$hostParams = @{
+    Source = "$lab\Server\LMPServer"
+    Output = "$lab\teste-metodos\LMPServer"
+    Config = "$lab\config-local"
+    Checkpoint = "$PWD\tools\luna\lab\VesselCheckpoint.cs"
+    Runtime = "$lab\kit\runtime"
+    Cecil = "$lab\KSP-112\KSP_x64_Data\Managed\Mono.Cecil.dll"
+}
+./tools/luna/lab/Test-LabHost.ps1 @hostParams
+```
+
+Defina `$lab` para a pasta de laboratório antes do exemplo. São necessários os [prérequisitos do cliente](../README.md), a distribuição de servidor 0.29.2 já extraída, o runtime .NET 6.0.36, o Mono.Cecil da cópia padrão e a configuração local. O instalador confere o SHA-256 de `Server.dll`. A pasta de configuração deve conter os XML de Connection, MasterServer, Debug, Website e General com sufixo `Settings.xml`. O instalador verifica a escuta em loopback na porta 8800, o mestre local na porta 18880, UPnP, registro público e site desligados.
+
+## Preparar uma nova rodada
+
+1. Compile o cliente com `./tools/luna/Build-Client.ps1 @params -ObserverPrototype` usando os [parâmetros de compilação](../README.md) e uma nova pasta. Essa opção inclui a correção de acoplagem. Os padrões de consentimento e acesso externo do Luna continuam valendo no cliente compilado. A sessão de laboratório usou uma preparação local separada com identificadores sintéticos, atualização automática e NTP desativados.
+2. Para o host, mude `$hostParams.Output` para uma pasta nova e execute `./tools/luna/lab/New-LabHost.ps1 @hostParams`. O instalador copia dependências, desliga o temporizador NTP exclusivamente nessa cópia e insere as chamadas de recuperação. Não inicia o host. A saída do teste de métodos contém dados sintéticos e não deve ser usada para jogar.
+3. No Sandbox local do Luna, com as sondas ainda juntas, obtenha os seis `flightID` iniciais. Escreva o mesmo arquivo `NSP-Parts.txt` na raiz de cada cópia de KSP e em `Universe` no host. Uma linha com seis inteiros positivos separados por pontos, por exemplo `11.12.13.14.15.16`. Use os valores reais de cada ensaio. O receptor lê o grupo ao receber dados e o mantém até o fim da sessão. Nunca reutilize essa seleção em outro universo.
+4. Confirme a criação de `Universe/NSP-Checkpoint.bin` após uma atualização completa. Mantenha o grupo constante. Registre a composição no fim dos quadros em cada cliente e use o [verificador](../check-parts.mjs) com a mesma referência. Ausência de telemetria não é aprovação. O instrumento que move as sondas fica fora do repositório.
+
+## O que o protótipo protege
+
+O [receptor](../NspReceiver.cs) adia o efeito da remoção por acoplagem até receber a composição completa. As duas metades devem respeitar os IDs do grupo, sem interseção. A [ordenação](../NspFleet.cs) descarta repetições e metades antigas nas condições do ensaio. O caminho experimental não oferece suporte a tempo reverso ou à reutilização de IDs da mesma sessão.
+
+No host, [CheckpointBridge](CheckpointBridge.cs) captura a tabela após a entrada de cada representação de nave, antes e depois da remoção e antes do backup periódico. O [arquivo do grupo](VesselCheckpoint.cs) tem verificação de integridade e é publicado por substituição depois de gravado. Uma operação incompleta não substitui a última composição íntegra. Ao reiniciar, os arquivos individuais são reconstruídos antes da leitura do Luna. Arquivos antigos do grupo saem da lista de naves com extensão `.retired`. O procedimento pode ser repetido após interrupção. Um arquivo de recuperação inválido deve interromper a restauração.
+
+O protótipo pressupõe uma única máquina de referência, uma sessão a 1× e dois conjuntos de três peças. Os testes não dão garantia de transação sobre uma carreira inteira.

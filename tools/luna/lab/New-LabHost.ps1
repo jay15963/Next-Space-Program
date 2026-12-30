@@ -1,0 +1,127 @@
+#requires -Version 7.0
+# Lab only. Generate a new sibling installation. Never patch the supplied release.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Source,
+    [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][string]$Config,
+    [Parameter(Mandatory)][string]$Checkpoint,
+    [Parameter(Mandatory)][string]$Runtime,
+    [Parameter(Mandatory)][string]$Cecil,
+    [string]$Compiler = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$Source = (Resolve-Path -LiteralPath $Source).Path
+$Config = (Resolve-Path -LiteralPath $Config).Path
+$Checkpoint = (Resolve-Path -LiteralPath $Checkpoint).Path
+$fx = (Resolve-Path -LiteralPath "$Runtime\shared\Microsoft.NETCore.App\6.0.36").Path
+$Cecil = (Resolve-Path -LiteralPath $Cecil).Path
+$Compiler = (Resolve-Path -LiteralPath $Compiler).Path
+$Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
+
+if ((Get-FileHash -LiteralPath "$Source\Server.dll").Hash -ne '5C350A6228E9F6C4A795A575E58A13542F4CA2961452C50084A68661EA17B514') {
+    throw 'Expected unmodified Luna 0.29.2 Server.dll'
+}
+if ((Test-Path -LiteralPath $Output) -or $Output.StartsWith("$Source\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Choose a new directory outside the source'
+}
+function Assert-LocalConfig([string]$Directory) {
+    $link = ([xml](Get-Content -LiteralPath "$Directory\ConnectionSettings.xml" -Raw)).DocumentElement
+    $master = ([xml](Get-Content -LiteralPath "$Directory\MasterServerSettings.xml" -Raw)).DocumentElement
+    $debugConfig = ([xml](Get-Content -LiteralPath "$Directory\DebugSettings.xml" -Raw)).DocumentElement
+    $web = ([xml](Get-Content -LiteralPath "$Directory\WebsiteSettings.xml" -Raw)).DocumentElement
+    if ($link.ListenAddress -ne '127.0.0.1' -or $link.Port -ne '8800' -or $link.Upnp -ne 'false' -or
+        $master.RegisterWithMasterServer -ne 'false' -or $debugConfig.CustomMasterServer -ne '127.0.0.1:18880' -or
+        $web.EnableWebsite -ne 'false') { throw 'Only the isolated loopback configuration is supported' }
+}
+Assert-LocalConfig $Config
+
+# Build a companion assembly against the same runtime used by the lab host.
+$null = New-Item -ItemType Directory -Path $Output
+$null = New-Item -ItemType Directory -Path "$Output\Config", "$Output\Universe", "$Output\Plugins"
+foreach ($setting in 'Connection','MasterServer','Website','General','Debug') {
+    Copy-Item -LiteralPath "$Config\$($setting)Settings.xml" -Destination "$Output\Config"
+}
+Assert-LocalConfig "$Output\Config"
+Get-ChildItem -LiteralPath $Source -File -Filter '*.dll' | Where-Object Name -ne 'Server.dll' |
+    Copy-Item -Destination $Output
+Copy-Item -LiteralPath "$Source\Server.runtimeconfig.json" -Destination $Output
+Copy-Item -LiteralPath "$Source\runtimes" -Recurse -Destination $Output
+
+$refs = foreach ($file in Get-ChildItem -LiteralPath $fx -Filter '*.dll' -File) {
+    try {
+        $null = [Reflection.AssemblyName]::GetAssemblyName($file.FullName)
+        '/r:"' + $file.FullName + '"'
+    } catch [BadImageFormatException] { continue }
+}
+$lines = @('/target:library', '/langversion:latest', '/nostdlib+', '/nologo', '/optimize+', '/deterministic+')
+$lines += $refs
+$lines += '/r:"' + $Source + '\Server.dll"'
+$lines += '/r:"' + $Source + '\LunaConfigNode.dll"'
+$lines += '/out:"' + $Output + '\Nsp.Checkpoint.dll"'
+$lines += '"' + $PSScriptRoot + '\CheckpointBridge.cs"'
+$lines += '"' + $Checkpoint + '"'
+$lines | Set-Content -LiteralPath "$Output\checkpoint.rsp" -Encoding utf8BOM
+& $Compiler "@$Output\checkpoint.rsp"
+if ($LASTEXITCODE) { throw 'Checkpoint assembly compilation failed' }
+
+$deps = Get-Content -LiteralPath "$Source\Server.deps.json" -Raw | ConvertFrom-Json -AsHashtable
+$target = $deps.targets[$deps.runtimeTarget.name]
+$target['Server/1.0.0'].dependencies['Nsp.Checkpoint'] = '1.0.0'
+$target['Nsp.Checkpoint/1.0.0'] = @{ runtime = @{ 'Nsp.Checkpoint.dll' = @{} } }
+$deps.libraries['Nsp.Checkpoint/1.0.0'] = @{ type = 'project'; serviceable = $false; sha512 = '' }
+$deps | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath "$Output\Server.deps.json" -Encoding utf8
+
+[void][Reflection.Assembly]::LoadFrom($Cecil)
+function Read-LabModule([string]$File) {
+    [Mono.Cecil.AssemblyDefinition]::ReadAssembly([IO.MemoryStream]::new([IO.File]::ReadAllBytes($File))).MainModule
+}
+$hostModule = Read-LabModule "$Source\Server.dll"
+$bridge = (Read-LabModule "$Output\Nsp.Checkpoint.dll").GetType('Nsp.Server.CheckpointBridge')
+function Add-LabCall($Method, [int]$Index, [string]$Hook) {
+    $callee = $bridge.Methods | Where-Object Name -eq $Hook
+    if (!$callee.IsStatic -or $callee.Parameters.Count -ne 0 -or $callee.ReturnType.FullName -ne 'System.Void') {
+        throw "Unexpected callback signature for $Hook"
+    }
+    $reference = $hostModule.Import($callee)
+    $call = [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call, $reference)
+    $Method.Body.Instructions.Insert($Index, $call)
+}
+
+# Leave the two clock defaults initialized; omit only the external NTP timer.
+$clock = ($hostModule.GetType('LmpCommon.Time.LunaNetworkTime').Methods | Where-Object Name -eq '.cctor').Body.Instructions
+if ($clock.Count -ne 13 -or $clock[11].Operand.Name -ne 'Timer' -or $clock[4].Operand.Name -ne '<>9') {
+    throw 'Unexpected Luna clock constructor'
+}
+while ($clock.Count -gt 5) { $clock.RemoveAt(4) }
+
+$store = $hostModule.GetType('Server.System.VesselStoreSystem')
+Add-LabCall ($store.Methods | Where-Object Name -eq 'LoadExistingVessels') 0 'Restore'
+Add-LabCall ($store.Methods | Where-Object Name -eq 'BackupVessels') 0 'Capture'
+$remove = $store.Methods | Where-Object Name -eq 'RemoveVessel'
+Add-LabCall $remove 0 'Capture'
+# Inverted arrival: the merged proto can precede the smaller craft's
+# removal. Only after TryRemove can that image be complete and unique.
+$ops = $remove.Body.Instructions
+$removeOp = @($ops | Where-Object { $_.OpCode.Name -eq 'callvirt' -and $_.Operand.Name -eq 'TryRemove' })
+if ($removeOp.Count -ne 1) { throw 'Unexpected vessel removal' }
+$after = $ops.IndexOf($removeOp[0]) + 1
+if ($ops[$after].OpCode.Name -ne 'pop') { throw 'Unexpected removal result' }
+Add-LabCall $remove ($after+1) 'Capture'
+
+# The proto handler schedules an asynchronous insertion. Hook the actual
+# dictionary mutation rather than the method that merely queues it.
+$updater = $hostModule.GetType('Server.System.Vessel.VesselDataUpdater')
+$body = $updater.NestedTypes.Methods | Where-Object Name -eq '<RawConfigNodeInsertOrUpdate>b__0'
+$instructions = $body.Body.Instructions
+$insert = @($instructions | Where-Object { $_.OpCode.Name -eq 'callvirt' -and $_.Operand.Name -eq 'AddOrUpdate' })
+if ($insert.Count -ne 1) { throw 'Expected one vessel store update' }
+$next = $instructions.IndexOf($insert[0]) + 1
+if ($instructions[$next].OpCode.Name -ne 'pop' -or $instructions[$next+1].OpCode.Name -ne 'leave.s') {
+    throw 'Unexpected proto insertion method'
+}
+Add-LabCall $body ($next+1) 'Capture'
+$hostModule.Write("$Output\Server.dll")
+Get-FileHash -LiteralPath "$Output\Server.dll","$Output\Nsp.Checkpoint.dll"

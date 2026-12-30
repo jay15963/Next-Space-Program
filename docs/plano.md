@@ -12,7 +12,9 @@ A primeira entrega jogável terá como meta o voo de dois jogadores. Só avança
 | P5 • Lite | Kerbalism, produção, colônias, rotas, estaleiros e KSC | T08 e T09 com o perfil de mods identificado |
 | P6 • Grupo | Launcher, interface, operação e regressão com mais amigos | T01 a T14 na versão candidata com registros de 3 a 5 jogadores |
 
-## Primeira tarefa proposta para P1
+## Tarefa de P1 e evidências
+
+O [primeiro ensaio](../tests/p1-retooled.md) comprovou viabilidade inicial. Repetir em dois PCs e completar o passo 3 antes de considerar a etapa concluída.
 
 **Objetivo** — identificar o que precisa mudar para o LunaMultiplayer funcionar com a Lite e o Retooled.
 

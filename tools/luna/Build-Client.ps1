@@ -1,0 +1,63 @@
+#requires -Version 7.0
+# Compile the upstream client plus a fail-closed check. No game files are installed.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$LunaSource,
+    [Parameter(Mandatory)][string]$StockManaged,
+    [Parameter(Mandatory)][string]$ReleaseData,
+    [Parameter(Mandatory)][string]$Output,
+    [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$revision = '60a2ed5dbfdddc08536a98b999c781e3c12b0649'
+$LunaSource = (Resolve-Path -LiteralPath $LunaSource).Path
+$StockManaged = (Resolve-Path -LiteralPath $StockManaged).Path
+$ReleaseData = (Resolve-Path -LiteralPath $ReleaseData).Path
+$Compiler = (Resolve-Path -LiteralPath $Compiler).Path
+$head = git -C $LunaSource rev-parse HEAD
+if ($LASTEXITCODE -or $head -ne $revision) { throw "Expected LMP 0.29.2 at $revision" }
+$changes = git -C $LunaSource status --porcelain --untracked-files=no
+if ($LASTEXITCODE -or $changes) { throw 'Expected unmodified Luna sources' }
+if (Test-Path -LiteralPath $Output) { throw 'Choose a new output directory' }
+$Output = (New-Item -ItemType Directory -Path $Output).FullName
+
+# Respect the upstream list of C# files. Do not execute project build events.
+$plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
+$patched = 0
+$files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.projitems','LmpCommon\LmpCommon.projitems') {
+    $path = Join-Path $LunaSource $file
+    $xml = [xml](Get-Content -LiteralPath $path -Raw)
+    foreach ($element in $xml.SelectNodes("//*[local-name()='Compile']")) {
+        $name = $element.Include.Replace('$(MSBuildThisFileDirectory)','')
+        $full = Join-Path (Split-Path -Parent $path) $name
+        if (!(Test-Path -LiteralPath $full -PathType Leaf)) { throw "Missing $name" }
+        if ($name -eq 'Utilities\CompatibilityChecker.cs') {
+            $text = [IO.File]::ReadAllText($full)
+            $old = 'return KspVersion >= KspCompatible.MinKspVersion && KspVersion <= KspCompatible.MaxKspVersion;'
+            if ([regex]::Matches($text,[regex]::Escape($old)).Count -ne 1) { throw 'Unexpected gate' }
+            $new = 'return (KspVersion >= KspCompatible.MinKspVersion && KspVersion <= KspCompatible.MaxKspVersion) || NspRetooled.Supports(KspVersion);'
+            $full = Join-Path $Output 'CompatibilityChecker.cs'
+            [IO.File]::WriteAllText($full,$text.Replace($old,$new))
+            $patched++
+        }
+        $full
+    }
+}
+if ($patched -ne 1) { throw 'Expected one compatibility check' }
+$refs=@("$ReleaseData\000_Harmony\0Harmony.dll")
+foreach($dll in 'CachedQuickLz','Lidgren.Network','JsonFx','System.Buffers','System.Memory','System.Numerics.Vectors','System.Runtime.CompilerServices.Unsafe'){
+    $refs+=Join-Path $plugin "$dll.dll"
+}
+foreach($dll in 'Assembly-CSharp','UnityEngine','UnityEngine.AnimationModule','UnityEngine.CoreModule','UnityEngine.ImageConversionModule','UnityEngine.IMGUIModule','UnityEngine.InputLegacyModule','UnityEngine.PhysicsModule','UnityEngine.TextRenderingModule','UnityEngine.UI','UnityEngine.UnityWebRequestModule'){
+    $refs+=Join-Path $StockManaged "$dll.dll"
+}
+$files+=Join-Path $PSScriptRoot 'NspRetooled.cs'
+$lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
+$lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})
+$lines+=@($files|ForEach-Object {'"'+$_+'"'})
+$lines|Set-Content -LiteralPath "$Output\build.rsp" -Encoding utf8BOM
+& $Compiler "@$Output\build.rsp" *> "$Output\build.log"
+if($LASTEXITCODE){Get-Content "$Output\build.log" -TotalCount 12;throw 'Compilation failed'}
+Copy-Item -LiteralPath (Join-Path $LunaSource 'LICENSE') -Destination "$Output\LICENSE-Luna.txt"
+Get-FileHash "$Output\LmpClient.dll"

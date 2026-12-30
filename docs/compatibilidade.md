@@ -12,13 +12,13 @@ O [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) é a bas
 | [Conjunction v0.13.1-b](https://github.com/spaceody/Conjunction/releases/tag/v0.13.1-b) | [Projeto](https://github.com/spaceody/Conjunction) para 1.12.5 com progressão por nação, launcher e referência física comum nas proximidades | O autor alerta sobre acoplagem, formação e transferência de controle. Avanço temporal independente diverge de R05 |
 | [DarkMultiPlayer](https://github.com/godarklight/DarkMultiPlayer) | Mod com carreira e modos de controle da aceleração | Avaliar se o mecanismo de controle permite qualquer jogador reduzir a taxa sem assumir privilégios. Confirmar aderência ao restante da Lite |
 
-As três bases apareciam com licença MIT na consulta à API do GitHub. Conferir o arquivo de licença e os avisos da revisão escolhida e de cada dependência antes de reutilizar qualquer código. Ainda não houve incorporação de código externo ou teste de suporte à Lite.
+As três bases apareciam com licença MIT na consulta à API do GitHub. Conferir o arquivo de licença e os avisos da revisão escolhida e de cada dependência antes de reutilizar qualquer código. O [protótipo P1](../tests/p1-retooled.md) compila o Luna a partir de uma cópia externa. A Lite completa ainda não foi testada.
 
 ## Matriz mínima de investigação
 
 | Camada | Controle | Repetir no alvo | Resultado |
 |---|---|---|---|
-| Jogo e conexão | KSP 1.12.5 isolado | Retooled 1.13.0.11134 isolado | Pendente |
+| Jogo e conexão | KSP 1.12.5 isolado | Retooled 1.13.0.11134 isolado | Entrada, voo e reconexão em um PC. Pendentes dois PCs e perfil da Lite |
 | Tempo e física | T02, T03 e T04 com peças básicas | JNSQ, alarmes, peças procedurais e TweakScale | Pendente |
 | Economia e logística | T06, T07 e T09 com estado sintético | Configuração Lite de ciência, contratos, colônias, suporte de vida e patches | Pendente |
 | Recuperação | F5/F9 e separação básica | [FMRS](https://github.com/linuxgurugamer/FMRS) e [Alarm Warp Guard](https://github.com/genyk1p/AlarmWarpGuard) | Pendente |

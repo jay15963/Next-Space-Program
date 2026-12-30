@@ -17,7 +17,8 @@ namespace LmpClient.Nsp
         private static readonly Color Blue = new Color(.055f, .09f, .14f, .98f);
         private static readonly Color Soft = new Color(.72f, .81f, .90f);
         private readonly List<Guid> ships = new List<Guid>();
-        private bool open, hidden, hover, watch;
+        private readonly SplitSeat split = new SplitSeat();
+        private bool open, hidden, hover, watch, takeStage;
         private Guid pending, requested;
         private float nextList, timeout;
         private int page;
@@ -125,9 +126,19 @@ namespace LmpClient.Nsp
             }
         }
 
+        internal static bool TakeStage(Guid id)
+        {
+            if (menu == null || !Available || menu.pending != Guid.Empty || !menu.split.Take(id)) return false;
+            menu.LockPointer(false);
+            menu.open = false;
+            return true;
+        }
+
         private void Update()
         {
             float now = UnityEngine.Time.realtimeSinceStartup;
+            var result = split.Tick(now);
+            if (result != null && Available) ScreenMessages.PostScreenMessage(result,3f,ScreenMessageStyle.UPPER_CENTER);
             if (pending != Guid.Empty && !ClockClient.Paused)
             {
                 if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ready &&
@@ -139,6 +150,7 @@ namespace LmpClient.Nsp
             if (!Available || hidden)
             {
                 requested = Guid.Empty;
+                takeStage = false;
                 LockPointer(false);
                 return;
             }
@@ -146,12 +158,20 @@ namespace LmpClient.Nsp
             {
                 var id = requested;
                 requested = Guid.Empty;
-                if (watch) Focus(id, false);
+                if (takeStage)
+                {
+                    takeStage = false;
+                    if (!TakeStage(id)) { error = "Estágio indisponível. Confira a lista."; nextList = 0; }
+                }
+                else if (watch) Focus(id, false);
                 else Join(id);
             }
             if (!open || now < nextList) return;
             nextList = now + .5f;
             ships.Clear();
+            if (HighLogic.LoadedSceneIsFlight)
+                foreach (var candidate in FlightGlobals.VesselsLoaded)
+                    if (split.Eligible(candidate)) ships.Add(candidate.id);
             foreach (var control in LockSystem.LockQuery.GetAllControlLocks())
             {
                 if (!Remote(control.VesselId)) continue;
@@ -190,6 +210,18 @@ namespace LmpClient.Nsp
         private void DrawShip(Guid id, float y)
         {
             var vessel = FlightGlobals.FindVessel(id);
+            if (split.Eligible(vessel))
+            {
+                Fill(new Rect(12,y,400,64), new Color(.085f,.135f,.20f));
+                Text(new Rect(23,y+6,215,24), vessel.vesselName, 15, Color.white, true);
+                Text(new Rect(23,y+31,215,24), "Estágio livre · " + vessel.parts.Count + " peças", 13, Soft);
+                if (Button(new Rect(240,y+17,160,30), "Assumir estágio", true))
+                {
+                    requested = id;
+                    takeStage = true;
+                }
+                return;
+            }
             if (vessel == null || !Remote(id)) return;
             bool here = HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel == vessel;
             bool joined = here && FlightKeys.Joined == id;
@@ -225,7 +257,7 @@ namespace LmpClient.Nsp
             };
             int crew = FlightKeys.Crew;
             bool spectator = VesselCommon.IsSpectating;
-            string mode = pending != Guid.Empty ? "Conectando…" :
+            string mode = pending != Guid.Empty || split.Waiting ? "Conectando…" :
                 spectator && FlightKeys.Joined == Guid.Empty ? "Espectador" :
                 crew > 1 ? crew + " pilotos" : FlightKeys.Joined != Guid.Empty ? "Entrando…" : "Tripulação";
             var tab = new Rect(0,0,168,32);

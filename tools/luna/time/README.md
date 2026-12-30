@@ -61,3 +61,11 @@ Em **Pilotar junto**, abra o menu da peça com o botão direito. A janela e a c�
 - O canal confiável `NSP.Tanks.2` envia até 512 pares de peça e recurso. A frequência de amostragem aumenta durante a aceleração e diminui com o tamanho da nave. Em uma queda, o servidor associa o último inventário confirmado à pausa. Na saída normal, apenas uma leitura final pode ser usada na primeira aquisição de controle. Se ela chegar tarde, a sincronização comum do Luna continua valendo.
 - O cliente confere identificador, tipo, capacidade e quantidade de todos os tanques antes de atualizar a nave e a cópia de salvamento. Não extrapola queima durante o prazo de desconexão. Carga elétrica, suporte à vida e operações de transferência manual entre tanques ficam fora da correção.
 - O [ensaio de menus e transferências](../../../tests/p2-pecas.md) delimita os controles testados. Ações que abrem outras janelas podem exigir interação no cliente que calcula a física. O estado da ignição usa o motor remoto. A leitura de empuxo no painel do observador ainda pode exibir o motor local ocioso.
+
+## Assumir um estágio separado
+
+1. O segundo jogador escolhe **Pilotar junto** antes de separar a nave. O estágio que vai retornar precisa ter um núcleo de comando ou uma cápsula.
+2. A 1×, após a separação, abra **NSP · Tripulação** e procure **Estágio livre**. O botão **Assumir estágio** aparece quando as peças estão afastadas e o Luna já acompanha o novo veículo. A janela de seleção é de até 45 segundos reais, apenas enquanto o estágio está carregado e livre.
+3. Aguarde a confirmação de controle. A troca zera os aceleradores de voo e das rodas. A nave principal continua com o outro piloto. Verifique o motor e o combustível do booster antes de comandar uma queima.
+
+A opção vale para uma separação ao vivo. Não reverte o mundo. O [ensaio de voo](../../../tests/p2-separacao.md) usou paraquedas na descida. Para executar o teste em memória sem iniciar o jogo, use `pwsh -NoProfile -File tools/luna/Test-Split.ps1` a partir da raiz do repositório.

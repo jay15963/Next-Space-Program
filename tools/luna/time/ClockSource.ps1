@@ -91,6 +91,22 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
                 $mark = "if ($c.ReportResources(FlightGlobals.ActiveVessel)) $mark"
             }
         }
+        'VesselProtoSystem.cs' {
+            $consume='keyVal.Value.TryDequeue(out _);'
+            @{ $consume = "if (existingVessel == null && LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto)) continue;`n                    $consume" }
+        }
+        'VesselDecouple.cs' {
+            $begin = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = protoPart.partRef.vessel.id;'
+            $work = 'protoPart.partRef.decouple(BreakForce);'
+            $end = 'VesselDecoupleSystem.Singleton.IgnoreEvents = false;'
+            $last = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = Guid.Empty;'
+            @{
+                $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    $begin"
+                $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
+                $end = "} finally {`n                    $end"
+                $last = "$last`n                    }"
+            }
+        }
         'VesselUpdateSystem.cs' {
             $routine='SetupRoutine(new RoutineDefinition(1500, RoutineExecution.Update, ProcessVesselUpdates));'
             $reset='VesselUpdates.Clear();'

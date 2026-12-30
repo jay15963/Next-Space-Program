@@ -2,6 +2,8 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+O [ensaio de separação](tests/p2-separacao.md) confirmou o controle independente dos dois estágios em uma missão automatizada no mesmo PC. A nave entrou em órbita e o booster pousou de paraquedas com as sete peças. Depois de duas tentativas interrompidas, a terceira preservou os onze identificadores de voo até o salvamento final. A correção da interface do mapa passou em quatro encerramentos.
+
 O [ensaio de estágios, menus e tanques](tests/p2-pecas.md) mediu de 27,5 a 65,6 ms para a mudança de estágio aparecer nos outros clientes em quatro rodadas no mesmo PC. Dois copilotos comandaram o motor Spark no menu padrão. Nas oito trocas o sucessor recebeu as quantidades confirmadas pelo servidor. Uma queda pode perder o último passo ainda sem confirmação.
 
 O [ensaio de pilotagem](tests/p2-tripulacao.md) reuniu três pilotos na mesma nave e confirmou a retomada do empuxo após duas quedas consecutivas. O servidor local liberou o controle em 5,01 e 5,17 s na rodada final. A transferência foi testada com o motor Spark e a simulação de teclas em três processos.
@@ -15,12 +17,12 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 | Produto | [42 regras](specs/01-regras.md) e [decisões abertas](docs/decisoes.md) |
 | Base | LunaMultiplayer 0.29.2, revisão definida em D06 |
 | Implementação | [Cliente](tools/luna/README.md) e [recuperação experimental](tools/luna/lab/README.md) opcionais. Sem launcher próprio |
-| Evidência | T01 e T14 parciais. T02, T03 e T12 parciais em um PC. T04 parcial, sem troca de piloto na acoplagem ou dois PCs |
+| Evidência | T01 e T14 parciais. T02, T03, T11 e T12 parciais em um PC. T04 parcial, sem troca de piloto na acoplagem ou dois PCs |
 | Alvo | O Retooled segue em laboratório. A [Lite completa](docs/compatibilidade.md) continua sem validação multiplayer |
 
 ## Próximo passo
 
-Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Testar uma separação com mudança de nave, medir o estágio em rede, validar outros menus de peças e controles em simetria e investigar a exceção da tela de mapa no encerramento.
+Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Repetir a separação dentro da atmosfera e com pouso propulsivo. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
 
 Para T04, substituir o cadastro de seis peças por grupos dinâmicos com uma versão por operação confirmada no host. Testar falhas durante o carregamento do segundo veículo, troca de piloto, atraso de rede e tripulação.
 

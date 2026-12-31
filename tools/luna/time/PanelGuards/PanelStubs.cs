@@ -213,6 +213,7 @@ namespace LmpClient.Nsp
     {
         internal enum Situations {FLYING}
         internal Guid id=Guid.NewGuid();
+        internal string vesselName;
         internal Situations situation=Situations.FLYING;
         internal bool loaded=true,packed=true,LandedOrSplashed;
         internal Part rootPart=new Part();

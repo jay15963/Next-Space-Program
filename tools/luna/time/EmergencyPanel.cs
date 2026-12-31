@@ -586,6 +586,29 @@ namespace LmpClient.Nsp
                 LockSystem.Singleton.AcquireControlLock(id);
         }
 
+        // KSP names are user input. Keep one line, independent of rich text,
+        // and always retain a stable suffix when vessels share the same name.
+        private static string ShortName(string value, string fallback, int limit)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return fallback;
+            string text = new string(value.Take(128).Where(c => !char.IsControl(c) &&
+                char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format &&
+                c != '\u2028' && c != '\u2029').ToArray()).Trim();
+            if (text.Length == 0) return fallback;
+            if (text.Length <= limit && !char.IsHighSurrogate(text[text.Length - 1])) return text;
+            int end = Math.Min(limit - 1,text.Length);
+            if (char.IsHighSurrogate(text[end - 1])) end--;
+            return text.Substring(0,end) + "…";
+        }
+
+        private static string VesselLabel(Guid id)
+        {
+            if (id == Guid.Empty) return "Nave não identificada";
+            var v = FlightGlobals.FindVessel(id);
+            string name = ShortName(v == null ? null : v.vesselName,"Nave",22);
+            return name + "  ·  " + id.ToString("N").Substring(0,8);
+        }
+
         private static void Fill(Rect area, Color color)
         {
             GUI.color = color;
@@ -622,8 +645,10 @@ namespace LmpClient.Nsp
                 GUI.Label(new Rect(30,47,750,55), "Partida pausada", label);
                 label.fontSize = 18;
                 label.fontStyle = FontStyle.Normal;
-                GUI.Label(new Rect(32,108,748,62),
-                    "Um piloto perdeu a conexão. Aguardem o retorno ou assumam as naves. Retomar sem piloto pode interromper a manobra e causar a perda da missão.", label);
+                string reason = state.Total == 1 ? "Um piloto perdeu a conexão. Aguardem ou assumam a nave." :
+                    $"Há {state.Total} alertas de desconexão. Aguardem ou assumam as naves.";
+                GUI.Label(new Rect(32,108,748,62), reason +
+                    " Retomar sem piloto pode interromper a manobra e causar a perda da missão.", label);
                 var button = new GUIStyle(GUI.skin.button) { fontSize=16, fontStyle=FontStyle.Bold };
                 bool fresh = ClockClient.CurrentWarning(state.Incident,state.Warning);
                 // IMGUI reports a mouse click on release. Do not rebind a
@@ -660,16 +685,16 @@ namespace LmpClient.Nsp
                         !string.IsNullOrEmpty(LockSystem.LockQuery.GetControlLockOwner(loss.Vessel));
                     risk |= !ready;
                     bool received = loss.HasSample && FuelTransfer.Received(loss.Vessel,loss.Transfer);
-                    string code = loss.Vessel == Guid.Empty ? "Nave não identificada" :
-                        "Nave " + loss.Vessel.ToString("N").Substring(0,8);
-                    string name = string.IsNullOrEmpty(loss.Missing) ? "Piloto" : loss.Missing;
-                    if (name.Length > 22) name = name.Substring(0,21) + "…";
+                    string code = VesselLabel(loss.Vessel);
+                    string name = ShortName(loss.Missing,"Piloto",16);
                     string data = loss.Vessel == Guid.Empty ? "" : !loss.HasSample ? " • sem dados de recuperação" :
                         !received ? " • recebendo dados" : loss.HasLanding ? " • frenagem" : " • recursos recebidos";
                     Fill(new Rect(30,y,750,51), here ? new Color(.10f,.19f,.26f) : new Color(.08f,.13f,.19f));
                     label.fontSize = 16;
                     label.normal.textColor = Color.white;
-                    GUI.Label(new Rect(42,y+2,524,25), name + (loss.Returned ? " voltou" : " está fora") + "    ·    " + code, label);
+                    label.wordWrap = false;
+                    GUI.Label(new Rect(42,y+2,524,25), name + (loss.Returned ? " voltou" : " está fora") + "   /   " + code, label);
+                    label.wordWrap = true;
                     label.fontSize = 14;
                     label.normal.textColor = ready ? new Color(.39f,.91f,.72f) : gold;
                     string control = ready ? "Piloto pronto" : controlled ? "Controle detectado" :

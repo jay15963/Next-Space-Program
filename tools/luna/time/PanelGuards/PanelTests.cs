@@ -326,8 +326,28 @@ private static void MeridianCase(string kind)
                 "update","spectating","no-data","dynamic","bad-center","rollback","no-anchor","expired"}) MeridianCase(kind);
         }
 
+        private static void Labels()
+        {
+            Start(false);
+            u.vesselName="NSP Tandem Lab";
+            v.vesselName="NSP Tandem Lab\n\u202e Probe";
+            Draw(0,EventType.MouseDown);
+            Require(GUI.labels.Any(s=>s.Contains("2 alertas de desconexão") && s.Contains("perda da missão")) &&
+                GUI.labels.Any(s=>s.EndsWith("NSP Tandem Lab  ·  "+u.id.ToString("N").Substring(0,8))) &&
+                GUI.labels.Any(s=>s.EndsWith("NSP Tandem Lab Probe  ·  "+v.id.ToString("N").Substring(0,8))),
+                "misidentified pilots or vessels");
+            u.vesselName=" \r\t ";
+            v.vesselName=new string('X',20)+"\ud83d\ude80 demais";
+            Draw(0,EventType.MouseDown);
+            Require(GUI.labels.Any(s=>s.Contains("Nave  ·  "+u.id.ToString("N").Substring(0,8))) &&
+                GUI.labels.Any(s=>s.Contains(new string('X',20)+"…  ·  ")),"fallback or truncation");
+            Release(false);
+            Console.WriteLine("PASS incident count, vessel labels, control characters and long names");
+        }
+
         public static void Run()
         {
+            Labels();
             Occupied();
             NoBurn();
             SuspendedSwitch();

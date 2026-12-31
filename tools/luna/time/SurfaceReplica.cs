@@ -7,6 +7,15 @@ namespace LmpClient.Nsp
 {
     internal static class SurfaceReplica
     {
+        internal static bool Late(Vessel ship, VesselPositionUpdate last, VesselPositionUpdate next) =>
+            last != null && next != null && last.VesselId == next.VesselId &&
+            last.BodyIndex == next.BodyIndex && last.SubspaceId == 0 && next.SubspaceId == 0 &&
+            !last.Landed && !last.Splashed && !next.Landed && !next.Splashed &&
+            SurfaceLead.Late(last.GameTimeStamp, next.GameTimeStamp) &&
+            ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
+            ship != null && ship.loaded && !ship.packed && ship.situation == Vessel.Situations.FLYING &&
+            ship.id == last.VesselId && ship.mainBody == last.Body;
+
         // Luna evaluates orbital positions at the local UT but normally renders
         // surface coordinates in the past. Keep its queue and control timing.
         internal static void Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
@@ -35,6 +44,12 @@ namespace LmpClient.Nsp
             if (seconds <= 0) return;
 
             var projected = position + velocity * seconds;
+            var delta = to.Velocity - from.Velocity;
+            double factor = SurfaceLead.VelocityDeltaFactor(to.GameTimeStamp - from.GameTimeStamp,
+                fraction, seconds, System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain),
+                velocity.magnitude, delta.magnitude);
+            if (factor != 0)
+                projected += (Vector3d)(body.bodyTransform.rotation * (Vector3)delta) * factor;
             body.GetLatLonAlt(projected, out var lat, out var lon, out var alt);
             if (!(lat >= -90 && lat <= 90 && lon >= -360 && lon <= 360 &&
                 alt > 0 && alt < body.atmosphereDepth)) return;

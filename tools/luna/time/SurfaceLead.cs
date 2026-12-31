@@ -9,6 +9,26 @@ namespace LmpClient.Nsp
         private const double NormalSeconds = 0.5;
         private const double MaxSeconds = 1.5;
 
+        // A packet arriving just after its successor cannot start a new
+        // interpolation. A clock reset outside the short window is different.
+        internal static bool Late(double current, double incoming) =>
+            incoming >= 0 && incoming < current && current - incoming <= MaxSeconds;
+
+        // The input is a linear interpolation of positions and velocities.
+        // For constant acceleration remove the interpolation bias before
+        // projecting. The caller multiplies by (v1 - v0), not acceleration.
+        internal static double VelocityDeltaFactor(double span, double fraction,
+            double seconds, double clearance, double speed, double deltaSpeed)
+        {
+            if (!(span >= .015 && span <= MaxSeconds && fraction >= 0 && fraction <= 1 &&
+                seconds > 0 && seconds <= MaxSeconds && clearance > 1000 && speed > 20 &&
+                deltaSpeed > 0 && deltaSpeed <= 40 * span)) return 0;
+            double factor = .5 * (seconds * seconds / span - fraction * (1 - fraction) * span);
+            // Bound a correction even if the sender changed thrust or direction.
+            double bound = Math.Min(.1 * speed * seconds, .05 * (clearance - 3)) / deltaSpeed;
+            return Math.Max(-bound, Math.Min(bound, factor));
+        }
+
         internal static double Seconds(double now, double start, double end, double fraction,
             double clearance, double speed)
         {

@@ -12,7 +12,7 @@ using FxSample = global::Nsp.Time.FxSample;
 
 namespace LmpClient.Nsp
 {
-    // Legacy stock engines in the tandem fixture only. The simulator reports
+    // Stock or Stock Waterfall Effects on the tandem fixture. The simulator reports
     // actual thrust, including zero during a shutdown, a coast or a flameout.
     [HarmonyPatch(typeof(ModuleEngines), "FXUpdate")]
     internal static class RemoteExhaust
@@ -22,6 +22,7 @@ namespace LmpClient.Nsp
             internal ModuleEngines Engine;
             internal Guid Vessel;
             internal double Expires;
+            internal WaterfallDrive Waterfall;
         }
 
         private static readonly Dictionary<uint, Effect> visible = new Dictionary<uint, Effect>();
@@ -33,7 +34,13 @@ namespace LmpClient.Nsp
             (double)System.Diagnostics.Stopwatch.Frequency;
         private static bool Live(Vessel v) => v != null && v.loaded && !v.packed &&
             v.state != Vessel.State.DEAD && !v.isEVA;
-        private static bool Legacy(Part part) => part != null && part.flightID != 0 &&
+        private static PartModule WaterfallModule(Part part)
+        {
+            foreach (PartModule m in part.Modules)
+                if (m != null && m.GetType().FullName == "Waterfall.ModuleWaterfallFX") return m;
+            return null;
+        }
+        private static bool Supported(Part part) => part != null && part.flightID != 0 &&
             (part.name == "liquidEngine2.v2" || part.name == "liquidEngine3.v2");
         private static bool Remote(Vessel v) => Live(v) &&
             !string.IsNullOrEmpty(LockSystem.LockQuery.GetControlLockOwner(v.id)) &&
@@ -49,7 +56,7 @@ namespace LmpClient.Nsp
             if (visible.Count == 0 || __instance.part == null ||
                 !visible.TryGetValue(__instance.part.flightID, out var fx) || fx.Engine != __instance)
                 return true;
-            return !Valid(fx, Now);
+            return fx.Waterfall != null || !Valid(fx, Now);
         }
 
         private static bool Valid(Effect fx, double now) => fx.Engine != null &&
@@ -60,6 +67,11 @@ namespace LmpClient.Nsp
         {
             if (!visible.TryGetValue(id, out var fx)) return;
             visible.Remove(id);
+            if (fx.Waterfall != null)
+            {
+                fx.Waterfall.Release();
+                return;
+            }
             var engine = fx.Engine;
             if (engine != null && engine.part != null && engine.runningGroup != null &&
                 !(engine.EngineIgnited && engine.finalThrust > 0)) engine.DeactivateRunningFX();
@@ -97,11 +109,15 @@ namespace LmpClient.Nsp
                 return;
             foreach (var p in v.parts)
             {
-                if (!Legacy(p)) continue;
+                if (!Supported(p)) continue;
                 var e = p.FindModuleImplementing<ModuleEngines>();
-                if (e == null || e.GetType() != typeof(ModuleEngines) || !(e.maxThrust > 0)) continue;
-                float power = e.EngineIgnited && !e.flameout && e.finalThrust > 0
-                    ? Mathf.Min(4f, (float)(e.finalThrust / e.maxThrust)) : 0;
+                if (e == null || !(e.maxThrust > 0)) continue;
+                bool wf = e.GetType() == typeof(ModuleEnginesFX) && WaterfallModule(p) != null;
+                if (!wf && e.GetType() != typeof(ModuleEngines)) continue;
+                // Waterfall takes normalized throttle, not thrust divided by vacuum thrust.
+                float power = 0;
+                if (e.EngineIgnited && !e.flameout && e.finalThrust > 0)
+                    power = wf ? Mathf.Clamp01(e.currentThrottle) : Mathf.Min(4f, (float)(e.finalThrust / e.maxThrust));
                 if (power > 0) burning.Add(p.flightID);
                 else if (!burning.Remove(p.flightID)) continue;
                 var clock = ClockClient.Current;
@@ -128,15 +144,29 @@ namespace LmpClient.Nsp
             var v = FlightGlobals.FindVessel(sample.Vessel);
             if (!Remote(v)) return;
             var p = v.parts.Find(part => part != null && part.flightID == sample.Part);
-            if (!Legacy(p)) return;
+            if (!Supported(p)) return;
             var engine = p.FindModuleImplementing<ModuleEngines>();
-            if (engine == null || engine.GetType() != typeof(ModuleEngines) || engine.runningGroup == null)
-                return;
+            if (engine == null) return;
             if (visible.TryGetValue(sample.Part, out var old) && old.Engine != engine) Remove(sample.Part);
             if (sample.Power == 0) { Remove(sample.Part); return; }
             if (!visible.TryGetValue(sample.Part, out var fx))
-                visible[sample.Part] = fx = new Effect { Engine = engine, Vessel = v.id };
+            {
+                fx = new Effect { Engine = engine, Vessel = v.id };
+                if (engine.GetType() == typeof(ModuleEnginesFX))
+                {
+                    fx.Waterfall = WaterfallDrive.Bind(WaterfallModule(p),
+                        p.name == "liquidEngine2.v2" ? "swivelFX" : "terrierFX");
+                    if (fx.Waterfall == null) return;
+                }
+                else if (engine.GetType() != typeof(ModuleEngines) || engine.runningGroup == null) return;
+                visible[sample.Part] = fx;
+            }
             fx.Expires = Now + lifetime;
+            if (fx.Waterfall != null)
+            {
+                if (!fx.Waterfall.Show(sample.Power)) Remove(sample.Part);
+                return;
+            }
             engine.ActivateRunningFX();
             float power = Mathf.Clamp(2 * sample.Power, .5f, 1.75f);
             engine.runningGroup.Power = power;

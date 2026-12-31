@@ -46,8 +46,7 @@ function read(text) {
   return {rows, ids}
 }
 
-function screen(rows) {
-  const end = rows[0].t + 1e6
+function screen(rows, end = rows[0].t + 1e6) {
   const window = rows.filter(x=>x.t <= end)
   let step = 0, gap = 0
   for (let i=1; i<window.length; ++i) {
@@ -86,7 +85,24 @@ export function compareOrigin(host, guest) {
     metrics[k] = {host:first[0].x[k], guest:first[0].y[k], initial:err(first[0]),
       max:err(peak), peakUT:peak.t/1e6}
   }
-  return {metrics, host:screen(a), guest:screen(b), initialUT:b[0].t/1e6,
+  // A short outage can end after the first second, before the pilot takes
+  // the booster. Low-rate flight telemetry may miss a brief overlap entirely.
+  const pilot = guest.match(/^\S+ PILOT (\w+) ut=([\d.]+) n=12 /m)
+  let transfer
+  if (pilot) {
+    const t = us(pilot[2]), stop = t + 3e6
+    assert(pilot[1] === ids[1].id && t > b[0].t, 'Bad handoff marker')
+    const coast = samples.filter(s => s.t < t)
+    const powered = samples.filter(s => s.t >= t && s.t <= stop)
+    const peak = rows => Math.max(...rows.map(s => Math.abs(s.x.r - s.y.r)))
+    transfer = {coastMax:peak(coast), ignitionMax:peak(powered),
+      hostStep:screen(a,t).step, guestStep:screen(b,t).step,
+      covered:[a,b].every(rows => {
+        const stats = screen(rows,stop)
+        return stats.covered && stats.gapMs <= 100
+      }) && powered.length > 0 && samples.at(-1).t >= stop}
+  }
+  return {metrics, transfer, host:screen(a), guest:screen(b), initialUT:b[0].t/1e6,
     lagMs:(b[0].t-a[0].t)/1000, pairs:first.length, overlap:samples.length,
     hostCovered:a.at(-1).t>=end, spanMs:Math.max(...first.map(s=>s.span))/1000}
 }
@@ -101,6 +117,12 @@ export function verifyOrigin(report) {
   }
   assert(r.initial <= 1, 'Initial position discrepancy')
   assert(r.max <= 2, 'First-second position discrepancy')
+  if (report.transfer) {
+    const t = report.transfer
+    assert(t.covered, 'Missing frames around handoff')
+    assert(Math.max(t.hostStep, t.guestStep) < 3, 'Position jump before handoff')
+    assert(t.coastMax <= 2 && t.ignitionMax < 5, 'Position discrepancy around handoff')
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -41,6 +41,11 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='if (!OrbitParametersAreOk(vessel)) return null;'
             @{ $mark = 'if (!OrbitParametersAreOk(vessel) || LmpClient.Nsp.SoiBoundary.DeferPosition(vessel)) return null;' }
         }
+        'VesselPositionUpdate.cs' {
+            $first = "if (Target == null)`n                {"
+            $reject = "if (LmpClient.Nsp.SurfaceReplica.Late(Vessel, Target, targetUpdate))`n                {`n                    queue.Recycle(targetUpdate);`n                    Vessel.SetVesselPosition(this, Target, LerpPercentage);`n                    return;`n                }"
+            @{ $first = $reject + "`n                " + $first }
+        }
         'VesselPositioner.cs' {
             $mark='var lerpedBody = percentage < 0.5 ? update.Body : target.Body;'
             $guard='if (LmpClient.Nsp.SoiBoundary.StaleFrame(vessel, target.KspOrbit, target.GameTimeStamp)) return;'

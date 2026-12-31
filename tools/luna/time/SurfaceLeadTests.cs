@@ -30,6 +30,23 @@ public static class SurfaceLeadTests
         Check(1.2664, SurfaceLead.Seconds(131.7547,130.4283,130.4883,1,26300,speed));
         Check(1.2664, SurfaceLead.Seconds(131.7547,130.4883,131.3483,0,26300,speed));
         Check(.7064, SurfaceLead.Seconds(133.2547,132.4883,132.5483,1,27400,speed));
+        // During a blackout, approximate the two opposite accelerations.
+        double missing = 1.3;
+        double predicted = SurfaceLead.VelocityDeltaFactor(.04, 1, missing, 26700, 334, .4);
+        Check(-8.45, predicted * -.4);
+        Check(8.45, predicted * .4);
+        // With the next packet, a linear interpolation at 50% is ahead
+        // of the physical parabola by a*t^2/8. Correct both terms.
+        Check(0, SurfaceLead.VelocityDeltaFactor(1.2, .5, .6, 26700, 334, 12));
+        Check(0, SurfaceLead.VelocityDeltaFactor(.01, 1, 1, 26700, 334, .1));
+        Check(0, SurfaceLead.VelocityDeltaFactor(.04, 1, 1, 1000, 334, .4));
+        Check(0, SurfaceLead.VelocityDeltaFactor(.04, 1, 1, 999, 334, .4));
+        Check(0, SurfaceLead.VelocityDeltaFactor(.04, 1, 1, 26700, 334, double.NaN));
+        Check(0, SurfaceLead.VelocityDeltaFactor(.04, 1, 1, 26700, 334, 10));
+        Check(3, SurfaceLead.VelocityDeltaFactor(.04, 1, 1, 26700, 30, 1));
+        if (!SurfaceLead.Late(161.465,161.425) || SurfaceLead.Late(5,5) ||
+            SurfaceLead.Late(5,5.04) || !SurfaceLead.Late(5,3.5) || SurfaceLead.Late(5,3.499) || SurfaceLead.Late(5,2) || SurfaceLead.Late(5,double.NaN))
+            throw new Exception("Out-of-order target handling");
         Check(1.5, SurfaceLead.Seconds(18,7,7.1,1,50000,speed));
         Check(.75, SurfaceLead.Seconds(18,7,7.1,1,4083,speed));
         Check(0, SurfaceLead.Seconds(15,10,12,1,25000,speed));

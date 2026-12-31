@@ -6,6 +6,8 @@ Add-Type -Path "$PSScriptRoot\Wire.cs","$PSScriptRoot\WireTests.cs"
 if ([WireTests]::Main()) { throw 'Wire test failed' }
 Add-Type -Path "$PSScriptRoot\FxSample.cs","$PSScriptRoot\FxSampleTests.cs"
 if ([FxSampleTests]::Main()) { throw 'Engine effect sample test failed' }
+Add-Type -Path "$PSScriptRoot\WaterfallDrive.cs","$PSScriptRoot\WaterfallDriveTests.cs"
+if ([WaterfallDriveTests]::Main()) { throw 'Waterfall display test failed' }
 Add-Type -Path "$PSScriptRoot\SurfaceLead.cs","$PSScriptRoot\SurfaceLeadTests.cs"
 if ([SurfaceLeadTests]::Main()) { throw 'Surface lead test failed' }
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"

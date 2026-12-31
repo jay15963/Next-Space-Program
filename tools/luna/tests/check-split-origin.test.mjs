@@ -17,6 +17,17 @@ function trial({offset=0, modify=()=>{}, count=32, repeat=-1, skip=[]}={}) {
 }
 const guest = options=>trial({offset:.07249,...options})
 
+test('a transient after the first second still counts until booster control', ()=>{
+  const pilot = '\n1 PILOT base ut=128.900 n=12 own=B upd=B ign=False'
+  const host = trial({count:150})
+  const run = (frame,delta) => compareOrigin(host,guest({count:150,
+    modify(p,i){if (i === frame) p.r += delta}})+pilot)
+  verifyOrigin(run(28,.2))
+  assert.throws(()=>verifyOrigin(run(28,-4.83)), /jump before handoff/)
+  assert.throws(()=>verifyOrigin(run(115,5.8)), /around handoff/)
+  assert.throws(()=>verifyOrigin(compareOrigin(host,guest()+pilot)), /Missing frames/)
+})
+
 test('guest starts between ticks and includes zero-duration frames', ()=>{
   const report = compareOrigin(trial(),guest({repeat:3,modify(p,i){if(i===0) p.up=-7.85}}))
   assert.equal(report.pairs,22)

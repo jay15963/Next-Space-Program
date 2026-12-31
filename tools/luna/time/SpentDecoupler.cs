@@ -24,7 +24,7 @@ namespace LmpClient.Nsp
         private Vessel parent, child;
         private Part root;
         private ModuleDecouple module;
-        private bool stageWitness;
+        private bool stageWitness, disabledWitness;
         private string owner;
         private double splitTime, childTime = -1, parentTime = -1, driftTime = -1;
         private long session, revision;
@@ -310,6 +310,7 @@ namespace LmpClient.Nsp
                     var stage = m.moduleValues.GetValues("stagingEnabled");
                     stageWitness = stage != null && stage.Length == 1 &&
                         bool.TryParse(stage[0], out _);
+                    disabledWitness = stageWitness && bool.TryParse(stage[0],out var enabled) && !enabled;
                     Trace("wire staging=" + (stageWitness ? stage[0] : "unknown"));
                 }
             }
@@ -390,7 +391,7 @@ namespace LmpClient.Nsp
 
         // Last gate inside SplitSeat.Take, after Eligible and before changing focus.
         // Never infer a spent flag from physical separation alone.
-        internal static bool TryApply(Vessel target, HashSet<uint> shared)
+        internal static bool TryApply(Vessel target, HashSet<uint> shared, bool taking = false)
         {
             var w = pending;
             Clear();
@@ -416,14 +417,19 @@ namespace LmpClient.Nsp
             }
             if (menu == null) { Reject("module.menu"); return false; }
             bool disable = w.stageWitness && w.module.stagingEnabled;
-            if (w.module.isDecoupled && !menu.active && !disable) return false;
+            bool changed = !w.module.isDecoupled || menu.active || disable;
             // The replica did not run OnDecouple. Mirror only the stock
             // spent flags, never fire an action or rebuild stage groups.
-            if (disable) w.module.stagingEnabled = false;
-            w.module.isDecoupled = true;
-            menu.active = false;
-            Trace($"applied part={w.root.flightID}");
-            return true;
+            if (changed)
+            {
+                if (disable) w.module.stagingEnabled = false;
+                w.module.isDecoupled = true;
+                menu.active = false;
+                Trace($"applied part={w.root.flightID}");
+            }
+            if (taking && w.disabledWitness)
+                StageHandoff.Begin(target,w.module,w.owner,w.splitTime);
+            return changed;
         }
     }
 }

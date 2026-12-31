@@ -219,6 +219,16 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
                 $last = "$last`n                    }"
             }
         }
+        'VesselUpdate.cs' {
+            $fields='UpdateVesselFields(vessel);'
+            $write="vessel.currentStage = Stage;`n`n            vessel.localCoM.x = Com[0];"
+            @{
+                $fields = "var keepLive = LmpClient.Nsp.StageHandoff.KeepLive(vessel, Stage, GameTime, Situation);`n            UpdateVesselFields(vessel, keepLive);"
+                'if (previousStage != Stage)' = 'if (!keepLive && previousStage != Stage)'
+                'private void UpdateVesselFields(Vessel vessel)' = 'private void UpdateVesselFields(Vessel vessel, bool keepLive)'
+                $write = "if (!keepLive) $write"
+            }
+        }
         'VesselUpdateSystem.cs' {
             $routine='SetupRoutine(new RoutineDefinition(1500, RoutineExecution.Update, ProcessVesselUpdates));'
             $reset='VesselUpdates.Clear();'
@@ -232,7 +242,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
 '@
             @{
                 $routine = "$routine`n            SetupRoutine(new RoutineDefinition(20, RoutineExecution.Update, LmpClient.Nsp.StageSync.PollActiveStage));"
-                $reset = "$reset`n            LmpClient.Nsp.StageSync.Reset();"
+                $reset = "$reset`n            LmpClient.Nsp.StageSync.Reset();`n            LmpClient.Nsp.StageHandoff.Reset();"
                 ($drain.Replace("`r`n","`n")) = '                LmpClient.Nsp.StageSync.Drain(keyVal.Value);'
             }
         }

@@ -54,6 +54,7 @@ $clockSources = @(
     'Harmony\UIPartActionButton_OnClick.cs'
     'Systems\VesselResourceSys\VesselResource.cs'
     'Systems\VesselUpdateSys\VesselUpdateSystem.cs'
+    'Systems\VesselUpdateSys\VesselUpdate.cs'
     'Network\NetworkConnection.cs'
     'Systems\VesselLockSys\VesselLockEvents.cs'
     'Systems\VesselLockSys\VesselLockSystem.cs'
@@ -141,6 +142,7 @@ if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
     $files+=Join-Path $PSScriptRoot 'time\FarSurface.cs'
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
+    $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'
     foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }

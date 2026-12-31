@@ -82,6 +82,7 @@ namespace LmpClient.Nsp
             SpentDecoupler.Expire();
             if (Waiting)
             {
+                StageHandoff.Poll();
                 // Control and Update are separate Luna grants. A partial grant
                 // must neither confirm ownership nor look like a competing pilot.
                 var player = LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName;
@@ -91,11 +92,13 @@ namespace LmpClient.Nsp
                 if (!expired && mine && v != null && v.id == taking && FlightChannel.Own(taking) &&
                     LockSystem.LockQuery.UpdateLockBelongsToPlayer(taking, player))
                 {
+                    StageHandoff.Reset();
                     taking = Guid.Empty;
                     return "Controle do estágio confirmado.";
                 }
                 if (expired || (!mine && LockSystem.LockQuery.ControlLockExists(taking)))
                 {
+                    StageHandoff.Reset();
                     taking = Guid.Empty;
                     return "Controle não confirmado. Confira quem assumiu o estágio.";
                 }
@@ -153,7 +156,8 @@ namespace LmpClient.Nsp
         {
             var child = FlightGlobals.FindVessel(id);
             if (!Eligible(child)) return false;
-            SpentDecoupler.TryApply(child,before);
+            StageHandoff.Reset();
+            SpentDecoupler.TryApply(child,before,true);
             taking = id;
             takingSession = ClockClient.Current.Session;
             deadline = UnityEngine.Time.realtimeSinceStartup + 5;

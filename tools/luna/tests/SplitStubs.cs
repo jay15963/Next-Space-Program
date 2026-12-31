@@ -22,7 +22,8 @@ class ModuleDecouple : ModuleDecouplerBase
     public ModuleDecouple(){Events.Add(new BaseEvent{listParent=Events});}
 }
 static class KSPUtil { public static string ApplicationRootPath="."; }
-class Motor : Module { public bool ignited=false; }
+class ModuleEngines : Module { public bool EngineIgnited=false, engineShutdown=false; }
+class Motor : ModuleEngines { public bool ignited=false; }
 class Values
 {
     public string[] values={"True"};
@@ -59,7 +60,7 @@ class ConfigNode
         return result;
     }
 }
-class ProtoVessel
+partial class ProtoVessel
 {
     public Vessel vesselRef;
     public Guid vesselID;
@@ -69,6 +70,7 @@ class ProtoVessel
 static class LunaLog { internal static void Log(string line){} }
 class Part
 {
+    public int inverseStage=0;
     public ProtoPartSnapshot protoPartSnapshot;
     public uint flightID, persistentId;
     public List<Module> Modules=new List<Module>();
@@ -87,7 +89,7 @@ class Part
 }
 class Inputs { public float mainThrottle=1, wheelThrottle=1; }
 static class FlightInputHandler { public static Inputs state=new Inputs(); }
-class Vessel
+partial class Vessel
 {
     public enum State { ALIVE, DEAD }
     public enum Situations { FLYING, ORBITING, PRELAUNCH }
@@ -114,6 +116,12 @@ class Vessel
         parts.Add(p);
     }
 }
+class TimeWarp
+{
+    public static TimeWarp fetch=new TimeWarp();
+    public static float CurrentRate=1;
+    public float tgt_rate=1;
+}
 static class FlightGlobals
 {
     public static bool ready=true;
@@ -124,7 +132,7 @@ static class FlightGlobals
 }
 namespace LmpClient.VesselUtilities
 {
-    static class VesselCommon { public static bool IsSpectating=true; }
+    static partial class VesselCommon { public static bool IsSpectating=true; }
 }
 namespace LmpClient.Systems.SettingsSys
 {
@@ -170,7 +178,14 @@ namespace LmpClient.Nsp
     class World { public double Ut=12; public long Session=10, Revision=7; public int Rate=1; }
     static class ClockClient
     {
-        public static bool HasClock=true, Paused=false, Warping=false;
+        public static bool HasClock=true, Paused=false;
+        public static long pending;
+        private static bool appliedWarp;
+        public static bool Warping
+        {
+            get=>appliedWarp || pending!=0 || (Current!=null && Current.Rate>1);
+            set { appliedWarp=value; if(!value) pending=0; }
+        }
         public static World Current=new World();
         public static double SecondsSinceFrame=0;
     }

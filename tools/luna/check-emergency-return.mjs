@@ -24,7 +24,7 @@ function trace(text) {
 }
 const near = (a,b) => Math.abs(a-b) <= .00002
 const span = rows => rows.at(-1).t - rows[0].t
-function frozen(rows, seconds, label, frames = []) {
+function frozen(rows, seconds, label, frames = [], pair) {
   assert(rows.length >= 2 && span(rows) >= seconds, 'Insufficient frozen flight for ' + label)
   const first = rows[0], stalls = []
   for (const [i,r] of rows.entries()) {
@@ -40,7 +40,8 @@ function frozen(rows, seconds, label, frames = []) {
     const numbers = [], base = frames[left]
     for (const x of frames.slice(left,right+1)) {
       const [ut,upper,lower,number] = x.detail.trim().split(' ')
-      assert(lower === first.id && upper === base.next && Number.isInteger(+number) &&
+      assert(lower === (pair ? pair.lower : first.id) && upper === base.next &&
+        (!pair || upper === pair.upper) && Number.isInteger(+number) &&
         (!numbers.length || +number === numbers.at(-1)+1) && ut === base.value &&
         Math.abs(+ut-first.value) < .0001 && +x.r > 0 && x.r === base.r &&
         +x.roots > 0 && x.roots === base.roots, 'Discontinuity during ' + label)
@@ -49,6 +50,38 @@ function frozen(rows, seconds, label, frames = []) {
     stalls.push({seconds:r.t-rows[i-1].t, firstFrame:numbers[0], lastFrame:numbers.at(-1)})
   }
   return stalls
+}
+// UT is periodic. Only the host may substitute NEAR as extra clock and
+// geometry evidence, and only for the entire pause of this exact pair.
+// NEAR's two short IDs mean upper (5 parts), booster (12), in that order.
+// No per-frame force, battery or fuel readings are inferred from these rows.
+function hostEvidence(paused, frames, hold, resume, ut, id) {
+  const upper = paused[0]?.id, lower = id.slice(0,8)
+  const stalls = frozen(paused,20,'host',frames,{upper,lower})
+  if (!stalls.length) return {kind:'ut-only',stalls}
+  const ships = hold[0].ships?.split(',') ?? []
+  const other = ships.find(guid => guid !== id)
+  assert(ships.length === 2 && ships.includes(id) && /^[0-9a-f]{32}$/.test(other) &&
+    other.slice(0,8) === upper && upper !== lower && hold.every(row => {
+      const ids = row.ships?.split(',')
+      return ids?.length === 2 && ids.includes(other) && ids.includes(id)
+    }), 'Unproven host vessel pair')
+  const first = frames[0], last = frames.at(-1)
+  assert(frames.length >= 2 && first.t >= hold[0].t && first.t - hold[0].t < .05 &&
+    last.t <= resume && resume - last.t < .05, 'Incomplete host NEAR coverage')
+  let firstFrame, lastFrame
+  for (const x of frames) {
+    const [time, a, b, number] = x.detail.trim().split(' ')
+    assert(a === upper && b === lower && time === first.value && +time === ut &&
+      /^[1-9]\d*$/.test(number) && Number.isSafeInteger(+number) &&
+      (lastFrame === undefined || +number === lastFrame+1) &&
+      ['r','roots','geom','up'].every(k => Number.isFinite(+x[k]) &&
+        (k === 'up' || +x[k] > 0) && x[k] === first[k]), 'Broken host NEAR sequence')
+    firstFrame ??= +number
+    lastFrame = +number
+  }
+  return {kind:'ut+near',stalls,frames:frames.length,firstFrame,lastFrame,
+    startLag:first.t-hold[0].t,endLead:resume-last.t}
 }
 function tanks(row) {
   const list = row.lfParts.split(',').map(pair => pair.split('='))
@@ -150,7 +183,8 @@ export function checkReturn(host, json, pilotA, firstB, returnB, player) {
     back('HOLD',r => r.t >= rebound && r.t < resume && r.back === 'True' &&
       r.own === 'NSP_KSPB/NSP_KSPB' && r.n === '12' && prop(r)).length, 'No returned owner')
   const paused = a('UT=',r => r.t >= hold[0].t && r.t < resume && r.next === 'FLIGHT')
-  frozen(paused,20,'host')
+  const hostEvidenceRows = a('NEAR',r => r.t >= hold[0].t && r.t < resume)
+  const hostCoverage = hostEvidence(paused,hostEvidenceRows,hold,resume,ut,id)
   const first = paused[0]
   assert(first.t-hold[0].t < 1 && resume-paused.at(-1).t < 1 && Math.abs(first.value-ut) < .0001 &&
     +first.force > 0 && +first.fuel > 0 && Number.isFinite(+first.power) && paused.every(r => r.paused === 'True' && r.id === first.id &&
@@ -179,7 +213,7 @@ export function checkReturn(host, json, pilotA, firstB, returnB, player) {
   // Before the pause the local clock can overshoot the frozen UT.
   const afterResume = r => r.t > resume && +r.value > ut + .0005
   const A = a('M',afterResume), B = back('M',afterResume)
-  return {incident,ut,stalls,cutSeconds:cut.end-start,hostSeconds:span(paused),
+  return {incident,ut,stalls,hostCoverage,cutSeconds:cut.end-start,hostSeconds:span(paused),
     seenByGuest:compareAltitude(B,A,ut), seenByHost:compareAltitude(A,B,ut),
     orbitA:+home.orbit, orbitB:+guest.orbit, speedB:+guest.vel,
     cutAfterControl:start-before, hostDelay:hold[0].t-start, hostReads:paused.length,
@@ -191,5 +225,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const paths = process.argv.slice(2)
   assert(paths.length === 6 && new Set(paths).size === 6,
     'Usage: node check-emergency-return.mjs host.log link.jsonl A.log oldB.log newB.log oldB-player.log')
-  console.log(checkReturn(...paths.map(p => readFileSync(p,'utf8'))))
+  console.dir(checkReturn(...paths.map(p => readFileSync(p,'utf8'))),{depth:null})
 }

@@ -83,3 +83,60 @@ test('reject false positives even if the host continued successfully', () => {
     assert.throws(() => checkReturn(...args), {name:'AssertionError'}, String(from))
   }
 })
+
+// Real traces print UT= at lower precision than the per-frame NEAR stream.
+// Simulate one missed periodic sample but retain every rendered frame.
+function pausedHost() {
+  const args = fixture()
+  const upper = '12345678'.repeat(4)
+  const ships = ' ships='+upper+','+id
+  const lines = args[2].split('\n').filter(r => !r.startsWith('16 UT='))
+    .map(r => r.includes(' HOLD ') ? r+ships : r)
+  for (let i=0; i<=495; i++) {
+    const t = i === 495 ? 63.49 : 14+i/10
+    lines.push(t+' NEAR 22.000000 12345678 abcde012 '+(100+i)+' r=32 roots=28 geom=31 up=-8')
+  }
+  args[2] = lines.sort((a,b) => parseFloat(a)-parseFloat(b)).join('\n')
+  return args
+}
+
+test('distinguish periodic-only evidence from a full NEAR proof for a stalled host', () => {
+  const ordinary = checkReturn(...fixture())
+  assert.deepEqual(ordinary.hostCoverage,{kind:'ut-only',stalls:[]})
+  const result = checkReturn(...pausedHost())
+  const proof = result.hostCoverage
+  assert.equal(proof.kind,'ut+near')
+  assert.equal(proof.frames,496)
+  assert.equal(proof.firstFrame,100)
+  assert.equal(proof.lastFrame,595)
+  assert.deepEqual(proof.stalls,[{seconds:2,firstFrame:110,lastFrame:130}])
+  assert.equal(result.hostReads,49)
+  assert.deepEqual(result.stalls,[])
+})
+
+test('host NEAR proof cannot hide holes, moved bodies or a clock or identity change', () => {
+  const original = pausedHost()
+  const upper = '12345678'.repeat(4)
+  for (const [from,to] of [
+    [/\n[^\n]* NEAR .+/g,''], // no alternate stream
+    [/\n16 NEAR .+/,''], [/\n25 NEAR .+/,''], // hole in and outside the long interval
+    [/\n14 NEAR .+/,''], [/\n63\.49 NEAR .+/,''], // coverage of both boundaries
+    [/\n15 NEAR .+/,''], [/\n17 NEAR .+/,''], // local gap anchors
+    [' 120 r=32',' 121 r=32'], [' 120 r=32',' 119 r=32'], [' 120 r=32',' 120.1 r=32'],
+    [' 120 r=32',' 120 r=33'], [' 120 r=32 roots=28',' 120 r=32 roots=29'],
+    ['geom=31','geom=30'], ['up=-8','up=8'], [/roots=28/g,'roots=Infinity'], [/r=32/g,'r=0'],
+    ['16 NEAR 22.000000','16 NEAR 22.000001'], [/NEAR 22.000000/g,'NEAR 22.000001'],
+    ['NEAR 22.000000 12345678','NEAR 22.000000 12345677'],
+    ['abcde012 120','abcdef12 120'], [/12345678 abcde012/g,'abcde012 12345678'],
+    [/12345678 abcde012/g,'12345678 87654321'], [/12345678 abcde012/g,'88888888 abcde012'],
+    ['ships='+upper,'ships='+id], ['ships='+upper,'ships='+'12345678'.repeat(3)+'87654321'],
+    [/ships=\S+/g,''], [/\bid=12345678\b/g,'id=abcde012'],
+    ['fuel=176','fuel=175'], ['force=59','force=57'], ['power=1013','power=1012'],
+    ['paused=True','paused=False'], ['scale=0 paused','scale=1 paused'], ['UT=22','UT=23']
+  ]) {
+    const args = original.slice()
+    args[2] = original[2].replace(from,to)
+    assert.notEqual(args[2],original[2],String(from))
+    assert.throws(() => checkReturn(...args),{name:'AssertionError'},String(from)+' -> '+to)
+  }
+})

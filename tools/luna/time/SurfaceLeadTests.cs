@@ -11,6 +11,25 @@ public static class SurfaceLeadTests
 
     public static int Main()
     {
+        Check(1, SurfaceLead.SamePhase(false,.08,.029,.008) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(false,.26,0,.008) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(false,.2,.25,.25) ? 1 : 0);
+        Check(1, SurfaceLead.SamePhase(true,.48,1.0105,.024) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(true,.48,1.0105,.31) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(true,1.11,.1,.1) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(true,.48,3,.01) ? 1 : 0);
+        Check(0, SurfaceLead.SamePhase(true,.48,double.NaN,.01) ? 1 : 0);
+        Check(1, SurfaceLead.Coasting(-1.7321,328.96-311.63,8.97) ? 1 : 0);
+        Check(1, SurfaceLead.Coasting(.24,309.49-311.63,8.97) ? 1 : 0);
+        Check(0, SurfaceLead.Coasting(.16,361.91-360.22,8.97) ? 1 : 0);
+        Check(0, SurfaceLead.Coasting(-.01,.089,8.97) ? 1 : 0);
+        Check(0, SurfaceLead.Coasting(-3,26.91,8.97) ? 1 : 0);
+        Check(.5*8.97*.76*.76, SurfaceLead.CoastDrop(.76,311,27000,8.97));
+        Check(0, SurfaceLead.CoastDrop(.76,-98,300,8.97));
+        Check(0, SurfaceLead.CoastDrop(.76,311,300,8.97));
+        Check(0, SurfaceLead.CoastDrop(.76,-98,27000,8.97));
+        Check(0, SurfaceLead.CoastDrop(1.6,311,27000,8.97));
+        Check(0, SurfaceLead.CoastDrop(.76,311,27000,double.NaN));
         // One relative tick at altitude. Neither ascent speed is a position
         // correction. Step37 had 59.063 m/s relative vertical speed at +1 s.
         Check(1.18126, 59.063 * SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 59, 60));

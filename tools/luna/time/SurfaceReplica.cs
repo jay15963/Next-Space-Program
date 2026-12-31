@@ -27,6 +27,7 @@ namespace LmpClient.Nsp
         private static double heldUt, latitude, longitude, altitude, clearance;
         private static CelestialBody heldBody;
         private static Vector3 heldVelocity;
+        private static bool heldCoasting;
 
         // The returning pilot and the existing observer use different paths.
         // Arm once per confirmed pause, for a single local/remote pair.
@@ -40,6 +41,7 @@ namespace LmpClient.Nsp
         {
             held = System.Guid.Empty;
             heldBody = null;
+            heldCoasting = false;
             returning = companion = System.Guid.Empty;
             if (!ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight ||
                 !SurfaceLead.AtPause(ut, ClockClient.LastPauseUt)) return;
@@ -288,6 +290,21 @@ namespace LmpClient.Nsp
                 double g = body.gravParameter / radial.sqrMagnitude;
                 if (g > 0 && g < 40) projected -= radial.normalized * (.5*g*seconds*seconds);
             }
+            else if (held == vessel.id && heldBody == body && heldSession == ClockClient.Current.Session &&
+                heldUt == ClockClient.LastPauseUt && SurfaceLead.Resuming(now, heldUt) &&
+                (bridge || from.GameTimeStamp == to.GameTimeStamp))
+            {
+                // Only the returning replica with a measured velocity loss
+                // close to free fall. A powered companion can be accelerating.
+                var radial = origin - body.position;
+                double g = body.gravParameter / radial.sqrMagnitude;
+                double climb = Vector3d.Dot(velocity,radial.normalized);
+                if (to.Velocity.magnitude > 20)
+                    heldCoasting = SurfaceLead.Coasting(to.GameTimeStamp - heldUt,
+                        to.Velocity.magnitude - heldVelocity.magnitude, g);
+                if (heldCoasting && (bridge || to.Velocity.magnitude > 20))
+                    projected -= radial.normalized * SurfaceLead.CoastDrop(seconds,climb,clearance,g);
+            }
             if (vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,
                     System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain));
@@ -320,7 +337,7 @@ namespace LmpClient.Nsp
         {
             moved.Clear();
             SplitSeat.ClearAhead();
-            splitUpper = splitLower = System.Guid.Empty;
+            splitUpper = splitLower = phasePeer = System.Guid.Empty;
             returning = companion = System.Guid.Empty;
         }
 
@@ -333,11 +350,91 @@ namespace LmpClient.Nsp
         // after the fixed step. Drain once, before ordinary Update readers.
         internal static void RefreshCenters()
         {
+            if (phasePeer != System.Guid.Empty) RestorePeerCenter();
             if (moved.Count == 0) return;
             if (ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
                 HighLogic.LoadedSceneIsFlight && SurfaceLead.Resuming(Planetarium.GetUniversalTime(), ClockClient.LastPauseUt))
                 foreach (var v in moved) RefreshPackedCenter(v);
             moved.Clear();
+        }
+
+        private static long phaseSession;
+        private static double phaseUt, phaseC, phaseS;
+        private static System.Guid phasePilot, phasePeer;
+        private static bool phaseLogged;
+        private const double PhaseWindow = 1.1;
+
+        internal static void ConfirmedRotation(Vessel active, System.Guid witness, double ut, double c, double s)
+        {
+            phaseSession = ClockClient.Current.Session;
+            phasePilot = active.id;
+            phasePeer = witness;
+            phaseLogged = false;
+            phaseUt = ut;
+            phaseC = c;
+            phaseS = s;
+        }
+
+        // The companion orbit may still carry the same stale meridian as
+        // the active pilot. Require a physical centroid that confirms it.
+        private static bool MatchesRotation(Vessel v, Vector3d center)
+        {
+            var pilot = FlightGlobals.ActiveVessel;
+            if (phasePeer != v.id || phaseSession != ClockClient.Current.Session || phaseUt != ClockClient.LastPauseUt ||
+                pilot == null || pilot.id != phasePilot || pilot.mainBody != v.mainBody ||
+                !v.packed || !pilot.packed || !v.rootPart.rb.isKinematic ||
+                pilot.rootPart == null || (pilot.rootPart.rb != null && !pilot.rootPart.rb.isKinematic) ||
+                v.situation != Vessel.Situations.FLYING || pilot.situation != Vessel.Situations.FLYING ||
+                !(Planetarium.GetUniversalTime() - phaseUt >= 0 &&
+                Planetarium.GetUniversalTime() - phaseUt <= PhaseWindow)) return false;
+            var player = SettingsSystem.CurrentSettings.PlayerName;
+            var owner = LockSystem.LockQuery.GetControlLockOwner(v.id);
+            if (string.IsNullOrEmpty(owner) || owner == player ||
+                owner != LockSystem.LockQuery.GetUpdateLockOwner(v.id) ||
+                !LockSystem.LockQuery.ControlLockBelongsToPlayer(pilot.id, player) ||
+                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(pilot.id, player) ||
+                (v.CoMD-center).magnitude < .3) return false;
+            var r = v.CoMD - v.mainBody.position;
+            var expected = new Vector3d(phaseC*r.x-phaseS*r.z,r.y,phaseS*r.x+phaseC*r.z);
+            var residual = expected - (center-v.mainBody.position);
+            var axis = r.normalized;
+            double radial = Vector3d.Dot(residual, axis);
+            var tangent = residual - axis * radial;
+            return SurfaceLead.SamePhase(phaseLogged, Planetarium.GetUniversalTime()-phaseUt,
+                    radial, tangent.magnitude) &&
+                (center - (Vector3d)v.rootPart.transform.position).magnitude < 15 &&
+                (center - pilot.CoMD).magnitude < 2000;
+        }
+
+        // Parts can already be visible before KSP has filled physicsMass.
+        // Compare the saved offset with the independent orbital correction.
+        private static void RestorePeerCenter()
+        {
+            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
+                ClockClient.Current.Session != phaseSession || !HighLogic.LoadedSceneIsFlight ||
+                Planetarium.GetUniversalTime()-phaseUt > PhaseWindow)
+            {
+                phasePeer = System.Guid.Empty;
+                return;
+            }
+            var v = FlightGlobals.FindVessel(phasePeer);
+            if (v == null || !v.packed || !v.loaded || v.rootPart == null || v.rootPart.rb == null ||
+                v.protoVessel == null || v.protoVessel.vesselID != phasePeer || !RemoteReplica(phasePeer) ||
+                v.mainBody == null || v.situation != Vessel.Situations.FLYING) return;
+            if (phaseLogged && v.parts.Count > 0)
+            {
+                RefreshPackedCenter(v);
+                return;
+            }
+            var rotation = v.mainBody.bodyTransform.rotation * (Quaternion)v.protoVessel.rotation;
+            var center = (Vector3d)v.rootPart.transform.position + (Vector3d)(rotation * (Vector3)v.protoVessel.CoM);
+            if (!MatchesRotation(v,center)) return;
+            v.CoMD = center;
+            v.CoM = (Vector3)center;
+            // KSP can derive the stale center again on each packed tick.
+            // Keep the witness, never the offset. Require fresh agreement.
+            if (!phaseLogged) LunaLog.Log("NSP peer center verified");
+            phaseLogged = true;
         }
 
         private static void RefreshPackedCenter(Vessel v)
@@ -357,7 +454,8 @@ namespace LmpClient.Nsp
             }
             if (!(total > 0 && total < double.PositiveInfinity)) return;
             var center = sum / total;
-            if (!SurfaceLead.CoherentCenter((center - v.CoMD).magnitude, v.srf_velocity.magnitude)) return;
+            if (!SurfaceLead.CoherentCenter((center - v.CoMD).magnitude, v.srf_velocity.magnitude) &&
+                !MatchesRotation(v,center)) return;
             v.CoMD = center;
             v.CoM = (Vector3)center;
         }

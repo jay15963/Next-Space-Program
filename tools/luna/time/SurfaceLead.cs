@@ -6,6 +6,25 @@ namespace LmpClient.Nsp
     // packet, not the arrival time. Never integrate from the last prediction.
     internal static class SurfaceLead
     {
+        // A paused orbit can overwrite the same stale center for several
+        // ticks. Require a strict 3D match before allowing the two trajectories
+        // to diverge radially. The horizontal check is never relaxed.
+        internal static bool SamePhase(bool confirmed, double elapsed, double radial, double tangent)
+        {
+            if (!(elapsed >= 0 && elapsed <= 1.1 && tangent >= 0 && tangent < .3)) return false;
+            if (!confirmed) return elapsed <= .25 && radial * radial + tangent * tangent < .09;
+            return Math.Abs(radial) < .3 + Math.Min(6, 10 * elapsed * elapsed);
+        }
+
+        internal static bool Coasting(double dt, double deltaSpeed, double gravity) =>
+            Math.Abs(dt) >= .08 && Math.Abs(dt) <= 2.5 && gravity > 0 && gravity < 40 &&
+            Math.Abs(deltaSpeed / dt + gravity) < .2 * gravity;
+
+        internal static double CoastDrop(double lead, double climb, double height, double gravity) =>
+            lead > 0 && lead <= MaxSeconds && climb > 100 && climb < 4000 &&
+            height > 5000 && height < double.PositiveInfinity && gravity > 0 && gravity < 40
+                ? Math.Min(.05 * climb * lead, .5 * gravity * lead * lead) : 0;
+
         private const double NormalSeconds = 0.5;
         private const double MaxSeconds = 1.5;
 

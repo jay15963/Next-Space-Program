@@ -38,8 +38,46 @@ O maior passo vertical bruto do convidado foi 2,82 m. A diferença de deslocamen
 
 Os voos 45 e 46 produziram amostras futuras reais. Nenhum dos dois reproduziu uma antecipação de 500 ms. A duração da travada provocada não equivale à idade dos pacotes.
 
+## Órbitas e posições de retorno
+
+No voo 47, os dados dos dois estágios tinham a mesma época orbital. Uma rotação de 43,915 m no equador local explicou o desvio no retorno. A segunda nave corroborou a direção com cerca de 7 mm de resíduo leste. O ajuste realinhou a peça de referência do booster. O centro de massa calculado pelo KSP ainda ficou deslocado durante a carga. A comparação lateral reprovou. A de movimento vertical passou, com diferença de 0,075 m na volta da física. O booster pousou a 0,817 m/s e a órbita final foi de 79,078 × 83,336 km.
+
+No voo 48, a correção de 38,929 m deixou um resíduo de 0,38 mm na posição da raiz. A posição visual das peças e o centro de massa são medições diferentes. A segunda amostra do estágio superior voltou a usar o centro antigo e a diferença chegou a 38,94 m. O verificador de movimento também reprovou. Durante a espera pelos primeiros pacotes, a extrapolação linear colocou o booster 2,49 m acima do previsto pelo arco balístico. No outro sentido, o estágio superior continuava acelerando. A raiz da réplica recuperou 1,21 m em um passo. O corte durou 47,04 s. B recebeu os seis tanques e pousou a 0,817 m/s, com A em órbita de 78,414 × 83,334 km. O teste geral de voo e a continuidade passaram. A simulação de velocidade zero ficou inconclusiva porque o receptor não observou os pacotes injetados. Houve três intervalos de mais de um segundo sem amostras de relógio do host. A cobertura alternativa `ut+near` exige a sequência numérica completa dos quadros da pausa, as duas identidades, o mesmo tempo simulado, geometria inalterada e amostras nas bordas. Com essa evidência, a pausa de 110,11 s foi confirmada por 18.386 quadros consecutivos e 536 leituras do relógio. Combustível, bateria e força são verificados nas leituras periódicas. A saída `ut-only` distingue os ensaios que dispensam a verificação adicional.
+
+### Correções no cliente de ensaio
+
+- Com o tempo parado, exija controle e atualização confirmados da nave selecionada, subida acima de 5 km, corpo em rotação, órbita coerente com o instante da pausa e outra nave próxima que confirme a fase. Gire posição e velocidade pelo mesmo ângulo. Confira a projeção da peça de referência e restaure os vetores anteriores se falhar. Uma nave muito inclinada pode ficar fora dos limites.
+- Na réplica do outro estágio, só restaure o centro quando a mesma rotação explicar a discrepância. Exija confirmação inicial em até 0,25 s, a menos de 0,30 m em três dimensões. Enquanto ambas as naves continuam com a física suspensa, reavalie o mesmo par até 1,10 s. Preserve o limite tangencial. Admita uma diferença radial limitada pela duração da aceleração. Confira a sessão, a nave ativa e o controle a cada passo. Essa operação não move peças.
+- Na falta de uma segunda velocidade, projete a curvatura da trajetória do booster somente se a variação de velocidade observada for compatível com a gravidade local. Exija subida acima de 100 m/s e mais de 5 km de altura. O cálculo só muda a posição da réplica. O estágio superior ligado e o pouso em descida precisam de tratamento próprio.
+
+### Controle com rede ativa
+
+O voo 49 usou a primeira compilação com os novos limites e com as [rotinas externas do Luna desativadas](../tools/luna/lab/README.md). O piloto gerou o sinal de corte. A ponte usada neste controle não tinha a opção `--disconnect`, portanto o tráfego continuou. É um ensaio de voo sem interrupção. No primeiro segundo após separar, a maior diferença nas medições de separação foi de 0,216 m. A primeira composição apareceu no convidado cerca de 723 ms depois em tempo de parede. A diferença de 2 ms no tempo simulado não mede a latência do jogador. O pouso foi a 0,443 m/s e a órbita atingiu 79,071 × 83,336 km. A réplica distante passou em 882 quadros.
+
+### Voo 50 com queda em altitude
+
+O simulador confirmou `disconnect=true`, atraso de 40 ± 10 ms por sentido e perda de 1% antes da conexão. O corte total começou 0,915 s após a posse do booster, a 27,02 km de altitude. Durou 47,62 s. A simulação isolada de B congelou após 1,07 s e a pausa do servidor apareceu em A após 1,75 s. A pausa durou 94,56 s em 459 leituras periódicas do host. A nova sessão de B recuperou os seis tanques e o controle antes da retomada. Foram duas mensagens com velocidade zero e 12 aplicações da projeção da posição em A.
+
+| Medida na retomada | Voo 48 | Voo 50 |
+| --- | ---: | ---: |
+| Ajuste inicial de longitude em B, em metros | 38,929 | 8,145 |
+| Maior diferença lateral entre as separações dos centros, em metros | 38,944 | 0,041 |
+| Maior passo lateral de B entre medidas consecutivas, em metros | 38,926 | 0,018 |
+| Maior variação da diferença vertical na janela inicial de até 80 ms, em metros | 2,578 | 0,323 |
+| Maior passo vertical bruto de B até 1 s, em metros | 3,388 | 3,564 |
+| Maior passo vertical bruto de B após 1 s e até 1,25 s, em metros | 2,819 | 2,798 |
+
+O valor inicial de 11,51 m era um passo bruto após o primeiro segundo no voo 31. Essa medida inclui o afastamento real das naves e varia com a taxa de quadros. No voo 50, a diferença entre deslocamentos verticais de A e B foi de 0,0757 m entre +1,04 e +1,06 s. O maior desvio de altitude em 15 s foi de 6,94 m em A e 7,08 m em B. A análise dos voos 47, 48 e 50 sugere um passo de aproximadamente 20 ms de movimento relativo entre a aplicação da posição e a leitura feita após a física. É preciso medir antes e depois da integração no mesmo instante do jogo.
+
+Passaram `check-step` contra o voo 37, `check-lateral` contra o 42, `check-emergency-return`, `check-replica --zero-speed` e a verificação básica das posições futuras. A antecipação de 0,9 ms foi insuficiente para o modo `--require-future`. O verificador de origem não aceita o recuo do relógio no início da pausa e o intervalo de medição começou mais cedo em B. A reprodução em voo de uma diferença inicial maior que 30 m segue pendente. O ensaio aritmético cobriu as 18 amostras problemáticas do voo 48. O intervalo em que a previsão de A se esgota antes da pausa do servidor também permanece em investigação.
+
+O estágio superior atingiu órbita de 78,422 × 83,335 km. O booster freou a partir de 2.794,6 m do solo, pousou a 0,819 m/s e ficou de pé. O servidor salvou as 17 peças. O teste de posição distante passou em 890 quadros. Durante a subida ocorreram atrasos temporários do relógio em ambos os clientes, com diferença estimada de até 0,44 s entre as telas em uma das amostras. Os dois voltaram a acompanhar o servidor antes da frenagem. O laboratório estava no mesmo computador que executou as compilações. O resultado não equivale a um teste entre dois PCs.
+
+O arquivo do booster pausado registra estágio 2 nos voos 47, 48 e 50. Na primeira leitura após o retorno aparece estágio 1, e esse índice também fica salvo no pouso. O controle sem queda do voo 49 termina em 2. A distribuição por peça ficou igual. Ainda é preciso separar uma renumeração do KSP de uma ativação indevida.
+
 ## Como reproduzir
 
+- Para a queda prolongada, inicie a ponte com `node tools/luna/guest-link.mjs --disconnect` em uma pasta nova de ensaio, usando o caminho completo para o script. Confirme o evento `ready` e `disconnect=true` antes de iniciar os clientes. Confirme os eventos de início e fim da interrupção e o retorno do convidado. O arquivo de corte por si só não prova perda de conexão.
 - Aplique a [sonda lateral](../tools/luna/lab/Lateral.inc) somente no piloto descartável. Chame `LateralSetup(h)` junto à sonda de passo e `LateralNear(a,b,ut)` depois de medir as raízes no método `Near`. Confira `LATREADY` sem `LATFAIL`. A medição tem duração máxima de 1,20 s após a liberação da pausa.
 - Execute `node tools/luna/check-future.mjs A B playerA playerB` com os registros da primeira conexão. Acrescente `--require-future` antes dos caminhos para exigir uma amostra futura corrigida com projeção superior a 5 m. A opção `--require-future=0.5` exige pelo menos meio segundo de antecipação. A verificação básica aprova os controles 40 e 42 e reprova o 44. O voo 45 passa a verificação de amostra futura e falha na de meio segundo.
 - Use `node tools/luna/check-lateral.mjs A42 B42 A B` com a segunda sessão de cada convidado. A comparação usa a posição das peças de referência e dos centros nos dois clientes. Informar só dois registros produz um diagnóstico individual, sem comparar nem aprovar a correção.

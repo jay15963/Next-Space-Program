@@ -146,6 +146,116 @@ namespace LmpClient.Nsp
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
                 null, Type.EmptyTypes, null);
 
+        // The clock can rewind the UT before the host rotates its body again.
+        // A packed ship then has two valid altitude readings but its saved
+        // ground position and the orbit's meridian refer to different frames.
+        // Rotate BOTH vectors, never translate the CoM or a live rigid body.
+        private static Vector3d Turn(Vector3d q, double c, double s) =>
+            new Vector3d(c*q.x - s*q.y, s*q.x + c*q.y, q.z);
+
+        private static bool Corroborated(Vessel selected, Vector3d local, double ut, double c, double s, out Guid witness)
+        {
+            witness = Guid.Empty;
+            var body = selected.mainBody;
+            foreach (var other in FlightGlobals.Vessels)
+            {
+                if (other == null || other == selected || other.mainBody != body) continue;
+                LunaLog.Log(FormattableString.Invariant($"NSP corroboration loaded={other.loaded} packed={other.packed} controlled={LockSystem.LockQuery.ControlLockExists(other.id)} sit={other.situation} alt={other.altitude:F2} orbit={other.orbit?.epoch:F6}"));
+                var owner = LockSystem.LockQuery.GetControlLockOwner(other.id);
+                if (string.IsNullOrEmpty(owner) || owner != LockSystem.LockQuery.GetUpdateLockOwner(other.id) ||
+                    !other.packed || other.orbit == null || other.protoVessel == null ||
+                    other.protoVessel.vesselID != other.id || other.protoVessel.orbitSnapShot == null ||
+                    other.orbit.referenceBody != body || other.situation != Vessel.Situations.FLYING ||
+                    other.LandedOrSplashed || other.protoVessel.altitude <= 5000 ||
+                    !LockSystem.LockQuery.ControlLockExists(other.id) ||
+                    LockSystem.LockQuery.ControlLockBelongsToPlayer(other.id,SettingsSystem.CurrentSettings.PlayerName))
+                    continue;
+                // The remote stage is normally still on rails without a root
+                // part when KSP hands the clock back to this client.
+                var snapshot = other.protoVessel;
+                var anchor = body.GetWorldSurfacePosition(snapshot.latitude,snapshot.longitude,snapshot.altitude) - body.position;
+                var otherPos = other.orbit.getRelativePositionAtUT(ut);
+                var delta = Turn(otherPos,c,s).xzy - anchor;
+                // Different stages have different root-to-CoM heights.
+                // Check their local eastward discrepancy independently.
+                double residual = Vector3d.Dot(delta,Vector3d.Cross(Vector3d.up,anchor).normalized);
+                double shift = (Turn(otherPos,c,s)-otherPos).magnitude;
+                double range = (anchor-local).magnitude;
+                LunaLog.Log(FormattableString.Invariant($"NSP second meridian range={range:F3} residual={residual:F3} diff={delta.magnitude:F3} phase={shift:F3} epoch={other.orbit.epoch-ut:F4}"));
+                if (range > 50 && range < 2000 && Math.Abs(other.orbit.epoch-ut) < .05 &&
+                    Math.Abs(snapshot.orbitSnapShot.epoch-ut) < .05 &&
+                    delta.magnitude < 15 && Math.Abs(residual) < Math.Min(.5,.1*shift))
+                {
+                    witness = other.id;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void MatchMeridian(Vessel v, Vector3d expected, Vector3d original)
+        {
+            var body = v.mainBody;
+            double ut = state.Ut;
+            var orbit = v.orbit;
+            string player = SettingsSystem.CurrentSettings.PlayerName;
+            LunaLog.Log(FormattableString.Invariant($"NSP preflight scale={UnityEngine.Time.timeScale} packed={v.packed} rb={v.rootPart?.rb?.isKinematic} epoch={orbit.epoch-ut:F6} delta={(original-expected).magnitude:F4} agl={v.heightFromTerrain:F1}"));
+            if (UnityEngine.Time.timeScale != 0 || !v.packed || v.rootPart == null ||
+                (v.rootPart.rb != null && !v.rootPart.rb.isKinematic) || VesselCommon.IsSpectating ||
+                !LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id,player) ||
+                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(v.id,player) ||
+                !(v.heightFromTerrain > 5000 && v.altitude < body.atmosphereDepth &&
+                Math.Abs(orbit.epoch - ut) < .002 && Math.Abs(Planetarium.GetUniversalTime() - ut) < .002 &&
+                (original - expected).magnitude < .2)) return;
+            var now = (Vector3d)v.rootPart.transform.position - body.position;
+            var pos = orbit.getRelativePositionAtUT(ut);
+            var vel = orbit.getOrbitalVelocityAtUT(ut);
+            if (!(Vector3d.Dot(pos,vel) > 0 && vel.magnitude < 4000 &&
+                (pos.xzy - now).magnitude < 100 && (v.CoMD - body.position - pos.xzy).magnitude < .2))
+                return;
+            double x = now.x*expected.x + now.z*expected.z;
+            double y = now.x*expected.z - now.z*expected.x;
+            double theta = Math.Atan2(y,x);
+            double dist = (now-expected).magnitude;
+            double c = Math.Cos(theta), s = Math.Sin(theta);
+            var target = Turn(pos,c,s);
+            var speed = Turn(vel,c,s);
+            if (!(body.rotates && Math.Abs(body.rotationPeriod) > 0 && Math.Abs(body.rotationPeriod) < double.PositiveInfinity &&
+                x > 0 && dist > .5 && dist < 300 && Math.Abs(theta) <= .0005 &&
+                Math.Abs(theta) <= 3*Math.PI/Math.Abs(body.rotationPeriod) &&
+                (Turn(now.xzy,c,s).xzy - expected).magnitude < .10 &&
+                Corroborated(v,expected,ut,c,s,out var witness))) return;
+            var check = new Orbit();
+            check.UpdateFromStateVectors(target,speed,body,ut);
+            if (!((check.getRelativePositionAtUT(ut) - target).magnitude < .01 &&
+                (check.getOrbitalVelocityAtUT(ut) - speed).magnitude < .001)) return;
+            bool accepted = false;
+            try
+            {
+                orbit.UpdateFromStateVectors(target,speed,body,ut);
+                v.orbitDriver.updateFromParameters();
+                var actual = (Vector3d)v.rootPart.transform.position - body.position;
+                double residual = (actual - expected).magnitude;
+                accepted = residual < .15 && (orbit.getRelativePositionAtUT(ut)-target).magnitude < .01 &&
+                    (orbit.getOrbitalVelocityAtUT(ut)-speed).magnitude < .001;
+                if (accepted)
+                {
+                    v.CoMD = body.position + target.xzy;
+                    v.CoM = (Vector3)v.CoMD;
+                    SurfaceReplica.ConfirmedRotation(v,witness,ut,c,s);
+                }
+                LunaLog.Log(FormattableString.Invariant($"NSP arrival meridian offset={dist:F5} rad={theta:F9} residual={residual:F5} applied={accepted}"));
+            }
+            finally
+            {
+                if (!accepted)
+                {
+                    orbit.UpdateFromStateVectors(pos,vel,body,ut);
+                    v.orbitDriver.updateFromParameters();
+                }
+            }
+        }
+
         private void PrepareArrival()
         {
             if (!enteredFlight || !HighLogic.LoadedSceneIsFlight) return;
@@ -166,7 +276,15 @@ namespace LmpClient.Nsp
             var checkpoint = FuelTransfer.Checkpoint(v.id,state.Incident);
             if (checkpoint != null && claimed && LandingRecovery.Ready(v,checkpoint,state.Ut))
                 LandingRecovery.Orient(v,checkpoint);
+            var expected = body.GetWorldSurfacePosition(v.latitude,v.longitude,v.altitude) - body.position;
+            var original = v.rootPart == null ? Vector3d.zero :
+                (Vector3d)v.rootPart.transform.position - body.position;
             v.orbitDriver.updateFromParameters();
+            if (claimed && checkpoint == null)
+            {
+                try { MatchMeridian(v,expected,original); }
+                catch (Exception ex) { LunaLog.LogWarning("NSP arrival meridian failed: " + ex.GetType().Name); }
+            }
             // KSP counts rendered frames even at timeScale=0. Give this newly
             // loaded ship its normal one-time startup window on the first step.
             RestartHold?.Invoke(v, null);

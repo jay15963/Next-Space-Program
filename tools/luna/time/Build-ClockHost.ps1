@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$ServerPath,
     [Parameter(Mandatory)][string]$Runtime,
+    [switch]$OrderedExit,
     [string]$Compiler=(Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe')
 )
 $ErrorActionPreference='Stop'
@@ -17,6 +18,10 @@ $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
 foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs','FlightWire.cs','FlightHost.cs','RecoveryHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+if ($OrderedExit) {
+    $lines+='/r:"'+$ServerPath+'\LunaConfigNode.dll"'
+    foreach($f in 'ExitImage.cs','ExitStore.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+}
 $lines|Set-Content -LiteralPath "$ServerPath\clock.rsp" -Encoding utf8BOM
 & $Compiler "@$ServerPath\clock.rsp"
 if($LASTEXITCODE){throw 'Clock plugin build failed'}

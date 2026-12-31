@@ -161,6 +161,8 @@ namespace Nsp.Time
             MessageQueuer.SendToClient<ModSrvMsg>(to, msg);
         }
 
+        partial void PinExit(ClientStructure client, Seat seat);
+
         private void RecordFuel(ClientStructure client, ModMsgData data)
         {
             var state = FuelState.Parse(data.Data, data.NumBytes, false);
@@ -174,6 +176,7 @@ namespace Nsp.Time
                 seat.LastFuel = state.Seq;
                 seat.Fuel = state;
                 seat.FuelTime = Now;
+                PinExit(client,seat);
             }
         }
 

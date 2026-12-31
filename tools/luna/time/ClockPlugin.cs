@@ -18,7 +18,7 @@ namespace Nsp.Time
     // The Luna connection is the identity. A reconnect always gets a fresh session.
     public sealed partial class ClockPlugin : LmpPlugin
     {
-        private sealed class Seat
+        private sealed partial class Seat
         {
             internal long Session, Ack, LastPart, LastFuel, LastFx, LastFxOut;
             internal FuelState Fuel;
@@ -99,6 +99,7 @@ namespace Nsp.Time
             {
                 ClearEmergency();
                 seats.Clear();
+                ClearExitGuards();
                 keyFloor = keySerial = 0;
                 nextKeys = 0;
                 try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
@@ -201,8 +202,16 @@ namespace Nsp.Time
             }
         }
 
+        // Present only in the optional build for an ordered lab store.
+        partial void GuardExitTraffic(ClientStructure client, IClientMessageBase message, ref bool reject);
+        partial void CommitExit(ClientStructure client, Seat departing);
+        partial void ClearExitGuards();
+
         public override void OnMessageReceived(ClientStructure client, IClientMessageBase message)
         {
+            bool reject = false;
+            GuardExitTraffic(client,message,ref reject);
+            if (reject) { message.Handled = true; return; }
             if (message.Data is WarpNewSubspaceMsgData ||
                 (message.Data is WarpChangeSubspaceMsgData change && change.Subspace != 0))
             {
@@ -234,6 +243,7 @@ namespace Nsp.Time
                 return;
             }
             var c = Wire.Command.Parse(data.Data, data.NumBytes);
+            Seat departing = null;
             lock (gate)
             {
                 if (clock == null || c == null || !seats.TryGetValue(client, out var seat) ||
@@ -289,9 +299,9 @@ namespace Nsp.Time
                     clock.SafetyStop(now);
                     Log($"voluntary departure session={seat.Session}");
                     Publish(now);
-                    return;
+                    departing = seat;
                 }
-                if (c.Reason == Wire.Resume)
+                else if (c.Reason == Wire.Resume)
                 {
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
                     {
@@ -302,14 +312,20 @@ namespace Nsp.Time
                     Publish(now);
                     return;
                 }
-                bool stop = c.Reason != 0 || (c.Rate > 1 && !Ready(now));
-                clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, stop, now, c.InAtmosphere);
-                if (c.Rate != 0 || stop || sent != clock.Revision || link || proofChanged || next == 0)
+                else
                 {
-                    Log($"command rate={c.Rate} reason={c.Reason} acceptedRate={clock.Rate} seq={c.Seq}");
-                    Publish(now);
+                    bool stop = c.Reason != 0 || (c.Rate > 1 && !Ready(now));
+                    clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, stop, now, c.InAtmosphere);
+                    if (c.Rate != 0 || stop || sent != clock.Revision || link || proofChanged || next == 0)
+                    {
+                        Log($"command rate={c.Rate} reason={c.Reason} acceptedRate={clock.Rate} seq={c.Seq}");
+                        Publish(now);
+                    }
                 }
             }
+            // Wait for any previous backup outside the clock gate. Commit
+            // finishes on the admitting thread before the next sync request.
+            if (departing != null) CommitExit(client,departing);
         }
 
         // Only the emergency banner uses transport liveness during the KSC to

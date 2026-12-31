@@ -230,6 +230,9 @@ namespace Server.System
         public Dictionary<Guid,string> Owners=new Dictionary<Guid,string>();
         public bool ControlLockBelongsToPlayer(Guid id,string name)=>GetControlLockOwner(id)==name;
         public HashSet<Guid> NoUpdate=new HashSet<Guid>();
+        public object ControlVersion=new object(), UpdateVersion=new object();
+        public object GetControlLock(Guid id)=>ControlVersion;
+        public object GetUpdateLock(Guid id)=>UpdateVersion;
         public bool UpdateLockBelongsToPlayer(Guid id,string name)=>!NoUpdate.Contains(id)&&GetControlLockOwner(id)==name;
         public string GetControlLockOwner(Guid id)=>Owners.TryGetValue(id,out var name)?name:null;
         public bool SpectatorLockExists(string name)=>false;

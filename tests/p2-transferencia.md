@@ -1,0 +1,93 @@
+# Posição dos estágios e transferência do booster
+
+T03, T11 e T12. Dois clientes locais com KSP Retooled, peças originais, controle de voo automatizado, um servidor e duas pontes locais. Cada ponte simula 30 a 50 ms por sentido e 1% de perda aleatória. B leva o estágio superior à órbita. C assume o booster e C2 identifica o mesmo convidado em outro processo. A [interrupção durante a frenagem a 324 m](p2-retorno-dupla.md) é um ensaio separado.
+
+## Como interpretar os números
+
+Os [11,51 m do voo 31](p2-posicao-futura.md) são a maior variação da separação vertical em um quadro do convidado depois de 1 s. Essa distância inclui o movimento real. Dois passos de física em uma imagem podem dobrar a variação mesmo quando os pilotos concordam. Por isso medimos também a diferença entre os deslocamentos no mesmo intervalo de 20 ms e a distância entre cada réplica e a nave que seu piloto simula.
+
+| Medição | Voo 105 | Voo 110 |
+| --- | ---: | ---: |
+| Corte depois de assumir | 0,902 s | 0,905 s |
+| Duração do corte | 60,241 s | 60,188 s |
+| Separação aproximada na pausa | 1.011 m | 547 m |
+| Maior passo vertical bruto em C2 entre +1 e +1,25 s | 4,790 m em 40 ms | 3,964 m em 40 ms |
+| Variação da separação vertical em B entre +1,04 e +1,06 s | 2,3341 m | 1,9576 m |
+| Variação da separação vertical em C2 no mesmo intervalo | 4,4652 m | 1,8860 m |
+| Diferença absoluta entre as variações | 2,1311 m | 0,0716 m |
+| Diferença absoluta entre as variações das peças de referência | 2,2060 m | 0,0089 m |
+| Pouso vertical | −0,819 m/s | −0,820 m/s |
+| Órbita em km | 78,473 × 83,332 | 78,352 × 83,331 |
+
+Os voos têm tempos de rede e separações iniciais diferentes. A medição é observacional. Em ambos, a réplica superior de C2 ainda carregava em +0,02 e +0,04 s. A cobertura de 0 a 15 s foi de 748 dos 750 instantes exigidos. O leitor de quadros também sinalizou a ausência em +0,04 s. Nenhum dos dois relatórios aprova a janela integral. Os quadros do intervalo de liberação da física foram medidos nas duas telas, sem preencher lacunas.
+
+## De onde veio a diferença
+
+No voo 105, em 20 ms, a peça de referência do booster avançou 5,577 m em C2 e 5,570 m em B. A do estágio superior avançou 10,117 m em C2 e 7,904 m em B. A posição prevista da réplica superior já estava a cerca de 3 cm do alvo. Quando a física voltou, a réplica somou aproximadamente um passo de movimento relativo. Entre os dois pilotos, 110 m/s por 20 ms correspondem a 2,2 m.
+
+Na versão 109 do voo 110, a correção atua na posição inicial da réplica antes da integração. A posição publicada de destino permanece no instante do pacote projetado. A compensação não altera propulsão, velocidade, consumo nem colisões. Exige afastamento em altitude e distância de 500 a 1.400 m ao identificar o par. O ajuste diminui com o tempo e a distância, limitado a um passo e 10 m. O caminho de aproximação e o de pouso perto do solo ficam fora.
+
+### Erro de posição em três dimensões
+
+Cada célula traz o pico e o percentil 95 em metros. Os 698 instantes de +1,06 a +15 s estavam presentes nas duas rodadas, com as quatro naves já em física ativa. As medidas usam o mesmo tempo universal dentro de cada rodada.
+
+| Ponto comparado com o respectivo piloto | Voo 105 | Voo 110 |
+| --- | ---: | ---: |
+| Centro físico do estágio superior | 7,908 / 7,545 | 0,793 / 0,097 |
+| Centro físico do booster | 8,186 / 7,869 | 0,101 / 0,071 |
+| Peça de referência do estágio superior | 7,923 / 7,560 | 0,778 / 0,080 |
+| Peça de referência do booster | 8,186 / 7,869 | 0,431 / 0,261 |
+
+O campo de centro de massa armazenado pelo KSP logo depois de integrar a física ainda apresenta defasagem. No voo 110 a diferença entre os deslocamentos desses campos foi de 5,741 m na passagem de +1,04 a +1,06 s. Durante a preparação da imagem, a separação vertical desses centros já concordava com a calculada a partir dos corpos rígidos dentro de 0,06 mm no trecho de +1,00 a +1,24 s. Mods que consultam o campo antes da atualização podem encontrar a diferença. A telemetria de quadros mede transformações no jogo, sem comparação de pixels.
+
+Os dois desacopladores observados em C antes das quedas ficaram desativados. A ordem intermediária de mensagens que falhou no voo 99 continua coberta pelo teste isolado. A leitura após a saída voluntária confirmou as 17 peças e a quantidade de cada uma das quatro baterias nos arquivos e na primeira resposta do protocolo offline. A inicialização de outro cliente após reiniciar o servidor ainda precisa de ensaio.
+
+## Voo 113 e a primeira posição do booster
+
+Ao repetir com disparo 4,504 s após a tomada de controle, a nave superior perdeu o motor e o tanque cerca de 4,53 s **antes** do corte. A pausa foi registrada, e o ensaio foi encerrado com a nave danificada. A correção de retomada ainda não havia entrado em ação.
+
+- No quadro anterior, os centros distavam 14,378 m. O host tinha cinco peças.
+- O host recebeu a primeira posição com 1,3492 s de atraso, sem outra amostra de velocidade. A trava de controle já apontava para C e a de atualização estava vazia. A projeção linear de 459,14 m superestimou a altitude do booster em cerca de 9,14 m em relação à trajetória interpolada do convidado.
+- A réplica chegou a 27.081,52 m e o estágio superior estava perto de 27.080,2 m. No mesmo passo o host passou a ter três peças. Os registros sustentam a hipótese de colisão, sem identificar diretamente que peças se tocaram.
+
+A versão 116 registra a separação no cliente que controlava o conjunto. Durante a transferência espera pelas duas travas do mesmo piloto remoto e por dois instantes distintos com velocidades coerentes. A fila avança normalmente. Enquanto falta essa confirmação, o bloqueio ocorre antes da escrita da órbita e das peças. A confirmação observada no receptor não prova que o remetente gerou as duas amostras depois de receber o controle.
+
+As proteções adicionais de troca de piloto vinculam as duas naves da pausa, descartam uma perda dupla ambígua sem confirmação de posição e tratam a chegada de uma amostra no instante exato. O teste abrange o caso de a réplica ainda estar descarregada nos dois primeiros passos. A revisão mantém a proibição de reutilizar o par após descarregamento posterior.
+
+## Voo 117 com a proteção ativa
+
+O perfil do teste foi repetido com a versão 116. Os relógios e a sequência de descartes variaram entre as execuções.
+
+1. O cliente do host reteve 31 tentativas de posicionamento. O primeiro par aceito cobria 40 ms, com 1,253 s de atraso interpolado e as duas travas confirmadas. O motor e o tanque permaneceram na nave. O convidado confirmou o desacoplador gasto mesmo com a contagem intermediária de peças do estágio superior. Isso reproduziu a ordem de mensagens que falhou no voo 99.
+2. Na aplicação do par, a distância vertical em B passou de 47,770 para 41,744 m em 20 ms. A diferença estimada em relação a C passou de +6,83 m para +0,08 m, interpolando a separação nas leituras vizinhas em C. Essa correção abrupta de **6,03 m** na primeira entrega ainda precisa de solução. A altura aceita em B ficou cerca de 33 cm abaixo da interpolada no piloto de C. Essa ocorrência antecede o corte.
+3. A ponte interrompeu a comunicação nos dois sentidos por 60,187 s, 4,505 s após a posse, a 28.444 m do terreno. B observou o bloqueio cerca de 2,04 s depois. As 482 leituras de pausa ficaram em 139,641234 s de tempo universal ao longo de 105,40 s reais. C2 assumiu a mesma nave. Houve uma aplicação e duas confirmações dos seis reservatórios. O host solicitou a retomada depois de os dois clientes confirmarem o controle. Na pausa, as altitudes das naves diferiam em 1.184 m.
+4. Entre +1,04 e +1,06 s faltou o quadro exato em ambos os clientes. O valor direto de 20 ms de tela fica indisponível. No registro de física das peças de referência houve 3,830 m em B e 3,827 m em C2 no mesmo passo, uma diferença de 3,3 mm.
+5. Os dois clientes prepararam imagens para os instantes +1,04 e +1,10 s. A separação vertical passou de 1.376,1158 para 1.387,6302 m em B e de 1.376,1393 para 1.387,5822 m em C2. A diferença entre os movimentos de 11,5144 e 11,4429 m foi de **7,15 cm**. Esses 60 ms do jogo ocuparam um intervalo de 220,8 ms reais entre quadros em B. O maior passo bruto de C2 foi de 7,7222 m em 40 ms. A travada no host merece investigação mesmo com posições próximas.
+6. Nos 698 passos comuns de +1,06 a +15 s, os picos de erro tridimensional dos centros físicos foram 0,364 m na nave superior e 0,413 m no booster. Os percentis 95 foram 0,155 e 0,063 m. As duas primeiras leituras do voo completo continuaram ausentes. No último passo, o ajuste já estava sendo reduzido pela distância acima de 6 km. A medição termina antes de avaliar toda a retirada da compensação.
+7. O convidado freou a partir de 2.824 m e tocou o solo a −0,817 m/s na vertical e 0,062 m/s na horizontal, com as 12 peças do booster. B terminou com as cinco peças em órbita de 78,837 × 83,334 km.
+
+A saída gravou todos os 17 identificadores e os valores exatos das quatro baterias. A leitura offline do primeiro pacote confirmou os mesmos valores e recusou o controle negativo do voo 87. Essa leitura não substitui uma nova entrada de um cliente KSP. Na última observação da primeira sessão do convidado, o índice do estágio ativo era 1 e o do protótipo local era 0. C2 confirmou 1 em ambos antes de retomar. Falta verificar o efeito dessa diferença em outro ingresso.
+
+Antes do corte, no primeiro cliente de C, a separação vertical também aumentou de 8,4805 para 11,2430 m em 20 ms na chegada da informação de ignição do estágio superior. Esse salto de 2,76 m é distinto da variação de 6,03 m em B. A mudança de aceleração prevista é uma hipótese para testar. A diferença de trajetória já estava crescendo enquanto cada cliente simulava o voo local. Falta comparar as forças aplicadas às peças.
+
+O teste isolado das primeiras posições inclui o instante inicial do voo 113, uma única posição, duplicação, posse parcial, proprietário alterado, espera expirada e pares com velocidade incompatível. O voo 117 confirma a execução da proteção no cliente. A sequência exata do 113 ainda não foi repetida em jogo. A correção abrupta durante a entrega, uma possível posição antiga ao fim da espera e o comportamento durante mudanças de aceleração continuam em aberto.
+
+## Como conferir
+
+Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.
+
+```powershell
+node --test tools/luna/tests/check-update.test.mjs tools/luna/tests/check-phase.test.mjs
+node tools/luna/check-near.mjs $B110 $C2_110
+node tools/luna/check-update.mjs $B110 $C2_110
+node tools/luna/check-phase.mjs $B105 $C2_105 $B110 $C2_110
+pwsh -NoProfile -File tools/luna/time/SurfaceGuards/Test-Surface.ps1
+```
+
+Nos voos 105 e 110 os dois primeiros verificadores de registros retornam 1. Os campos de cobertura informam o motivo. O comparador físico pode retornar 0 se a janela dinâmica estiver integralmente coberta. O campo `wholeFlight` preserva a reprovação da janela maior.
+
+### Pendências para validar a base
+
+- Repetir a primeira entrega com atraso próximo de 1,35 s, troca de aceleração, entrada de um terceiro piloto e falta de uma segunda posição até o fim da janela de proteção de 15 s. Verificar a continuidade da trajetória em vez de confiar só no intervalo e nas velocidades.
+- Investigar as esperas simultâneas nos clientes e nas pontes. A sonda de escrita mediu esperas superiores a 500 ms em ambos os clientes, com zero linhas descartadas nos voos 105 e 110. A origem ainda não foi isolada.
+- Repetir em dois computadores com trajetórias, cortes e taxas de quadros diferentes. Estes voos não validam Radmin VPN real, integração de campanha ou uso com o Homestead Lite.

@@ -173,6 +173,28 @@ No voo 130 a divergência de ignição já existia antes da primeira entrega. O 
 
 O [painel](../tools/luna/time/PanelGuards/PanelTests.cs) confirmou em memória que uma segunda pausa no mesmo voo exige outro clique. O [servidor](../tools/luna/time/RecoveryHostTests.cs) antes rejeitava até uma prova nova se a sessão interrompida continuasse conectada. A correção exige que a prova esteja ligada à amostra entregue, à identidade da sessão e à nave ativa com ambas as travas. A perda de conexão antes da confirmação invalida o aviso anterior. Passaram 16 cenários de sessão, incluindo perda de controle, clique antigo, troca de foco e desconexão após a retomada. O voo 136 usou o servidor anterior. Ainda falta repetir a segunda pausa em jogo.
 
+## Voo 142 • duas interrupções no mesmo lançamento
+
+O teste usou o servidor com a correção de reconfirmação e o cliente com a compensação de um passo de física enquanto as duas naves continuam se afastando. A sonda aguardou duas posições fora do alcance do jato antes de pedir a primeira transferência. Houve 21 impactos de exaustão antes da entrega e nenhum depois. As colisões permaneceram ativas.
+
+| Evento | Medição |
+| --- | --- |
+| Perda após a entrega | Aos 4,506 s de pilotagem, a 28.832 m do terreno, em subida de 262,52 m/s, sem empuxo. Isolamento de 60,203 s |
+| Primeira pausa | Host parou após 1,859 s. 583 observações no mesmo instante do universo. As primeiras 17 precederam a confirmação da queda pelo transporte. O servidor mudou o aviso ao perder a sessão |
+| Primeira retomada | Novo processo do convidado. Somente o aviso atualizado foi confirmado. Seis recursos conferidos. Ajuste de meridiano de 15,19 m com resíduo de 0,18 mm |
+| Segunda perda | Aos 17 s após retomar, o booster ainda subia a 95,42 m/s, a 32.085 m do terreno. A ponte do convidado descartou 115 pacotes de ida e 146 de volta em 2,615 s, sem encerrar a nova sessão |
+| Segunda pausa | Host parou após 1,968 s. Relógio fixo em 158,8334083 s durante 166 leituras do host e 161 do convidado. Estágio superior a plena potência e booster sem empuxo. O convidado confirmou a nave novamente. Nova confirmação dos dois lados e comando explícito do host |
+| Segunda retomada | Mesma revisão e instante do universo nos dois clientes, com 23 ms entre observações no PC. O host ficou parado 33,425 s. O convidado continuou no processo reconectado |
+| Resultado | Frenagem iniciada a 2.839 m e −306,95 m/s. Pouso propulsivo a −0,822 m/s, lateral de 0,060 m/s, com 12 peças. Estágio superior em órbita de 80,059 × 83,339 km com cinco peças. 17 peças e quatro baterias conferidas no disco e na primeira resposta de sincronização. O controle antigo foi rejeitado |
+
+### O que mudou na posição
+
+A [medição até 16 s](../tools/luna/check-phase.mjs) tem 799 dos 800 passos após a primeira liberação. Falta a primeira leitura conjunta. Entre +14,20 e +16,00 s há 91 de 91 passos. O pico tridimensional do booster visto pelo host caiu de 2,557 m no voo 136 para 0,0214 m. O pico da nave superior vista pelo convidado caiu de 2,398 m para 0,0516 m. A confirmação do host que fecha essa janela só é aceita uma vez, com a mesma sessão, os dois identificadores e tempo coerente. O validador de uma pausa continua reprovando o registro integral com duas interrupções.
+
+Na segunda pausa, as réplicas já carregadas ficaram com alturas antigas. A do estágio superior ficou cerca de 753 m abaixo da leitura do piloto. A do booster ficou cerca de 34 m acima. A +0,22 s da segunda liberação, para a mesma hora do jogo arredondada ao milissegundo, as diferenças em Update eram +11,5 m e −12,0 m, respectivamente. Isso é compatível com um passo relativo de 20 ms a cerca de 596 m/s. As leituras espaçadas de Update não medem o salto em uma imagem. A segunda pausa requer uma nova associação com as duas naves já em física, prova da origem dos dados e registro por passo e por quadro. Não reutilizar a autorização do primeiro incidente.
+
+O observador de ignição confirmou motor armado no pacote, na versão validada e na memória do mod, mas desarmado na peça do primeiro convidado. A troca de foco mudou a revisão antes de receber as duas travas. Um estado com mais de seis segundos não basta para mudar a ignição. O ensaio não forçou o motor. A frenagem ocorreu depois da reconexão, já com o estado armado.
+
 ## Como conferir
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.

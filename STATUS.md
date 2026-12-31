@@ -2,6 +2,8 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+Em [dois voos com atraso e perda de pacotes](tests/p2-rede.md), o maior passo no host após a separação caiu de 4,89 m para 1,04 cm. As duas missões terminaram com órbita, pouso propulsivo e as 17 peças salvas. O convidado viu a chama do Swivel e do Terrier sem empuxo duplicado. Houve lacunas de telemetria na frenagem do primeiro voo. O segundo passou na verificação completa dos efeitos.
+
 No [ensaio de posição](tests/p2-posicao.md), a mediana da divergência entre as distâncias vistas pelos jogadores nos primeiros 35 s após a troca caiu de 199,51 m para 0,10 m no último lançamento. A revisão final passou duas vezes na verificação de posição no mesmo PC. O último voo também passou nos testes de órbita e pouso propulsivo. Houve diferença de 4,3 m na primeira amostra após a separação, antes de B assumir.
 
 O [voo desde a plataforma](tests/p2-pouso.md) terminou com A em órbita e B de pé nas quatro pernas depois de um pouso propulsivo sem paraquedas. O terceiro lançamento de laboratório conservou as 17 peças e os saldos finais no servidor. Os dois pilotos automatizados estavam no mesmo PC. Logo após a troca, as estimativas locais da distância entre os veículos divergiram em 176 m.
@@ -26,7 +28,7 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Verificar a primeira amostra na criação do booster. Repetir a entrega do booster entre PCs com atraso e perda, testar perto do solo e conferir uma reconexão após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
+Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Reproduzir a interrupção de 1,2 s logo após a troca em altitude. Repetir o voo e a entrega do booster em dois PCs, conferir os efeitos com Waterfall, testar perto do solo e verificar uma reconexão após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
 
 Para T04, substituir o cadastro de seis peças por grupos dinâmicos com uma versão por operação confirmada no host. Testar falhas durante o carregamento do segundo veículo, troca de piloto, atraso de rede e tripulação.
 

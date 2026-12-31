@@ -6,7 +6,8 @@ namespace LmpClient.Nsp
     // packet, not the arrival time. Never integrate from the last prediction.
     internal static class SurfaceLead
     {
-        internal const double MaxSeconds = 0.5;
+        private const double NormalSeconds = 0.5;
+        private const double MaxSeconds = 1.5;
 
         internal static double Seconds(double now, double start, double end, double fraction,
             double clearance, double speed)
@@ -17,8 +18,13 @@ namespace LmpClient.Nsp
                 return 0;
             double elapsed = (now - start) - fraction * (end - start);
             if (!(elapsed > 0)) return 0;
-            // Even straight down, spend at most half the remaining clearance.
-            return Math.Min(Math.Min(MaxSeconds, elapsed), (clearance - 3) / (2 * speed));
+            // A constant position after 500 ms lets a climbing local stage
+            // fly through its remote sibling. Bridge short gaps at altitude.
+            // Limit the extra horizon to 1/16 of the straight-line time to
+            // terrain. Keep the original ground guard during approach.
+            double timeToGround = (clearance - 3) / speed;
+            double limit = Math.Min(MaxSeconds, Math.Max(NormalSeconds, timeToGround / 16));
+            return Math.Min(elapsed, Math.Min(limit, timeToGround / 2));
         }
     }
 }

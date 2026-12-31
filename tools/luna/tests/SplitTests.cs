@@ -14,6 +14,41 @@ public static class SplitTests
 
     public static int Main()
     {
+        var parent=new Vessel();
+        parent.Add(1,true,0);
+        parent.packed=true;
+        SplitSeat.RefreshRemoteParent(parent);
+        parent.packed=false;
+        parent.situation=Vessel.Situations.ORBITING;
+        SplitSeat.RefreshRemoteParent(parent);
+        parent.situation=Vessel.Situations.FLYING;
+        ClockClient.Paused=true;
+        SplitSeat.RefreshRemoteParent(parent);
+        ClockClient.Paused=false;
+        LockSystem.LockQuery.update="B";
+        SplitSeat.RefreshRemoteParent(parent);
+        LockSystem.LockQuery.update="A";
+        LockSystem.LockQuery.control="B";
+        SplitSeat.RefreshRemoteParent(parent);
+        LockSystem.LockQuery.control="A";
+        Check(parent.precalc.Calls==0,"no refresh outside live remote physics");
+        SplitSeat.RefreshRemoteParent(parent);
+        Check(parent.precalc.Calls==1,"immediate remote parent refresh");
+        var child=new Vessel();
+        LockSystem.LockQuery.update="B";
+        SplitSeat.RefreshLocalParent(parent,child);
+        VesselCommon.IsSpectating=false;
+        SplitSeat.RefreshLocalParent(parent,null);
+        SplitSeat.RefreshLocalParent(parent,parent);
+        LockSystem.LockQuery.update="A";
+        SplitSeat.RefreshLocalParent(parent,child);
+        Check(parent.precalc.Calls==1,"no local refresh without a real split and update ownership");
+        LockSystem.LockQuery.update="B";
+        SplitSeat.RefreshLocalParent(parent,child);
+        Check(parent.precalc.Calls==2,"immediate sender refresh");
+        LockSystem.LockQuery.update="A";
+        VesselCommon.IsSpectating=true;
+
         var split=new SplitSeat();
         var a=FlightGlobals.ActiveVessel;
         var b=FlightGlobals.child;

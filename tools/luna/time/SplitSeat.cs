@@ -37,6 +37,35 @@ namespace LmpClient.Nsp
             return true;
         }
 
+        // Part.decouple initializes the new vessel but the surviving vessel
+        // can still report the centre of mass of the full stack until physics
+        // runs again. Recompute from the remaining rigid bodies, without
+        // moving parts, adding an impulse or waiting for a position packet.
+        internal static void RefreshLocalParent(Vessel parent, Vessel child)
+        {
+            if (child == null || child == parent || VesselCommon.IsSpectating) return;
+            RefreshParent(parent, true);
+        }
+
+        internal static void RefreshRemoteParent(Vessel parent) => RefreshParent(parent, false);
+
+        private static void RefreshParent(Vessel parent, bool local)
+        {
+            if (!ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
+                !FlightGlobals.ready || parent == null || !parent.loaded || parent.packed ||
+                parent.situation != Vessel.Situations.FLYING || parent.state == Vessel.State.DEAD ||
+                parent.precalc == null || parent.ReferenceTransform == null ||
+                parent.rootPart == null || parent.rootPart.rb == null || parent.parts.Count == 0)
+                return;
+
+            var player = LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName;
+            bool update = LockSystem.LockQuery.UpdateLockBelongsToPlayer(parent.id, player);
+            if (local != update || (!local && LockSystem.LockQuery.ControlLockBelongsToPlayer(parent.id, player)))
+                return;
+
+            parent.precalc.CalculatePhysicsStats();
+        }
+
         internal string Tick(float now)
         {
             var v = HighLogic.LoadedSceneIsFlight && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;

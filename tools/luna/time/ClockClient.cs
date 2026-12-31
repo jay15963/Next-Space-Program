@@ -46,6 +46,7 @@ namespace LmpClient.Nsp
         private static double loadingUntil;
         internal static bool Paused => frame != null && frame.Incident != 0;
         internal static Wire.Frame Current => frame;
+        internal static double SecondsSinceFrame => Math.Max(0, Now - received);
         internal static bool HasClock => active && frame != null;
         internal static double Target
         {
@@ -85,6 +86,7 @@ namespace LmpClient.Nsp
             CockpitMenu.EndMenu();
             PartMenu.Clear();
             FuelTransfer.Reset();
+            RemoteExhaust.Clear(true);
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
             active = false;
@@ -95,6 +97,7 @@ namespace LmpClient.Nsp
 
         internal static bool Receive(ModMsgData data)
         {
+            if (data.ModName == global::Nsp.Time.FxSample.Channel) { RemoteExhaust.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.FuelState.Channel) { FuelTransfer.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.PartOrder.Channel) { PartMenu.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.KeySample.Channel)
@@ -129,6 +132,7 @@ namespace LmpClient.Nsp
             FlightKeys.Reset();
             if (HighLogic.LoadedSceneIsFlight) FlightKeys.Joined = Guid.Empty;
             EngineHandoff.Clear();
+            RemoteExhaust.Clear();
             loadingUntil = Now + 20;
             unavailable = true;
             Send(1, 5, announced);
@@ -282,6 +286,7 @@ namespace LmpClient.Nsp
 
         internal static void Tick()
         {
+            RemoteExhaust.Tick();
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
             double now = Now;
             if (Paused)

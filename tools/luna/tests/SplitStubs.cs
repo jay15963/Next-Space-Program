@@ -11,6 +11,7 @@ class Part
 {
     public uint flightID;
     public Vessel vessel;
+    public object rb=new object();
     public bool core;
     public class Position
     {
@@ -27,6 +28,16 @@ static class FlightInputHandler { public static Inputs state=new Inputs(); }
 class Vessel
 {
     public enum State { ALIVE, DEAD }
+    public enum Situations { FLYING, ORBITING }
+    public Situations situation=Situations.FLYING;
+    public object ReferenceTransform=new object();
+    public Part rootPart=>parts.Count>0?parts[0]:null;
+    public class Precalc
+    {
+        public int Calls;
+        public void CalculatePhysicsStats(){ Calls++; }
+    }
+    public Precalc precalc=new Precalc();
     public State state=State.ALIVE;
     public Guid id=Guid.NewGuid();
     public bool loaded=true, packed=false, isEVA=false;
@@ -50,6 +61,13 @@ namespace LmpClient.VesselUtilities
 {
     static class VesselCommon { public static bool IsSpectating=true; }
 }
+namespace LmpClient.Systems.SettingsSys
+{
+    static class SettingsSystem
+    {
+        public static class CurrentSettings { public const string PlayerName="B"; }
+    }
+}
 namespace LmpClient.Systems.Lock
 {
     static class LockSystem
@@ -57,6 +75,9 @@ namespace LmpClient.Systems.Lock
         public static class LockQuery
         {
             public static bool taken=false;
+            public static string control="A";
+            public static bool ControlLockBelongsToPlayer(Guid id,string player)=>control==player;
+            public static bool UpdateLockBelongsToPlayer(Guid id,string player)=>update==player;
             public static string update="A";
             public static bool ControlLockExists(Guid id)=>taken;
             public static string GetUpdateLockOwner(Guid id)=>update;

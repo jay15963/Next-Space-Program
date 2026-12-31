@@ -24,7 +24,15 @@ public static class SurfaceLeadTests
         Check(0, SurfaceLead.Seconds(12, 9, 11.9, .5, 2000, speed)); // gap
         Check(0, SurfaceLead.Seconds(10, 9.9, 9.9, 1, 3, 200));
         Check(.1, SurfaceLead.Seconds(10, 9.7, 9.7, 1, 23, 100));
-        Check(.5, SurfaceLead.Seconds(18, 7, 7.1, 1, 50000, speed));
+        Check(.5, SurfaceLead.Seconds(18, 7, 7.1, 1, 2000, speed));
+        // T11: replica age and packet interval observed during the stalled
+        // guest link. Neither a short freeze nor a rewind when packets resume.
+        Check(1.2664, SurfaceLead.Seconds(131.7547,130.4283,130.4883,1,26300,speed));
+        Check(1.2664, SurfaceLead.Seconds(131.7547,130.4883,131.3483,0,26300,speed));
+        Check(.7064, SurfaceLead.Seconds(133.2547,132.4883,132.5483,1,27400,speed));
+        Check(1.5, SurfaceLead.Seconds(18,7,7.1,1,50000,speed));
+        Check(.75, SurfaceLead.Seconds(18,7,7.1,1,4083,speed));
+        Check(0, SurfaceLead.Seconds(15,10,12,1,25000,speed));
         foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
             Check(0, SurfaceLead.Seconds(invalid, 9, 9, .5, 5000, speed));

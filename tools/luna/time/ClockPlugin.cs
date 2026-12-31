@@ -20,7 +20,7 @@ namespace Nsp.Time
     {
         private sealed class Seat
         {
-            internal long Session, Ack, LastPart, LastFuel;
+            internal long Session, Ack, LastPart, LastFuel, LastFx, LastFxOut;
             internal FuelState Fuel;
             internal double FuelTime;
             internal double LastSeen;
@@ -169,10 +169,12 @@ namespace Nsp.Time
                 return;
             }
             if (!(message.Data is ModMsgData data) || (data.ModName != Wire.Channel && data.ModName != KeySample.Channel &&
-                data.ModName != PartOrder.Channel && data.ModName != FuelState.Channel)) return;
+                data.ModName != PartOrder.Channel && data.ModName != FuelState.Channel &&
+                data.ModName != FxSample.Channel)) return;
             message.Handled = true;
             if (!client.Authenticated || message.VersionMismatch || data.Relay || !data.Reliable) return;
             if (data.ModName == FuelState.Channel) { RecordFuel(client, data); return; }
+            if (data.ModName == FxSample.Channel) { RouteFx(client, data); return; }
             if (data.ModName == PartOrder.Channel) { RoutePart(client, data); return; }
             if (data.ModName == KeySample.Channel) { ReceiveKeys(client, data); return; }
             var c = Wire.Command.Parse(data.Data, data.NumBytes);

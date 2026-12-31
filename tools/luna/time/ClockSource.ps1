@@ -100,6 +100,10 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $consume='keyVal.Value.TryDequeue(out _);'
             @{ $consume = "if (existingVessel == null && LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto)) continue;`n                    $consume" }
         }
+        'VesselDecoupleEvents.cs' {
+            $acquire = 'LockSystem.Singleton.AcquireUnloadedUpdateLock(part.vessel.id, true, true);'
+            @{ $acquire = "LmpClient.Nsp.SplitSeat.RefreshLocalParent(originalVessel, part.vessel);`n            $acquire" }
+        }
         'VesselDecouple.cs' {
             $begin = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = protoPart.partRef.vessel.id;'
             $work = 'protoPart.partRef.decouple(BreakForce);'
@@ -108,6 +112,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             @{
                 $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    $begin"
                 $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
+                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);"
                 $end = "} finally {`n                    $end"
                 $last = "$last`n                    }"
             }

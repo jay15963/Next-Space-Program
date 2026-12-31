@@ -75,6 +75,20 @@ O estágio superior atingiu órbita de 78,422 × 83,335 km. O booster freou a pa
 
 O arquivo do booster pausado registra estágio 2 nos voos 47, 48 e 50. Na primeira leitura após o retorno aparece estágio 1, e esse índice também fica salvo no pouso. O controle sem queda do voo 49 termina em 2. A distribuição por peça ficou igual. Ainda é preciso separar uma renumeração do KSP de uma ativação indevida.
 
+## Voos 96 e 99 com duas pontes locais
+
+No 96, a pausa ocorreu após interromper a ligação 0,906 s depois de o convidado assumir o booster. A sonda de laboratório confundiu a atualização da réplica pelo piloto de cima com o controle da nave de baixo. O botão para assumir continuou disponível. A rodada foi interrompida com a pausa mantida. Na repetição, a sonda aceitou a atualização passiva após comprovar que o piloto de cima tinha o controle apenas do estágio superior, sem controle alheio do booster. O painel do jogo continuou exigindo as duas travas do novo piloto para confirmar a posse.
+
+No 99, o convidado perdeu a ligação 0,904 s depois de assumir, a 27,034 km de altitude. A interrupção durou 60,20 s. O convidado voltou em outro processo, assumiu o booster e pousou a −0,819 m/s na vertical e 0,062 m/s na horizontal. A órbita do estágio superior foi de 78,845 × 83,334 km. As duas naves saíram com as 17 peças originais. Quatro baterias conferiram nos arquivos e na primeira sincronização offline.
+
+**A medição de posição reprovou.** A [comparação dos passos](../tools/luna/check-near.mjs) encontrou 748 dos 750 instantes comuns após a volta da física do universo. Nos dois primeiros a réplica do superior ainda não estava carregada em C2. O relógio dos dois processos foi comparado pelo tempo do jogo. As medidas seguintes são parciais.
+
+- Na passagem de +1,04 a +1,06 s, o afastamento vertical das peças de referência cresceu 1,345 m em B e 1,351 m em C2. A diferença foi de 6,1 mm. Nos centros de massa armazenados pelo KSP, as mudanças foram 1,337 m e 7,383 m. A diferença de 6,046 m aponta para a fase de atualização desses centros ao liberar a física. Não é possível afirmar que o salto de 11,51 m desapareceu. O voo 50 mediu outra fase e usou uma ponte, enquanto o 99 usou duas.
+- A +3,08 s, o centro da réplica do booster em B ficou 45,41 m abaixo do centro observado pelo piloto. A diferença física entre as peças de referência atingiu 47,70 m. A previsão encontrou o teto de 1,5 s com uma leitura de até 1,66 s. O movimento de cerca de 284 m/s por 0,16 s explica 45,44 m. As duas pontes e os clientes sofreram atrasos de centenas de milissegundos. A causa desses atrasos ainda não foi isolada. Aumentar indiscriminadamente o teto poderia introduzir outro salto quando uma nova posição chegar.
+- O primeiro cliente do convidado manteve disponível o desacoplador gasto. A confirmação da nave de baixo chegou antes de uma atualização intermediária da contagem de partes do superior. A confirmação definitiva veio 136 ms depois. A atualização intermediária apagava a prova da separação. O servidor e C2 já tinham a peça correta.
+
+A correção posterior aceita no máximo uma atualização intermediária com o motivo exato, verifica sua origem, a ordem e o conjunto de peças e continua exigindo ambas as confirmações originais. O código anterior reproduziu o defeito no teste. A revisão passou nas 588 verificações de origem e desacoplamento. Falta confirmar a mesma ordem em novo voo. O teste não aciona o desacoplador para provar que ele foi gasto.
+
 ## Como reproduzir
 
 - Para a queda prolongada, inicie a ponte com `node tools/luna/guest-link.mjs --disconnect` em uma pasta nova de ensaio, usando o caminho completo para o script. Confirme o evento `ready` e `disconnect=true` antes de iniciar os clientes. Confirme os eventos de início e fim da interrupção e o retorno do convidado. O arquivo de corte por si só não prova perda de conexão.

@@ -77,6 +77,30 @@ A [cópia de saída](../tools/luna/time/ExitImage.cs) só altera cargas em bater
 
 Para reproduzir, use uma cópia nova do servidor de laboratório com o hash de entrada verificado, Mono.Cecil 0.11.5 e o runtime de laboratório. Aplique a transformação antes de montar o plugin com a opção `-OrderedExit`. Os ensaios automatizados incluem os [escritores](../tools/luna/lab/Test-OrderedWriters.ps1), a [autorização](../tools/luna/time/Test-ExitStore.ps1) com e sem `-Ordered`, e a [comparação de inventário](../tools/luna/time/ExitChecks/Test-ExitImage.ps1). Não importar DLLs, imagens ou registros de voo para o repositório.
 
+## Ensaio 98
+
+**A auditoria de retorno e pouso passou.** O mesmo cliente e servidor do ensaio 95 receberam uma sonda de laboratório com leituras depois de cada integração física. A sonda registrou o instante da observação, a posição da peça de referência, o corpo rígido, os recursos e as propriedades de voo expostas pelo KSP. Usamos duas cópias locais do KSP Retooled em um computador. A rede continuou simulada.
+
+| Etapa | Evidência |
+| --- | --- |
+| Separação | A 25,37 km de altitude. Piloto do booster definido em 3,94 s. O desacoplador ficou desativado nas 294 leituras de C e nas 149 de C2. |
+| Corte de comunicação | A 324,262 m do terreno, descendo a 101,912 m/s, com empuxo de 103,369 kN. A ponte ficou isolada por 60,207 s. |
+| Emergência | Congelamento local em 0,788 s e aviso no outro cliente em 1,793 s. Foram observados 492 registros de pausa do host. Decorreram 99,44 s até o pedido de retomada. |
+| Recuperação | C2 voltou com outra sessão. O ponto de emergência veio de 60 ms antes do corte. A diferença de altitude em relação à trajetória interpolada no mesmo instante foi de 9,19 cm, com 220 ms entre as observações usadas. |
+| Motor | O KSP liberou a física em 1,04 s. No avanço seguinte de 20 ms houve 103,0305 kN e consumo de 0,074624 de combustível líquido e 0,091207 de oxidante. |
+| Pouso | Contato a −0,818 m/s na vertical e 0,062 m/s na horizontal. O foguete ficou em pé por 42,82 s de observação. O estágio superior permaneceu em órbita de 78,824 × 83,334 km. |
+| Saída | Conjuntos exatos de 12 e 5 peças, quatro baterias com capacidade e quantidade iguais aos respectivos recibos nos arquivos e na primeira resposta offline após a recarga. |
+
+### Por que a altitude parecia atrasada
+
+O verificador anterior reprovou a primeira altitude do voo 98. Em um único quadro de renderização ocorreram três passos de física. No primeiro deles o campo de altitude continuava em 395,32461 m. A peça de referência e seu corpo rígido já tinham descido para 393,27651 m. A próxima atualização das propriedades de voo mostrou essa mesma altura e a velocidade vertical de −102,40576 m/s. Misturar as duas fases introduzia um erro aparente de 2,058 m.
+
+O [verificador de movimento](../tools/luna/unpack-motion.mjs) exige os 15 passos de 20 ms, liga cada leitura à nave, ao piloto e à sessão e mantém o empuxo e o consumo em sua observação original. Confere as duas posições físicas e a publicação da altitude na leitura seguinte. O último passo exige uma observação renderizada no mesmo instante. São necessárias as mesmas quantidades de recursos e comandos nas duas fases de uma mesma data. Um trecho incompleto reprova sem recorrer à medida anterior.
+
+No voo 98 houve 12 passos com confirmação renderizada, incluindo o último. O maior resíduo entre deslocamento e velocidade foi 0,0326 mm, abaixo do limite de 2 mm. O primeiro foi 0,0184 mm. Esses números medem a coerência interna da trajetória de C2. A diferença entre telas é outra medição.
+
+O [verificador de relógios](../tools/luna/check-clock-pair.mjs) registrou duas esperas locais breves em B durante a subida. O pico interpolado observado foi de 1,44 s. A diferença na separação ficou abaixo de um passo de física, também pelos eventos do teclado. Houve intervalos excluídos por avanços acima da faixa nominal dos quadros. Faltou cobertura para afirmar que o pico observado foi o máximo absoluto. Os processos sofreram atrasos simultâneos inclusive fora dos horários de backup. A causa ainda precisa ser medida. Nenhum ajuste abrupto de tempo em voo apareceu no registro do KSP.
+
 ## Como conferir
 
 Rode o [verificador](../tools/luna/check-return.mjs) com a pasta de rede arquivada de uma rodada. Os registros de clientes, voos e capturas permanecem fora do repositório.
@@ -86,6 +110,6 @@ node --test tools/luna/tests/check-return.test.mjs tools/luna/tests/spent-audit.
 node tools/luna/check-return.mjs --round $network --through final
 ```
 
-O código 1 indica falha ou evidência insuficiente. O código 2 indica missão observada com ressalva impeditiva. Para aprovação final, exija saída 0 com `complete` e `approved` verdadeiros. Os modos intermediários servem ao acompanhamento do voo. Resultados esperados nos arquivos preservados de 80, 84 e 87 são respectivamente 1, 1 e 2. As correções futuras devem ser ensaiadas em rodadas novas. Não ajustar arquivos arquivados para fazê-los passar.
+O código 1 indica falha ou evidência insuficiente. O código 2 indica missão observada com ressalva impeditiva. Para aprovação final, exija saída 0 com `complete` e `approved` verdadeiros. Os modos intermediários servem ao acompanhamento do voo. Resultados esperados nos arquivos preservados de 80, 84, 87, 95 e 98 são respectivamente 1, 1, 2, 1 e 0. As correções futuras devem ser ensaiadas em rodadas novas. Não ajustar arquivos arquivados para fazê-los passar.
 
 Faltam a confirmação em jogo após outro ingresso e reinício do servidor, um ensaio em dois computadores e a integração posterior dos sistemas de campanha. Este voo não mede colônias, suporte à vida, rotas ou compatibilidade com o Homestead Lite.

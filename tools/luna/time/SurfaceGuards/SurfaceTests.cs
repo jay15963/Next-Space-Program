@@ -226,9 +226,57 @@ public static class SurfaceTests
         Planetarium.ut=100.2;
     }
 
+    static void Transfer(string scenario)
+    {
+        SurfaceReplica.BeginPause();
+        var parent=Ship("Local",27000,338);
+        var child=Ship("Local",27000,340);
+        FlightGlobals.ActiveVessel=parent;
+        parent.packed=child.packed=false;
+        parent.rootPart.isKinematic=child.rootPart.isKinematic=false;
+        if(scenario=="ground")parent.heightFromTerrain=300;
+        SurfaceReplica.WatchLocalSplit(parent,child,126.805);
+        var a=Packet(child,130.27574,340.31);
+        var b=Packet(child,130.33574,339.73);
+        var c=Packet(child,130.35574,339.54);
+        bool Hold(VesselPositionUpdate x,VesselPositionUpdate y,double time)=>
+            SurfaceReplica.DeferFirstPosition(child,x,y,0,time);
+
+        Locks.control[child.id]="C"; Locks.updates[child.id]=null;
+        if(scenario=="ground"){Check(!Hold(a,a,131.624944),"no ground gate");return;}
+        if(scenario=="other"){
+            var u=Ship("Third");
+            Check(!SurfaceReplica.DeferFirstPosition(u,a,a,0,131.624944),"separate vessel");
+        }
+        Check(Hold(a,a,131.624944),"113 control only");
+        Check(Hold(a,a,131.684944),"repeat without update");
+        if(scenario=="pause")SurfaceReplica.BeginPause();
+        if(scenario=="focus")FlightGlobals.ActiveVessel=Ship("Local");
+        if(scenario=="expire"){Planetarium.ut=142;SurfaceReplica.RefreshCenters();Planetarium.ut=100.2;}
+        if(scenario=="session")ClockClient.Current.Session++;
+        if(scenario=="body")child.mainBody=new CelestialBody();
+        Own(child,"C");
+        if(scenario!="pair" && scenario!="other" && scenario!="owner"){
+            Check(!Hold(a,a,131.704944),"end "+scenario);
+            return;
+        }
+        Check(Hold(a,b,131.704944),"require baseline from confirmed grant");
+        Check(Hold(b,b,131.724944),"duplicate confirmed point");
+        if(scenario=="owner"){
+            Own(child,"Next");
+            Check(Hold(b,c,131.744944),"new owner needs own baseline");
+            Check(!Hold(c,Packet(child,130.43574,338.56),131.764944),"next pair");
+        }else Check(!Hold(b,c,131.744944),"validated pair");
+        Check(!Hold(a,a,131.764944),"handoff drained");
+        Close(((Vector3d)child.rootPart.transform.position).x,625005,"child position");
+        Close(parent.srf_velocity.x,338,"pilot motion");
+        Close(child.srf_velocity.x,340,"child motion");
+    }
+
     public static void Main()
     {
         Both(false);Both(true);
+        foreach(var mode in new[]{"pair","owner","body","other","focus","expire","pause","session","ground"})Transfer(mode);
         DoubleLoss(false,false); DoubleLoss(true,false);
         DoubleLoss(false,true); DoubleLoss(true,true);
         Release(false,"proto");

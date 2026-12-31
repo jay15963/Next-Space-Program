@@ -47,6 +47,7 @@ namespace LmpClient.Nsp
         internal static void BeginPause()
         {
             anchors.Clear();
+            outgoing.Clear();
             moved.Clear();
             returning = companion = phasePilot = phasePeer = System.Guid.Empty;
             phaseOwner = companionOwner = null;
@@ -117,6 +118,78 @@ namespace LmpClient.Nsp
             !last.Landed && !last.Splashed && !next.Landed && !next.Splashed &&
             SurfaceLead.CrossesPause(last.GameTimeStamp, next.GameTimeStamp, ClockClient.LastPauseUt) &&
             v != FlightGlobals.ActiveVessel && RemoteOwner(v.id) != null;
+
+        // On the separating pilot's client Luna can replay a stale point
+        // while the other pilot has Control but not Update. Do not write
+        // that point into either the orbit or the live rigid bodies.
+        private sealed class Outgoing
+        {
+            internal Vessel Parent, Child;
+            internal Part ParentRoot, ChildRoot;
+            internal CelestialBody Body;
+            internal long Session;
+            internal double Ut, Baseline;
+            internal string Owner;
+            internal int Skipped;
+        }
+        private static readonly System.Collections.Generic.Dictionary<System.Guid,Outgoing> outgoing =
+            new System.Collections.Generic.Dictionary<System.Guid,Outgoing>();
+
+        internal static void WatchLocalSplit(Vessel pilot, Vessel lower, double now)
+        {
+            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
+                !HighLogic.LoadedSceneIsFlight || !LocalPilot(pilot) || pilot.packed ||
+                lower == null || lower == pilot || lower.id == System.Guid.Empty ||
+                lower.mainBody == null || lower.mainBody != pilot.mainBody ||
+                lower.rootPart == null || pilot.rootPart == null ||
+                pilot.situation != Vessel.Situations.FLYING || pilot.heightFromTerrain <= 1000 ||
+                !(Vector3d.Dot(pilot.srf_velocity,pilot.upAxis) > 20)) return;
+            outgoing[lower.id] = new Outgoing { Parent = pilot, Child = lower, Body = pilot.mainBody,
+                ParentRoot = pilot.rootPart, ChildRoot = lower.rootPart,
+                Ut = now, Session = ClockClient.Current.Session };
+        }
+
+        internal static bool DeferFirstPosition(Vessel ship, VesselPositionUpdate from,
+            VesselPositionUpdate to, float fraction, double now)
+        {
+            if (ship == null || !outgoing.TryGetValue(ship.id,out var watch)) return false;
+            var pilot = watch.Parent;
+            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
+                watch.Session != ClockClient.Current.Session || !HighLogic.LoadedSceneIsFlight ||
+                !(now >= watch.Ut && now - watch.Ut <= 15) || !ReferenceEquals(watch.Child,ship) ||
+                !LocalPilot(pilot) || pilot.packed || !ship.loaded || ship.packed ||
+                !ReferenceEquals(watch.ParentRoot,pilot.rootPart) || !ReferenceEquals(watch.ChildRoot,ship.rootPart) ||
+                ship.mainBody != watch.Body || pilot.mainBody != watch.Body ||
+                ship.situation != Vessel.Situations.FLYING || ship.LandedOrSplashed ||
+                ship.heightFromTerrain <= 1000 || pilot.heightFromTerrain <= 1000 ||
+                from == null || to == null || from.VesselId != ship.id || to.VesselId != ship.id ||
+                from.Body != watch.Body || to.Body != watch.Body || from.SubspaceId != 0 || to.SubspaceId != 0 ||
+                from.Splashed || from.Landed || to.Splashed || to.Landed)
+            {
+                outgoing.Remove(ship.id);
+                return false;
+            }
+            var owner = RemoteOwner(ship.id);
+            if (owner == null || owner != watch.Owner)
+            {
+                watch.Owner = owner;
+                watch.Baseline = to.GameTimeStamp >= watch.Ut && to.GameTimeStamp <= now
+                    ? to.GameTimeStamp : watch.Ut;
+            }
+            // The pair must advance after both grants. Returning here still
+            // lets Luna drain the queue and KSP advance the existing parts.
+            if (owner == null || !SurfaceLead.FirstPair(now,watch.Ut,watch.Baseline,
+                from.GameTimeStamp,to.GameTimeStamp,fraction,
+                System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),
+                from.Velocity.magnitude,to.Velocity.magnitude,(to.Velocity-from.Velocity).magnitude))
+            {
+                if (++watch.Skipped == 1) LunaLog.Log("NSP local handoff waiting for paired positions");
+                return true;
+            }
+            outgoing.Remove(ship.id);
+            LunaLog.Log($"NSP local handoff confirmed skipped={watch.Skipped} span={to.GameTimeStamp-from.GameTimeStamp:F4}");
+            return false;
+        }
 
         internal static void WatchSplit(Vessel upper, Vessel lower)
         {
@@ -500,8 +573,23 @@ namespace LmpClient.Nsp
 
         // Rigidbody.worldCenterOfMass reflects the new transforms only
         // after the fixed step. Drain once, before ordinary Update readers.
+        private static readonly System.Collections.Generic.List<System.Guid> expired =
+            new System.Collections.Generic.List<System.Guid>();
         internal static void RefreshCenters()
         {
+            if (outgoing.Count != 0)
+            {
+                double now = Planetarium.GetUniversalTime();
+                foreach (var entry in outgoing)
+                {
+                    var watch = entry.Value;
+                    if (!ClockClient.HasClock || watch.Session != ClockClient.Current.Session ||
+                        now - watch.Ut > 15 || watch.Parent != FlightGlobals.ActiveVessel || watch.Child == null)
+                        expired.Add(entry.Key);
+                }
+                foreach (var id in expired) outgoing.Remove(id);
+                expired.Clear();
+            }
             if (anchors.Count != 0 && (!ClockClient.HasClock ||
                 Planetarium.GetUniversalTime() - ClockClient.LastPauseUt > 1.5)) anchors.Clear();
             if (phasePeer != System.Guid.Empty) RestorePeerCenter();

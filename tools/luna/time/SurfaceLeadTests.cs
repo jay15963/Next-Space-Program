@@ -43,6 +43,20 @@ public static class SurfaceLeadTests
         Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 25, 60)); // crossing
         Check(0, SurfaceLead.PackedStep(1, .1, 27000, 300, 243, 59, 60));
         Check(0, SurfaceLead.PackedStep(1.51, .02, 27000, 300, 243, 59, 60));
+        // 113. The original first anchor advanced 459 m linearly.
+        // Its missing acceleration alone accounted for about 9 m.
+        bool First(double t, double a, double b, double dv, double f=0) =>
+            SurfaceLead.FirstPair(t,126.805,130.27574,a,b,f,26447,340.31,339.73,dv);
+        Check(0, First(131.624944,130.27574,130.27574,0)?1:0);
+        Check(1, First(131.70494,130.27574,130.33574,.58)?1:0);
+        Check(0, First(131.70494,130.27574,130.33574,0)?1:0);
+        Check(0, First(131.70494,130.27574,130.33574,4)?1:0);
+        Check(0, First(131.70494,130.2,130.33574,.58)?1:0);
+        Check(0, First(131.70494,130.33574,130.27574,.58)?1:0);
+        Check(0, First(131.70494,131.65,131.71,.58)?1:0);
+        Check(0, First(131.80494,130.27574,130.33574,.58)?1:0);
+        Check(0, First(131.70494,130.27574,130.33574,.58,double.NaN)?1:0);
+        Check(0, First(131.70494,130.27574,130.33574,double.NaN)?1:0);
         // Near105 was already 1121 m apart, the older short pair was 245 m.
         Check(1, SurfaceLead.DistantRelease(1.04,1121,27000,110,110.1)?1:0);
         Check(0, SurfaceLead.DistantRelease(1.04,245,27000,60,60.1)?1:0);

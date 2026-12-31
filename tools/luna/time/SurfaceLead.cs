@@ -147,6 +147,21 @@ namespace LmpClient.Nsp
             return dt < 0 && dt >= -MaxSeconds && -dt * speed < (clearance-3)/16 ? dt : 0;
         }
 
+        internal static bool FirstPair(double now, double split, double baseline, double start,
+            double end, double fraction, double clearance, double v0, double v1, double change)
+        {
+            double span = end-start;
+            if (!(split >= 0 && baseline >= split && start >= baseline && end <= now &&
+                span >= .015 && span <= .5 && fraction >= 0 && fraction <= 1 &&
+                clearance > 1000 && clearance < double.PositiveInfinity &&
+                v0 > 20 && v0 < 4000 && v1 > 20 && v1 < 4000 &&
+                change >= 0 && change <= 40 * span)) return false;
+            double age = now-start-fraction*span;
+            return age >= 0 && age <= MaxSeconds &&
+                age * Math.Max(v0,v1) * 16 < clearance - 3 &&
+                (age <= .1 || change > 0);
+        }
+
         internal static bool Exact(double now, double start, double end, double fraction,
             double clearance, double speed) =>
             now > 0 && now < double.PositiveInfinity && start >= 0 && end >= start &&

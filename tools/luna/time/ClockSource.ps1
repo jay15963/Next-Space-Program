@@ -111,6 +111,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
         }
         'VesselPositioner.cs' {
             $mark='var lerpedBody = percentage < 0.5 ? update.Body : target.Body;'
+            $handoff='if (LmpClient.Nsp.SurfaceReplica.DeferFirstPosition(vessel, update, target, percentage, TimeSyncSystem.UniversalTime)) return;'
             $guard='if (LmpClient.Nsp.SoiBoundary.StaleFrame(vessel, target.KspOrbit, target.GameTimeStamp)) return;'
             $swap='if (update.Body != target.Body) { update = target; percentage = 1; }'
             $apply='SetVesselPositionAndRotation(vessel, position, rotation);'
@@ -123,7 +124,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
                 'private static void ApplyOrbitInterpolation(' = 'private static bool ApplyOrbitInterpolation('
                 $write = "if (!LmpClient.Nsp.SplitOrbit.Allow(vessel,target,lerpedBody,lerpedPos,lerpedVel,TimeSyncSystem.UniversalTime)) return false;`n            $write`n            return true;"
                 $done = "$done`n            LmpClient.Nsp.SplitOrbit.Applied(vessel,target);"
-                $mark = "$guard`n            $swap`n            $mark"
+                $mark = "$guard`n            $handoff`n            $swap`n            $mark"
                 'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
                 $surface = "$surface`n            LmpClient.Nsp.FarSurface.Position(vessel, percentage < 0.5 ? update : target);"
                 $apply = "var aligned = $align`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
@@ -203,7 +204,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
         }
         'VesselDecoupleEvents.cs' {
             $acquire = 'LockSystem.Singleton.AcquireUnloadedUpdateLock(part.vessel.id, true, true);'
-            @{ $acquire = "LmpClient.Nsp.SplitSeat.RefreshLocalParent(originalVessel, part.vessel);`n            $acquire" }
+            @{ $acquire = "LmpClient.Nsp.SplitSeat.RefreshLocalParent(originalVessel, part.vessel);`n            LmpClient.Nsp.SurfaceReplica.WatchLocalSplit(originalVessel, part.vessel, LmpClient.Systems.TimeSync.TimeSyncSystem.UniversalTime);`n            $acquire" }
         }
         'VesselDecouple.cs' {
             $begin = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = protoPart.partRef.vessel.id;'

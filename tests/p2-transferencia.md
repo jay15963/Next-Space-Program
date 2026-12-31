@@ -72,6 +72,41 @@ Antes do corte, no primeiro cliente de C, a separação vertical também aumento
 
 O teste isolado das primeiras posições inclui o instante inicial do voo 113, uma única posição, duplicação, posse parcial, proprietário alterado, espera expirada e pares com velocidade incompatível. O voo 117 confirma a execução da proteção no cliente. A sequência exata do 113 ainda não foi repetida em jogo. A correção abrupta durante a entrega, uma possível posição antiga ao fim da espera e o comportamento durante mudanças de aceleração continuam em aberto.
 
+## Voo 119 e cliente 121
+
+O cliente do voo 117 foi repetido com medição passiva em um PC e servidor local. O experimento observou forças enfileiradas, posição e velocidade antes e depois da física em 500 passos do host B e 464 passos do primeiro convidado C. Nenhuma linha da sonda foi descartada. O jogo usou os mesmos motores e a mesma sequência de lançamento. A latência efetiva variou entre os voos.
+
+### Antes da queda
+
+Na cópia de B, o jato do estágio superior atingiu o booster em 22 passos de 20 ms, entre 147,9334 e 148,3534 s do universo. B ainda tinha a responsabilidade de atualizar o booster. O impulso vertical calculado foi de −26,264 kN·s, equivalente a −5,457 m/s. Descontando gravidade e arrasto da mudança de velocidade dos corpos rígidos, sobraram −5,444 m/s. Em C não houve impacto registrado e o resíduo ficou em +0,004 m/s. A medição do empuxo vem da soma de forças solicitadas. A confirmação independente vem da mudança de velocidade, sujeita a erro de amostragem do arrasto.
+
+A última posição do booster aplicada em C tinha horário de 147,3734 s. B recusou nove posicionamentos. Quando finalmente aceitou o primeiro par de C, os horários eram 147,7674 e 147,8274 s. Ambos antecediam a ignição e a confirmação das duas permissões em C. A distância vertical entre os estágios em B recuou de 15,8938 para 13,2393 m. O erro vertical de separação B menos C passou de +2,8130 a −0,1235 m. A comparação entre telas usa interpolação de C em passos vizinhos de até 20 ms. O recuo local é uma leitura direta.
+
+As duas permissões e duas mensagens crescentes não provam que o novo piloto herdou o último estado físico. É preciso transferir o efeito já integrado pelo piloto anterior, incluindo movimento angular e calor, sem somar o impulso pela segunda vez. A proposta de uma fronteira de tempo confirmada ainda está em teste isolado.
+
+Mais tarde a idade das posições ultrapassou o limite de previsão de 1,5 s. Em três passos a idade chegou a 1,506, 1,526 e 1,546 s. O erro 3D entre os vetores de separação atingiu 14,1845 m. Uma extensão experimental em reprodução offline reduziu o pico a 0,1135 m nesses três passos, com erro de até 1,24 m na posição absoluta da raiz. A contraprova com frenagem imprevista de 20 m/s² durante 1 s elevou o erro de cerca de 4,1 para 10 m. O cliente mantém o limite anterior.
+
+### Pausa, retorno e persistência
+
+O corte começou 4,5 s após a tomada do booster, em subida, a 28.396 m do solo. O isolamento durou 60,198 s. A primeira leitura de pausa veio 1,581 s depois do corte efetivo. B manteve 517 leituras de pausa em 155,722590 s. A sessão nova C2 confirmou os seis reservatórios. A primeira aplicação e as duas verificações seguintes produziram uma única alteração. B pediu a retomada cerca de 111 s após o início da pausa.
+
+| Medida após a retomada | Resultado |
+|---|---|
+| Passo de +1,04 a +1,06 s nas raízes | B 3,182728 m e C2 3,192006 m. Diferença de 9,278 mm |
+| Mesmo passo nos centros armazenados | B 3,1748 m e C2 8,3408 m. Diferença de 5,166 m |
+| Distância 3D máxima entre centros físicos em 698 passos comuns | 0,163 m no estágio superior e 2,613 m no booster |
+| Cobertura | 748 de 750 passos com ambas as naves carregadas. Faltou também um quadro de renderização de C2 em +0,04 s |
+| Resultado em voo | Contato a −0,816 m/s, booster pousado com 12 peças e estágio superior em órbita de 78,323 × 83,330 km com cinco |
+| Leitura após fechamento | 17 identificadores de peça e quatro baterias conferidos em disco e na primeira resposta do protocolo. O controle negativo do voo 87 foi rejeitado |
+
+O pico de 2,613 m ocorreu em +14,94 s. O intervalo entre os horários de posição passou de 40 ms a zero no mesmo alvo de 169,90259 s e a projeção perdeu a aceleração. Falta medir se o conteúdo integral dos dois pacotes era idêntico. A falta dos primeiros passos e do quadro impede aprovar a janela completa. O [ensaio perto do solo](p2-retorno-dupla.md) continua separado desta repetição em subida.
+
+### Alterações posteriores ao voo
+
+O cliente 121 mantém a proteção após 15 s se uma posição já foi rejeitada. A observação sem atividade continua expirando. Se houver mudança de velocidade durante a troca, aguarda 1× e exige uma nova referência. Solicita 1× pelo relógio compartilhado uma vez por revisão de velocidade em uma troca remota pendente. Se o host recuperar a atualização do booster abandonado, só retira a posição recusada quando nave, raiz, fila e fluxo ainda são os mesmos. Posições integralmente repetidas em voo alto preservam o par anterior. Correções no mesmo instante continuam válidas.
+
+Foram aprovadas 469 verificações da réplica, 518 testes em Node e as verificações de relógio, controles, separação, acoplagem simulada, painel e retomada. A recompilação de controle reproduziu o cliente anterior. Esses resultados ainda não demonstram que o cliente 121 corrigiu a trajetória no jogo.
+
 ## Como conferir
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.

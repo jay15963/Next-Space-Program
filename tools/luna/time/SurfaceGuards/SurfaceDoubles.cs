@@ -99,7 +99,9 @@ namespace LmpClient.Systems.VesselPositionSys {
         public int BodyIndex,SubspaceId;
         public CelestialBody Body;
         public Vector3d Velocity;
-        public double[] LatLonAlt={0,0,25000};
+        public double[] LatLonAlt={0,0,25000}, NormalVector=new double[3], Orbit=new double[8];
+        public float[] SrfRelRotation=new float[4];
+        public bool HackingGravity;
         public bool Landed,Splashed,InterpolationFinished;
     }
     public class PositionUpdateQueue {
@@ -108,14 +110,18 @@ namespace LmpClient.Systems.VesselPositionSys {
         public bool TryDequeue(out VesselPositionUpdate update){update=null;return false;}
         public void Recycle(VesselPositionUpdate update){}
     }
-    public static class VesselPositionSystem {
+    public class VesselPositionSystem {
+        public static readonly VesselPositionSystem Singleton=new VesselPositionSystem();
+        public void RemoveVessel(Guid id){
+            CurrentVesselUpdate.Remove(id);TargetVesselUpdateQueue.Remove(id);
+        }
         public static Dictionary<Guid,VesselPositionUpdate> CurrentVesselUpdate=new Dictionary<Guid,VesselPositionUpdate>();
         public static Dictionary<Guid,PositionUpdateQueue> TargetVesselUpdateQueue=new Dictionary<Guid,PositionUpdateQueue>();
     }
 }
 namespace LmpClient.Nsp {
     public static class LunaLog { public static void Log(string s){} }
-    public class Frame { public long Session=1000;public int Rate=1; }
+    public class Frame { public long Session=1000,Revision=1;public int Rate=1; }
     public static class ClockClient {
         public static bool HasClock=true, Paused;
         public static Frame Current=new Frame();

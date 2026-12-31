@@ -244,18 +244,96 @@ public static class SurfaceTests
 
         Locks.control[child.id]="C"; Locks.updates[child.id]=null;
         if(scenario=="ground"){Check(!Hold(a,a,131.624944),"no ground gate");return;}
+        if(scenario=="idle"){
+            Planetarium.ut=142;
+            SurfaceReplica.RefreshCenters();
+            Check(!Hold(a,a,142),"idle watch expires");
+            Planetarium.ut=100.2;
+            return;
+        }
         if(scenario=="other"){
             var u=Ship("Third");
             Check(!SurfaceReplica.DeferFirstPosition(u,a,a,0,131.624944),"separate vessel");
         }
+        var pending=VesselPositionSystem.CurrentVesselUpdate;
+        var queues=VesselPositionSystem.TargetVesselUpdateQueue;
+        a.Target=b;
+        pending[child.id]=a;
+        queues[child.id]=new PositionUpdateQueue();
         Check(Hold(a,a,131.624944),"113 control only");
         Check(Hold(a,a,131.684944),"repeat without update");
+        if(scenario=="local" || scenario=="reclaim" || scenario=="new queue" || scenario=="mixed locks" ||
+            scenario=="reused id" || scenario=="new stream" || scenario=="new target queue"){
+            pending[parent.id]=Packet(parent,131,338);
+            if(scenario=="new queue" || scenario=="new stream")pending[child.id]=Packet(child,132,326);
+            if(scenario=="new target queue")queues[child.id]=new PositionUpdateQueue();
+            if(scenario=="reused id"){
+                var replacement=Ship("Local");
+                replacement.id=child.id;
+                FlightGlobals.fleet[child.id]=replacement;
+            }
+            Locks.updates[child.id]="Local";
+            Locks.control[child.id]=scenario=="mixed locks"?"C":scenario=="local"?"Local":null;
+            if(scenario=="local"){
+                FlightGlobals.ActiveVessel=child;
+                SurfaceReplica.RefreshCenters();
+            }else if(scenario=="new stream"){
+                var next=pending[child.id];
+                Check(Hold(next,b,132.14) && Hold(next,b,132.16),"no local overwrite by replacement");
+            }else Check(Hold(a,b,131.704944),"reject held point after local grant "+scenario);
+            bool retain=scenario!="local" && scenario!="reclaim";
+            Check(pending.ContainsKey(child.id)==retain,"remove only held update "+scenario);
+            Check(queues.ContainsKey(child.id)==retain,"remove only held queue "+scenario);
+            Check(pending.ContainsKey(parent.id),"retain upper queue");
+            pending.Clear();queues.Clear();
+            return;
+        }
         if(scenario=="pause")SurfaceReplica.BeginPause();
         if(scenario=="focus")FlightGlobals.ActiveVessel=Ship("Local");
-        if(scenario=="expire"){Planetarium.ut=142;SurfaceReplica.RefreshCenters();Planetarium.ut=100.2;}
+        if(scenario=="late" || scenario=="sweep"){
+            Own(child,"C");
+            Check(Hold(a,b,131.704944),"first confirmed point");
+            Planetarium.ut=142;
+            if(scenario=="sweep")SurfaceReplica.RefreshCenters();
+            Check(Hold(b,c,142),"stale point after 15 s "+scenario);
+            var d=Packet(child,141.90,225);
+            var e=Packet(child,141.96,224.4);
+            Check(Hold(c,d,142.02),"no mixed pair after long gap");
+            Check(!Hold(d,e,142.04),"fresh packets after 15 s");
+            Planetarium.ut=100.2;
+            return;
+        }
         if(scenario=="session")ClockClient.Current.Session++;
         if(scenario=="body")child.mainBody=new CelestialBody();
         Own(child,"C");
+        if(scenario=="sustained"){
+            Check(Hold(a,b,131.704944),"confirmed prior to warp");
+            ClockClient.Current.Rate=4;TimeWarp.CurrentRate=TimeWarp.fetch.tgt_rate=4;
+            Check(Hold(b,c,131.744944),"4x cannot apply stale samples");
+            Check(SurfaceReplica.LimitTransfer(),"request 1x for active transfer");
+            Check(!SurfaceReplica.LimitTransfer(),"no repeated request for same warp");
+            ClockClient.Current.Rate=1;TimeWarp.CurrentRate=TimeWarp.fetch.tgt_rate=1;
+            Check(Hold(b,c,131.764944),"baseline after warp");
+            Check(!Hold(c,Packet(child,130.43574,338.56),131.784944),"fresh pair after warp");
+            ClockClient.Current.Rate=2;
+            Check(!SurfaceReplica.LimitTransfer(),"no request after delivery");
+            ClockClient.Current.Rate=1;
+            return;
+        }
+        if(scenario=="warp" || scenario=="target" || scenario=="actual" || scenario=="missing"){
+            Check(Hold(a,b,131.704944),"baseline before warp");
+            var warp=TimeWarp.fetch;
+            if(scenario=="warp")ClockClient.Current.Rate=2;
+            if(scenario=="target")warp.tgt_rate=2;
+            if(scenario=="actual")TimeWarp.CurrentRate=2;
+            if(scenario=="missing")TimeWarp.fetch=null;
+            Check(Hold(b,c,131.744944),"no raw placement during "+scenario);
+            TimeWarp.fetch=warp;
+            ClockClient.Current.Rate=1;TimeWarp.CurrentRate=warp.tgt_rate=1;
+            Check(Hold(b,c,131.764944),"discard pair seen during "+scenario);
+            Check(!Hold(c,Packet(child,130.43574,338.56),131.784944),"resume after "+scenario);
+            return;
+        }
         if(scenario!="pair" && scenario!="other" && scenario!="owner"){
             Check(!Hold(a,a,131.704944),"end "+scenario);
             return;
@@ -273,10 +351,51 @@ public static class SurfaceTests
         Close(child.srf_velocity.x,340,"child motion");
     }
 
+    static void Retransmit()
+    {
+        // Round 119. Same target after a good 40 ms pair. A zero span
+        // loses the acceleration sample until the next packet arrives.
+        var v=Ship("C");v.packed=false;
+        var a=Packet(v,169.90259,142.23);
+        VesselPositionUpdate Copy()=>Packet(v,169.90259,142.23);
+        bool Skip(VesselPositionUpdate next)=>SurfaceReplica.Late(v,a,next);
+        Check(Skip(Copy()),"duplicate must retain previous acceleration");
+        var delta=Copy();delta.Velocity=new Vector3d(142.24);
+        Check(!Skip(delta),"velocity correction");
+        delta=Copy();delta.Orbit[7]=1;
+        Check(!Skip(delta),"orbit correction");
+        delta=Copy();delta.SrfRelRotation[3]=1;
+        Check(!Skip(delta),"attitude correction");
+        delta=Copy();delta.LatLonAlt[2]=27000;
+        Check(!Skip(delta),"altitude correction");
+        delta=Copy();delta.NormalVector[0]=1;
+        Check(!Skip(delta),"surface normal correction");
+        delta=Copy();delta.HeightFromTerrain=26000;
+        Check(!Skip(delta),"terrain correction");
+        delta=Copy();delta.HackingGravity=true;
+        Check(!Skip(delta),"gravity change");
+        delta=Copy();delta.GameTimeStamp+=.00001;
+        Check(!Skip(delta),"keep newer point");
+        delta=Copy();delta.GameTimeStamp-=.02;
+        Check(Skip(delta),"reject older point as before");
+        delta=Copy();delta.GameTimeStamp=a.GameTimeStamp=100;
+        Check(!Skip(delta),"do not fold pause receipts");
+        a.GameTimeStamp=169.90259;
+        Own(v,"Local");
+        Check(!Skip(Copy()),"only remote");
+        Own(v,"C");
+        Locks.updates[v.id]=null;
+        Check(!Skip(Copy()),"no owner");
+    }
+
     public static void Main()
     {
         Both(false);Both(true);
-        foreach(var mode in new[]{"pair","owner","body","other","focus","expire","pause","session","ground"})Transfer(mode);
+        Retransmit();
+        foreach(var mode in new[]{"pair","owner","body","other","focus","idle","late","sweep",
+            "warp","target","actual","missing","pause","session","ground",
+            "local","reclaim","new queue","mixed locks","new target queue","new stream","reused id",
+            "sustained"})Transfer(mode);
         DoubleLoss(false,false); DoubleLoss(true,false);
         DoubleLoss(false,true); DoubleLoss(true,true);
         Release(false,"proto");

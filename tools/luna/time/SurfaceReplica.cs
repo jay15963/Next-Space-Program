@@ -131,6 +131,12 @@ namespace LmpClient.Nsp
             internal double Ut, Baseline;
             internal string Owner;
             internal int Skipped;
+            internal VesselPositionUpdate Held;
+            internal PositionUpdateQueue Queue;
+            internal long LimitedRevision = -1;
+            // Expire an unused watch. Once we have rejected a stale position,
+            // a timeout alone cannot make that same position safe to write.
+            internal bool Expired(double now) => Skipped == 0 && now - Ut > 15;
         }
         private static readonly System.Collections.Generic.Dictionary<System.Guid,Outgoing> outgoing =
             new System.Collections.Generic.Dictionary<System.Guid,Outgoing>();
@@ -149,14 +155,62 @@ namespace LmpClient.Nsp
                 Ut = now, Session = ClockClient.Current.Session };
         }
 
+        // Ask for the same 1x limit as other physical constraints once per
+        // shared warp change. A 2-4x transfer cannot use Align's prediction.
+        internal static bool LimitTransfer()
+        {
+            if (outgoing.Count == 0 || !ClockClient.HasClock || ClockClient.Paused ||
+                ClockClient.Current.Rate <= 1 || !HighLogic.LoadedSceneIsFlight) return false;
+            foreach (var watch in outgoing.Values)
+            {
+                var child = watch.Child;
+                if (watch.Skipped == 0 || watch.Session != ClockClient.Current.Session ||
+                    watch.LimitedRevision == ClockClient.Current.Revision || !LocalPilot(watch.Parent) ||
+                    watch.Parent.packed || child == null || !child.loaded || child.packed ||
+                    child.LandedOrSplashed || child.mainBody != watch.Body ||
+                    !ReferenceEquals(FlightGlobals.FindVessel(child.id),child) ||
+                    !ReferenceEquals(child.rootPart,watch.ChildRoot) || !RemoteReplica(child.id)) continue;
+                watch.LimitedRevision = ClockClient.Current.Revision;
+                return true;
+            }
+            return false;
+        }
+
+        // Update alone can return to the host for an abandoned booster.
+        // Luna rejects new messages then, but keeps replaying the old Target.
+        // Only retire the position stream that actually failed the handoff.
+        private static bool Reclaimed(System.Guid id, Outgoing watch)
+        {
+            if (watch.Held == null || !ClockClient.HasClock || watch.Session != ClockClient.Current.Session ||
+                watch.Child == null || watch.Child.id != id || !ReferenceEquals(watch.Child.rootPart,watch.ChildRoot) ||
+                watch.Child.mainBody != watch.Body) return false;
+            var player = SettingsSystem.CurrentSettings.PlayerName;
+            var control = LockSystem.LockQuery.GetControlLockOwner(id);
+            if (string.IsNullOrEmpty(player) || (!string.IsNullOrEmpty(control) && control != player) ||
+                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(id,player)) return false;
+            watch.Owner = null;
+            if (!ReferenceEquals(watch.Child,FlightGlobals.FindVessel(id)) ||
+                !VesselPositionSystem.CurrentVesselUpdate.TryGetValue(id,out var current) ||
+                !ReferenceEquals(current,watch.Held) || !ReferenceEquals(current.Vessel,watch.Child) ||
+                watch.Queue == null || !VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(id,out var queue) ||
+                !ReferenceEquals(queue,watch.Queue)) return false;
+            VesselPositionSystem.Singleton.RemoveVessel(id);
+            return true;
+        }
+
         internal static bool DeferFirstPosition(Vessel ship, VesselPositionUpdate from,
             VesselPositionUpdate to, float fraction, double now)
         {
             if (ship == null || !outgoing.TryGetValue(ship.id,out var watch)) return false;
+            if (ReferenceEquals(ship,watch.Child) && Reclaimed(ship.id,watch))
+            {
+                outgoing.Remove(ship.id);
+                return true;
+            }
             var pilot = watch.Parent;
-            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
+            if (!ClockClient.HasClock || ClockClient.Paused ||
                 watch.Session != ClockClient.Current.Session || !HighLogic.LoadedSceneIsFlight ||
-                !(now >= watch.Ut && now - watch.Ut <= 15) || !ReferenceEquals(watch.Child,ship) ||
+                !(now >= watch.Ut) || watch.Expired(now) || !ReferenceEquals(watch.Child,ship) ||
                 !LocalPilot(pilot) || pilot.packed || !ship.loaded || ship.packed ||
                 !ReferenceEquals(watch.ParentRoot,pilot.rootPart) || !ReferenceEquals(watch.ChildRoot,ship.rootPart) ||
                 ship.mainBody != watch.Body || pilot.mainBody != watch.Body ||
@@ -169,7 +223,11 @@ namespace LmpClient.Nsp
                 outgoing.Remove(ship.id);
                 return false;
             }
-            var owner = RemoteOwner(ship.id);
+            // Align cannot project a delayed pair when either clock or the
+            // target rate is leaving 1x. Require a new baseline on return.
+            bool normal = ClockClient.Current.Rate == 1 && TimeWarp.fetch != null &&
+                TimeWarp.CurrentRate == 1 && TimeWarp.fetch.tgt_rate == 1;
+            var owner = normal ? RemoteOwner(ship.id) : null;
             if (owner == null || owner != watch.Owner)
             {
                 watch.Owner = owner;
@@ -183,6 +241,11 @@ namespace LmpClient.Nsp
                 System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),
                 from.Velocity.magnitude,to.Velocity.magnitude,(to.Velocity-from.Velocity).magnitude))
             {
+                if (RemoteReplica(ship.id) && !ReferenceEquals(watch.Held,from))
+                {
+                    watch.Held = from;
+                    VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(ship.id,out watch.Queue);
+                }
                 if (++watch.Skipped == 1) LunaLog.Log("NSP local handoff waiting for paired positions");
                 return true;
             }
@@ -388,14 +451,32 @@ namespace LmpClient.Nsp
             return false;
         }
 
+        // Replacing the target with an identical retransmission creates
+        // a zero-length pair. During a gap that loses the acceleration term.
+        // A corrected sample at the same UT must still be applied.
+        private static bool SameSample(VesselPositionUpdate a, VesselPositionUpdate b)
+        {
+            if (a.GameTimeStamp != b.GameTimeStamp || !(a.GameTimeStamp > 0) ||
+                a.HeightFromTerrain != b.HeightFromTerrain || !(a.HeightFromTerrain > 1000) ||
+                a.HackingGravity != b.HackingGravity || SurfaceLead.AtPause(a.GameTimeStamp,ClockClient.LastPauseUt) ||
+                RemoteOwner(a.VesselId) == null || (a.Velocity-b.Velocity).sqrMagnitude != 0) return false;
+            for (int i=0; i<3; i++)
+                if (a.LatLonAlt[i] != b.LatLonAlt[i] || a.NormalVector[i] != b.NormalVector[i]) return false;
+            for (int i=0; i<4; i++)
+                if (a.SrfRelRotation[i] != b.SrfRelRotation[i]) return false;
+            for (int i=0; i<8; i++)
+                if (a.Orbit[i] != b.Orbit[i]) return false;
+            return true;
+        }
+
         internal static bool Late(Vessel ship, VesselPositionUpdate last, VesselPositionUpdate next) =>
             last != null && next != null && last.VesselId == next.VesselId &&
             last.BodyIndex == next.BodyIndex && last.SubspaceId == 0 && next.SubspaceId == 0 &&
             !last.Landed && !last.Splashed && !next.Landed && !next.Splashed &&
-            SurfaceLead.Late(last.GameTimeStamp, next.GameTimeStamp) &&
             ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
             ship != null && ship.loaded && !ship.packed && ship.situation == Vessel.Situations.FLYING &&
-            ship.id == last.VesselId && ship.mainBody == last.Body;
+            ship.id == last.VesselId && ship.mainBody == last.Body &&
+            (SurfaceLead.Late(last.GameTimeStamp, next.GameTimeStamp) || SameSample(last,next));
 
         // Luna evaluates orbital positions at the local UT but normally renders
         // surface coordinates in the past. Keep its queue and control timing.
@@ -584,7 +665,9 @@ namespace LmpClient.Nsp
                 {
                     var watch = entry.Value;
                     if (!ClockClient.HasClock || watch.Session != ClockClient.Current.Session ||
-                        now - watch.Ut > 15 || watch.Parent != FlightGlobals.ActiveVessel || watch.Child == null)
+                        Reclaimed(entry.Key,watch) || watch.Expired(now) ||
+                        watch.Parent != FlightGlobals.ActiveVessel || watch.Child == null ||
+                        (watch.Skipped > 0 && (!watch.Child.loaded || watch.Child.packed || watch.Child.LandedOrSplashed)))
                         expired.Add(entry.Key);
                 }
                 foreach (var id in expired) outgoing.Remove(id);

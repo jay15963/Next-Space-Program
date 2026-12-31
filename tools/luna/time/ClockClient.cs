@@ -459,6 +459,13 @@ namespace LmpClient.Nsp
             if (now >= reportAt || Math.Abs(deadline - announced) > 0.001 || sentAtmosphere != AtmosphericFlight())
                 Send(0, 0, deadline);
             if (pending != 0) return;
+            if (SurfaceReplica.LimitTransfer())
+            {
+                LunaLog.Log("NSP limiting warp to 1x during stage handoff");
+                Apply(1);
+                Send(1, 4, deadline);
+                return;
+            }
             if (frame.Rate > 1 && Math.Max(Target, Planetarium.GetUniversalTime()) +
                 frame.Rate * 0.20 >= Math.Min(frame.Alarm, deadline))
             {

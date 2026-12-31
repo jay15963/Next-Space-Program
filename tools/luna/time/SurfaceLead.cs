@@ -37,6 +37,12 @@ namespace LmpClient.Nsp
             heldSpeed > 20 && heldSpeed < double.PositiveInfinity && speed == 0 &&
             sample >= pause - .000001 && pause >= 0 && sample - pause <= .15;
 
+        // Only repair a finite, short discrepancy consistent with a
+        // physics tick. A packed surface velocity may still be zero.
+        internal static bool CoherentCenter(double offset, double speed) =>
+            speed >= 0 && speed < double.PositiveInfinity && offset > .0001 &&
+            offset <= Math.Min(100, Math.Max(12, speed * .05));
+
         internal static bool Due(double now, double target) => target > 0 && target <= now;
 
         // A packet arriving just after its successor cannot start a new

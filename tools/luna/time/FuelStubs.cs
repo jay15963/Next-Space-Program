@@ -55,6 +55,11 @@ internal sealed class ModuleRCS
     public List<Propellant> propellants => null;
 }
 
+internal static class LandingRecovery
+{
+    internal static LandingState Capture(Vessel v) => null;
+}
+
 internal static class FlightGlobals
 {
     public static Vessel ActiveVessel;

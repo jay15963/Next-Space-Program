@@ -21,6 +21,8 @@ namespace LmpClient.Nsp
             "KryptonGas", "Kerosene", "Hydrazine", "Aerozine50", "NTO", "UDMH", "MMH"
         };
 
+        internal static bool StockTank(string name) => Stock.Contains(name);
+
         private static bool Valid(double amount, double capacity) =>
             capacity > 0 && capacity < double.PositiveInfinity && amount >= 0 && amount <= capacity;
 

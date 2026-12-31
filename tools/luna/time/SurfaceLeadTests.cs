@@ -31,6 +31,10 @@ public static class SurfaceLeadTests
             SurfaceLead.StartupVelocity(137.85465, 137.65465, 0, 312.5) ||
             SurfaceLead.StartupVelocity(137.63465, 137.65465, 0, 312.5))
             throw new Exception("Packed vessel startup velocity");
+        if (!SurfaceLead.CoherentCenter(7.4511, 0) || !SurfaceLead.CoherentCenter(7.4511, 372.5) ||
+            SurfaceLead.CoherentCenter(double.NaN, 372) || SurfaceLead.CoherentCenter(200, 5000) ||
+            SurfaceLead.CoherentCenter(12.01, 0) || SurfaceLead.CoherentCenter(0, 0))
+            throw new Exception("Packed centre correction bounds");
         if (!SurfaceLead.AtPause(135.864400399994, 135.8644) ||
             SurfaceLead.AtPause(135.8444, 135.8644) || SurfaceLead.AtPause(135.8844, 135.8644) ||
             SurfaceLead.AtPause(0, double.NaN) || SurfaceLead.AtPause(-1, -1))

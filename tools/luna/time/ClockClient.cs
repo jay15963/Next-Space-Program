@@ -83,13 +83,14 @@ namespace LmpClient.Nsp
 
         internal static void End()
         {
-            EmergencyPanel.Release();
+            EmergencyPanel.Release(false);
             AlarmBridge.Deactivate();
             FlightKeys.Reset(true);
             EngineHandoff.Clear();
             CockpitMenu.EndMenu();
             PartMenu.Clear();
             FuelTransfer.Reset();
+            LandingRecovery.Reset();
             RemoteExhaust.Clear(true);
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
@@ -307,6 +308,7 @@ namespace LmpClient.Nsp
                 FlightKeys.Reset();
                 FuelTransfer.Tick(frame);
                 EmergencyPanel.Show(frame);
+                LandingRecovery.Hold(FuelTransfer.Checkpoint(frame.Vessel,frame.Incident), frame.Ut);
                 if (now >= reportAt) Send(0, 0, announced);
                 return;
             }

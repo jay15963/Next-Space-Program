@@ -155,24 +155,31 @@ namespace LmpClient.Nsp
                 LunaLog.LogWarning($"NSP arrival mismatch: saved={v.altitude:F2} orbit={predicted:F2} root={before:F2}");
                 return;
             }
+            var checkpoint = FuelTransfer.Checkpoint(v.id,state.Incident);
+            if (checkpoint != null && claimed && LandingRecovery.Ready(v,checkpoint,state.Ut))
+                LandingRecovery.Orient(v,checkpoint);
             v.orbitDriver.updateFromParameters();
             // KSP counts rendered frames even at timeScale=0. Give this newly
             // loaded ship its normal one-time startup window on the first step.
             RestartHold?.Invoke(v, null);
+            if (claimed) LandingRecovery.RestoreInput(v,checkpoint,state.Ut);
             double after = ((Vector3d)v.vesselTransform.position - body.position).magnitude - body.Radius;
             LunaLog.Log($"NSP arrival UT={state.Ut:F6} orbit={predicted:F2} root={before:F2}->{after:F2} startup={RestartHold != null}");
         }
 
-        internal static void Release()
+        internal static void Release(bool resume = true)
         {
             if (!Visible) return;
             try
             {
-                panel.PrepareArrival();
-                SurfaceReplica.RememberPause(panel.state.Vessel, panel.state.Ut);
+                if (resume)
+                {
+                    panel.PrepareArrival();
+                    SurfaceReplica.RememberPause(panel.state.Vessel, panel.state.Ut);
+                }
             }
             catch (Exception ex) { LunaLog.LogWarning("NSP arrival failed: " + ex.GetType().Name); }
-            LunaLog.Log($"NSP resume #{panel.state.Incident}");
+            if (resume) LunaLog.Log($"NSP resume #{panel.state.Incident}");
             panel.state = null;
             InputLockManager.RemoveControlLock(Block);
             UnityEngine.Time.timeScale = 1;
@@ -239,6 +246,12 @@ namespace LmpClient.Nsp
                 Failed("Volte ao centro espacial ou à estação de rastreio para assumir.");
                 return;
             }
+            var burn = FuelTransfer.Checkpoint(id,state.Incident);
+            if (burn != null && !LandingRecovery.Apply(v,burn,state.Ut))
+            {
+                Failed("Ainda não foi possível validar a frenagem. A partida continua pausada.");
+                return;
+            }
             // A bad phase can place a packed craft underground on its first
             // physics step, even while its stored altitude looks plausible.
             if (v.situation == Vessel.Situations.FLYING && v.altitude > 0 && v.mainBody != null &&
@@ -254,6 +267,11 @@ namespace LmpClient.Nsp
             if (index < 0 || ships.Count(p => p != null && p.vesselID == id) != 1)
             {
                 Failed("Não foi possível identificar a nave com segurança.");
+                return;
+            }
+            if (burn != null && !LandingRecovery.Apply(v,burn,state.Ut,ships[index]))
+            {
+                Failed("A configuração da nave mudou. Confira a frenagem antes de retomar.");
                 return;
             }
             game.flightState.universalTime = state.Ut;
@@ -276,6 +294,14 @@ namespace LmpClient.Nsp
             if (LockSystem.LockQuery.ControlLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName))
             {
                 if (VesselCommon.IsSpectating) return;
+                var burn = FuelTransfer.Checkpoint(id,state.Incident);
+                if (burn != null && (!LockSystem.LockQuery.UpdateLockBelongsToPlayer(id,SettingsSystem.CurrentSettings.PlayerName) ||
+                    !LandingRecovery.Ready(FlightGlobals.ActiveVessel,burn,state.Ut)))
+                {
+                    status = "Aguardando a confirmação da frenagem e do motor…";
+                    return;
+                }
+                if (burn != null) enteredFlight = true;
                 claimed = true;
                 switching = false;
                 status = "Controle confirmado. Confira a potência dos motores ao retomar.";

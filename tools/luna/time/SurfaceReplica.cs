@@ -5,6 +5,14 @@ using UnityEngine;
 
 namespace LmpClient.Nsp
 {
+    [KSPAddon(KSPAddon.Startup.Flight, false)]
+    [DefaultExecutionOrder(-10000)]
+    internal sealed class ReplicaFrame : MonoBehaviour
+    {
+        private void Update() => SurfaceReplica.RefreshCenters();
+        private void OnDestroy() => SurfaceReplica.ClearCenters();
+    }
+
     internal static class SurfaceReplica
     {
         // Only pair the spectator's just-separated stages, while the child
@@ -150,7 +158,7 @@ namespace LmpClient.Nsp
 
         // Luna evaluates orbital positions at the local UT but normally renders
         // surface coordinates in the past. Keep its queue and control timing.
-        internal static void Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
+        internal static bool Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
             CelestialBody body, float fraction, double now, ref Vector3d position)
         {
             // A vessel switch sends a 1x stop request even when both clocks are
@@ -167,7 +175,7 @@ namespace LmpClient.Nsp
                 // grant. The queue still drives that replica until the grant removes it.
                 LockSystem.LockQuery.ControlLockBelongsToPlayer(vessel.id, SettingsSystem.CurrentSettings.PlayerName) ||
                 LockSystem.LockQuery.UpdateLockBelongsToPlayer(vessel.id, SettingsSystem.CurrentSettings.PlayerName))
-                return;
+                return false;
 
             // Inverse of VesselPositionMessageSender.SetVelocityVector. This is
             // surface velocity already, not orbital velocity in xzy axes.
@@ -186,7 +194,7 @@ namespace LmpClient.Nsp
                     velocity = (Vector3d)(body.bodyTransform.rotation * heldVelocity);
                 seconds = SurfaceLead.Seconds(now, heldUt, heldUt, 1, clearance, velocity.magnitude);
             }
-            if (seconds <= 0 && !bridge) return;
+            if (seconds <= 0 && !bridge) return false;
 
             var origin = bridge ? body.GetWorldSurfacePosition(latitude, longitude, altitude) : position;
             var projected = origin + velocity * seconds;
@@ -198,19 +206,66 @@ namespace LmpClient.Nsp
                 projected += (Vector3d)(body.bodyTransform.rotation * (Vector3)delta) * factor;
             body.GetLatLonAlt(projected, out var lat, out var lon, out var alt);
             if (!(lat >= -90 && lat <= 90 && lon >= -360 && lon <= 360 &&
-                alt > 0 && alt < body.atmosphereDepth)) return;
+                alt > 0 && alt < body.atmosphereDepth)) return false;
 
             // Keep the same terrain elevation as the target sample. The proto
             // snapshot copies this field, too, before the next local raycast.
             double height = bridge ? clearance + (alt - altitude) :
                 to.HeightFromTerrain + (alt - to.LatLonAlt[2]);
-            if (!(height > 0 && height < float.MaxValue)) return;
+            if (!(height > 0 && height < float.MaxValue)) return false;
             vessel.heightFromTerrain = (float)height;
             vessel.latitude = lat;
             vessel.longitude = lon;
             vessel.altitude = alt;
             vessel.staticPressurekPa = FlightGlobals.getStaticPressure(alt, body);
             position = projected;
+            return true;
+        }
+
+        // Luna has just moved the packed parts. KSP still exposes the
+        // previous orbit tick's centre until it releases the rigid bodies.
+        // Refresh only the two world-space caches. Never move a part here.
+        private static readonly System.Collections.Generic.HashSet<Vessel> moved =
+            new System.Collections.Generic.HashSet<Vessel>();
+
+        internal static void ClearCenters() => moved.Clear();
+
+        internal static void AfterPosition(Vessel v)
+        {
+            if (v.packed && v != FlightGlobals.ActiveVessel) moved.Add(v);
+        }
+
+        // Rigidbody.worldCenterOfMass reflects the new transforms only
+        // after the fixed step. Drain once, before ordinary Update readers.
+        internal static void RefreshCenters()
+        {
+            if (moved.Count == 0) return;
+            if (ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
+                HighLogic.LoadedSceneIsFlight && SurfaceLead.Resuming(Planetarium.GetUniversalTime(), ClockClient.LastPauseUt))
+                foreach (var v in moved) RefreshPackedCenter(v);
+            moved.Clear();
+        }
+
+        private static void RefreshPackedCenter(Vessel v)
+        {
+            if (v == null || !v.loaded || v == FlightGlobals.ActiveVessel || !RemoteReplica(v.id) ||
+                v.situation != Vessel.Situations.FLYING || v.heightFromTerrain <= 1000 ||
+                v.rootPart == null || v.rootPart.rb == null || v.parts.Count == 0) return;
+            double total = 0;
+            var sum = Vector3d.zero;
+            foreach (var part in v.parts)
+            {
+                if (part == null || part.vessel != v) return;
+                if (part.physicsMass <= 0) continue;
+                if (part.rb == null) return;
+                sum += (Vector3d)part.rb.worldCenterOfMass * part.physicsMass;
+                total += part.physicsMass;
+            }
+            if (!(total > 0 && total < double.PositiveInfinity)) return;
+            var center = sum / total;
+            if (!SurfaceLead.CoherentCenter((center - v.CoMD).magnitude, v.srf_velocity.magnitude)) return;
+            v.CoMD = center;
+            v.CoM = (Vector3)center;
         }
     }
 }

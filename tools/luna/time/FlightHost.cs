@@ -54,6 +54,8 @@ namespace Nsp.Time
             f.Released = LunaNetworkTime.UtcNow.Ticks;
             if (incident > 0) frozen = f;
             Log($"fuel freeze transfer={incident} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R}");
+            if (f.Landing != null)
+                Log($"landing freeze transfer={incident} seq={f.Seq} alt={f.Landing.Alt:F3} agl={f.Landing.Hagl:F3} throttle={f.Landing.Throttle:F6} ox={f.Total("Oxidizer"):R}");
             var bytes = f.Encode();
             foreach (var peer in seats.Keys)
                 if (peer != client && (incident > 0 || seats[peer].ActiveVessel == f.Vessel))

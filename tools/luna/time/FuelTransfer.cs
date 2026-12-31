@@ -72,6 +72,7 @@ namespace LmpClient.Nsp
             if (tanks == null || tanks.Length == 0 || tanks.Length > FuelState.MaxTanks) return null;
             var f = new FuelState { Session = session, Revision = revision, Seq = ++seq,
                 Vessel = v.id, Ut = ut, Tanks = tanks, Final = final };
+            if (!final && powered) f.Landing = LandingRecovery.Capture(v);
             var bytes = f.Encode();
             return bytes.Length <= 65536 ? bytes : null;
         }
@@ -104,6 +105,10 @@ namespace LmpClient.Nsp
             }
             lastControl[id] = now;
         }
+
+        internal static FuelState Checkpoint(Guid id, long incident) =>
+            pending != null && incident > 0 && pending.Transfer == incident &&
+            pending.Vessel == id && pending.Landing != null ? pending : null;
 
         internal static bool Frozen(Guid id) => ClockClient.Paused && pending != null &&
             pending.Transfer > 0 && pending.Transfer == ClockClient.Current?.Incident &&

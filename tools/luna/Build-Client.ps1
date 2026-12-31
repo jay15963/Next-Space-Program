@@ -41,6 +41,7 @@ $observerSources = @(
     'Systems\VesselDecoupleSys\VesselDecouple.cs'
 )
 $clockSources = @(
+    'Utilities\UpdateHandler.cs'
     'Systems\VesselDecoupleSys\VesselDecoupleEvents.cs'
     'Systems\VesselDecoupleSys\VesselDecouple.cs'
     'Systems\VesselProtoSys\VesselProtoSystem.cs'
@@ -123,7 +124,7 @@ if ($ObserverPrototype) {
 }
 if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
-    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer') {
+    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }
 }

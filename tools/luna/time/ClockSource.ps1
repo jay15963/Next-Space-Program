@@ -3,6 +3,15 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
     $text=[IO.File]::ReadAllText($Source).Replace("`r`n","`n")
     $c='LmpClient.Nsp.ClockClient'
     $hooks=switch ($name) {
+        'UpdateHandler.cs' {
+            $start='public static IEnumerator CheckForUpdates()'+"`n        {"
+            $tag='var latestVersion = new Version(data["tag_name"].ToString());'
+            @{
+                $start = "$start`n            if (System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath, `"lab.test`"))) yield break;"
+                'if (!www.isNetworkError || !www.isHttpError)' = 'if (!www.isNetworkError && !www.isHttpError)'
+                $tag = 'if (!data.TryGetValue("tag_name", out var tag) || !Version.TryParse(tag?.ToString(), out var latestVersion) || !data.ContainsKey("url") || !data.ContainsKey("body")) yield break;'
+            }
+        }
         'ModApiMessageHandler.cs' {
             $mark='if (!(msg.Data is ModMsgData msgData)) return;'
             @{ $mark = "$mark`n            if ($c.Receive(msgData)) return;" }
@@ -41,7 +50,11 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
         }
         'OrbitDriver_UpdateOrbit.cs' {
             $mark='if (!driver.CheckDominantBody(driver.vessel.CoMD))'
-            @{ $mark = 'if (!LmpClient.Nsp.SoiBoundary.Check(driver, driver.vessel.CoMD))' }
+            $arrival = 'if (__instance.vessel == null) return true;'
+            @{
+                $mark = 'if (!LmpClient.Nsp.SoiBoundary.Check(driver, driver.vessel.CoMD))'
+                $arrival = "$arrival`n            LmpClient.Nsp.LandingRecovery.HoldPhase(__instance);"
+            }
         }
         'VesselProtoEvents.cs' {
             # During takeover the universe already has this craft. The packed
@@ -70,7 +83,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $align='LmpClient.Nsp.SurfaceReplica.Align(vessel, update, target, lerpedBody, percentage, TimeSyncSystem.UniversalTime, ref position);'
             @{
                 $mark = "$guard`n            $swap`n            $mark"
-                $apply = "$align`n            $apply"
+                $apply = "var aligned = $align`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
             }
         }
         'WindowsHandler.cs' {

@@ -100,6 +100,23 @@ if ($clock.Count -ne 13 -or $clock[11].Operand.Name -ne 'Timer' -or $clock[4].Op
 }
 while ($clock.Count -gt 5) { $clock.RemoveAt(4) }
 
+# The main loop schedules these async void methods even on a private host.
+# Keep the task signatures intact but do not start their work in the lab.
+function Disable-LabTask([string]$TypeName, [string]$Name) {
+    $methods = @($hostModule.GetType($TypeName).Methods | Where-Object {
+        $_.Name -eq $Name -and $_.IsStatic -and $_.Parameters.Count -eq 0 -and
+        $_.ReturnType.FullName -eq 'System.Void' -and $_.HasBody
+    })
+    if ($methods.Count -ne 1) { throw "Unexpected Luna background task $TypeName.$Name" }
+    $method = $methods[0]
+    $method.Body = [Mono.Cecil.Cil.MethodBody]::new($method)
+    $method.Body.Instructions.Add([Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ret))
+}
+Disable-LabTask 'Server.Utilities.VersionChecker' 'RefreshLatestVersion'
+Disable-LabTask 'Server.Utilities.VersionChecker' 'DisplayNewVersionMsg'
+Disable-LabTask 'Server.Server.LidgrenMasterServer' 'RegisterWithMasterServer'
+Disable-LabTask 'Server.Server.LidgrenMasterServer' 'CheckNATType'
+
 $store = $hostModule.GetType('Server.System.VesselStoreSystem')
 Add-LabCall ($store.Methods | Where-Object Name -eq 'LoadExistingVessels') 0 'Restore'
 Add-LabCall ($store.Methods | Where-Object Name -eq 'BackupVessels') 0 'Capture'

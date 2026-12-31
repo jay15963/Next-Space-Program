@@ -9,6 +9,7 @@ param(
     [switch]$DockingPrototype,
     [switch]$ObserverPrototype,
     [switch]$SharedTimePrototype,
+    [switch]$LoopbackLab,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -28,6 +29,7 @@ $Output = (New-Item -ItemType Directory -Path $Output).FullName
 # Respect the upstream list of C# files. Do not execute project build events.
 $plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
 $patched = 0
+$localClockCount = 0
 $dockSources = @(
     'Systems\VesselProtoSys\VesselProtoEvents.cs'
     'Systems\VesselProtoSys\VesselProtoSystem.cs'
@@ -89,6 +91,15 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             [IO.File]::WriteAllText($full,$text.Replace($old,$new))
             $patched++
         }
+        if ($LoopbackLab -and $name -eq 'Time\LunaNetworkTime.cs') {
+            # Same Windows clock for every local instance. Never start the NTP timer.
+            $text = [IO.File]::ReadAllText($full)
+            $old = 'static LunaNetworkTime() => Timer = new Timer(_ => RefreshTimeDifference(), null, 0, TimeSyncIntervalMs);'
+            if ([regex]::Matches($text,[regex]::Escape($old)).Count -ne 1) { throw 'Unexpected Luna NTP clock' }
+            $full = Join-Path $Output 'LunaNetworkTime.cs'
+            [IO.File]::WriteAllText($full,$text.Replace($old, 'static LunaNetworkTime() { Timer = null; }'))
+            $localClockCount++
+        }
         if ($DockingPrototype -and $name -in $dockSources) {
             $full = New-NspDockSource $full $Output
             $dockCount++
@@ -104,6 +115,7 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
         $full
     }
 }
+if ($LoopbackLab -and $localClockCount -ne 1) { throw 'Missing local clock patch' }
 if ($patched -ne 1) { throw 'Expected one compatibility check' }
 $refs=@("$ReleaseData\000_Harmony\0Harmony.dll")
 foreach($dll in 'CachedQuickLz','Lidgren.Network','JsonFx','System.Buffers','System.Memory','System.Numerics.Vectors','System.Runtime.CompilerServices.Unsafe'){

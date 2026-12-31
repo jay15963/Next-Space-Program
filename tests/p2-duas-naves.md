@@ -25,3 +25,15 @@ A interface foi conferida em capturas. A sonda usou o caminho de comando do pain
 ## Repetição
 
 Use clientes e servidor compilados juntos conforme o [laboratório do relógio](../tools/luna/time/README.md). Nos [cenários T11 e T12](aceitacao.md), repetir também com o piloto ausente durante a frenagem e um terceiro assumindo a nave. Repetir em computadores separados antes de liberar uso entre amigos. Este roteiro não cobre FMRS, suporte à vida, rotas ou perda do próprio servidor.
+
+### Auditoria offline
+
+O [verificador](../tools/luna/check-triple.mjs) lê os registros de cinco processos e os arquivos das duas pontes, do servidor e das naves. Exige as versões específicas de cliente e sonda da rodada. Os registros brutos ficam no laboratório. No PowerShell, defina `$network` como a pasta da rodada com os metadados, as duas pastas de ponte e o servidor. As três instâncias de jogo e os registros dos clientes ficam dois níveis acima.
+
+```powershell
+node --test tools/luna/tests/check-triple.test.mjs
+node tools/luna/check-triple.mjs --round $network --through final
+node tools/luna/replay-triple.mjs $network
+```
+
+A primeira linha usa apenas dados sintéticos. A segunda retorna 1 para evidência ausente ou inválida e 2 para voo completo sem paridade de estágio ou carga final, como nesta rodada. A aprovação depende de `complete` e `approved` verdadeiros. A última linha altera cópias em memória de registros reais e verifica que o auditor rejeita vinte defeitos, entre eles uma sessão trocada, pouso falso, perda de peças e retomada antiga.

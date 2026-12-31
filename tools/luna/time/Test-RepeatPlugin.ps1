@@ -4,8 +4,9 @@ param([string]$Output = [IO.Path]::GetTempPath())
 $ErrorActionPreference='Stop'
 $folder = Join-Path (Resolve-Path -LiteralPath $Output).Path ("repeat-" + [Guid]::NewGuid().ToString("N"))
 $null = New-Item -ItemType Directory -Path $folder
-$files = foreach ($name in 'ClockPlugin','UniverseClock','Wire','FlightWire','KeySample','FlightHost','RepeatPluginTests') {
+$files = foreach ($name in 'ClockPlugin','UniverseClock','Wire','FlightWire','KeySample','FlightHost','RepeatPluginTests','MultiLossTests') {
     Join-Path $PSScriptRoot "$name.cs"
 }
 Add-Type -Path $files -CompilerOptions '/nowarn:0649,0414,0169'
 if ([Nsp.Time.ClockPlugin]::Main([string[]]@($folder))) { throw 'Repeat disconnect test failed' }
+[Nsp.Time.ClockPlugin]::CheckPauseGroup($folder)

@@ -17,6 +17,133 @@ namespace Nsp.Time
         private readonly Dictionary<long, PartOrder> pendingParts = new Dictionary<long, PartOrder>();
         private FuelState frozen;
 
+        // One immutable payload per lost vessel, held only for this pause.
+        // The existing single-vessel wire view (missing/frozen) stays separate.
+        private sealed class PausedLoss
+        {
+            internal EmergencyPilot Pilot { get; private set; }
+            internal long Claimed { get; private set; }
+            private readonly byte[] encoded;
+            internal bool HasSample => encoded != null;
+
+            internal PausedLoss(long incident, EmergencyPilot pilot, FuelState sample)
+            {
+                Claim(incident,pilot);
+                encoded = sample?.Encode();
+            }
+
+            internal void Claim(long incident, EmergencyPilot pilot)
+            {
+                Pilot = pilot;
+                Claimed = incident;
+            }
+
+            // Never expose a mutable array shared with a live seat or a message.
+            internal FuelState Read() => encoded == null ? null :
+                FuelState.Parse(encoded, encoded.Length, true);
+        }
+
+        private readonly Dictionary<long, PausedLoss> pausedLosses =
+            new Dictionary<long, PausedLoss>();
+
+        // Luna can release V while C takes U during a pause. Keep the
+        // authenticated source for V private until an actual controller
+        // disconnects with the V lock. It is never a delivery by itself.
+        private readonly Dictionary<Guid,byte[]> pauseSources = new Dictionary<Guid,byte[]>();
+
+        // RecordFuel stops at pause entry. Validate age and control at this
+        // boundary. A later confirmed disconnect may be minutes of wall time away.
+        private void CapturePauseSamples(double now)
+        {
+            foreach (var seat in seats.Values)
+            {
+                seat.PauseSource = Guid.Empty;
+                var f = seat.Fuel;
+                if (seat.Leaving || !seat.Ready || f == null || f.Transfer != 0 ||
+                    f.Session != seat.Session || f.Seq != seat.LastFuel ||
+                    f.Revision < keyFloor || f.Revision > clock.Revision ||
+                    now < seat.FuelTime || now - seat.FuelTime > 6 ||
+                    (f.Landing != null && (f.Ut > clock.Ut + .25 || clock.Ut - f.Ut > 6)) ||
+                    !Locks.LockQuery.ControlLockBelongsToPlayer(f.Vessel,seat.Connection.PlayerName)) continue;
+                seat.PauseSource = f.Vessel;
+                pauseSources[f.Vessel] = f.Encode();
+            }
+        }
+
+        private void FreezeLosses(ClientStructure client, Seat from, Guid[] held, double now)
+        {
+            var name = client.PlayerName;
+            Guid source = from.PauseSource;
+            from.PauseSource = Guid.Empty;
+
+            // A returning pilot may still have two control locks. Preserve
+            // both ships and project the last confirmed focus on the old wire.
+            Guid focus = held.Contains(from.PauseVessel) ? from.PauseVessel :
+                held.Contains(source) ? source :
+                held.Contains(from.ActiveVessel) ? from.ActiveVessel : held.FirstOrDefault();
+            if (focus == Guid.Empty && from.ActiveVessel != Guid.Empty &&
+                Locks.LockQuery.UpdateLockBelongsToPlayer(from.ActiveVessel,name))
+                focus = from.ActiveVessel;
+
+            foreach (var id in held.Where(x => x != focus).Concat(new[] { focus }))
+            {
+                var prior = pausedLosses.FirstOrDefault(p => id != Guid.Empty && p.Value.Pilot.Vessel == id);
+                var loss = prior.Value;
+                // Two previously unseen ships may be lost by one pilot. Give
+                // each a unique origin without advancing the paused universe.
+                if (loss == null && pausedLosses.ContainsKey(clock.EmergencyId)) clock.Emergency(now);
+                long incident = clock.EmergencyId;
+                var pilot = new EmergencyPilot(incident,name,client.UniqueIdentifier,id);
+                bool authorized = held.Contains(id) && Locks.LockQuery.ControlLockBelongsToPlayer(id,name);
+                if (loss == null || (!loss.HasSample && authorized && pauseSources.ContainsKey(id)))
+                {
+                    long origin = loss == null ? incident : prior.Key;
+                    FuelState f = null;
+                    if (authorized && pauseSources.TryGetValue(id,out var data))
+                    {
+                        f = FuelState.Parse(data,data.Length,false);
+                        if (f != null && f.Vessel == id)
+                        {
+                            f.Transfer = origin;
+                            f.Released = LunaNetworkTime.UtcNow.Ticks;
+                            pauseSources.Remove(id);
+                        }
+                        else f = null;
+                    }
+                    loss = new PausedLoss(incident,pilot,f);
+                    pausedLosses[origin] = loss;
+                }
+                else loss.Claim(incident,pilot);
+                if (id != focus) continue;
+                missing = pilot;
+                // Only the legacy delivery aliases Transfer to the latest
+                // warning. Keep source session, sequence, timestamp and bytes.
+                frozen = authorized ? loss.Read() : null;
+                if (frozen != null) frozen.Transfer = incident;
+            }
+            TransferFuel(client,from,clock.EmergencyId);
+        }
+
+        private void ClearEmergency()
+        {
+            missing = null;
+            frozen = null;
+            pausedLosses.Clear();
+            pauseSources.Clear();
+            pendingParts.Clear();
+            foreach (var seat in seats.Values)
+            {
+                seat.PauseSource = Guid.Empty;
+                seat.PauseVessel = Guid.Empty;
+                seat.Fuel = null;
+                seat.FuelTime = 0;
+                seat.Input.Clear();
+                seat.JoinedDuring = 0;
+                seat.ControlledOther = seat.ReportedFlightDuringPause = false;
+                // Preserve sequence floors, lock state and the disconnect latch.
+            }
+        }
+
         private static void Deliver(ClientStructure to, string channel, byte[] bytes)
         {
             var msg = ServerContext.ServerMessageFactory.CreateNewMessageData<ModMsgData>();
@@ -44,15 +171,17 @@ namespace Nsp.Time
 
         private void TransferFuel(ClientStructure client, Seat from, long incident)
         {
-            if (incident > 0) frozen = null;
-            var f = from.Fuel;
-            if (f == null || Now - from.FuelTime > 6 || f.Transfer != 0 || f.Revision < keyFloor ||
-                (incident < 0 && (clock.Paused || !f.Final || from.ActiveVessel != f.Vessel)) ||
-                (incident > 0 && f.Vessel != vessel) ||
-                !Locks.LockQuery.ControlLockBelongsToPlayer(f.Vessel,client.PlayerName)) return;
-            f.Transfer = incident;
-            f.Released = LunaNetworkTime.UtcNow.Ticks;
-            if (incident > 0) frozen = f;
+            var f = incident > 0 ? frozen : from.Fuel;
+            if (f == null) return;
+            if (incident < 0)
+            {
+                if (incident != -1 || clock.Paused || !f.Final ||
+                    Now - from.FuelTime > 6 || f.Transfer != 0 || f.Revision < keyFloor ||
+                    from.ActiveVessel != f.Vessel ||
+                    !Locks.LockQuery.ControlLockBelongsToPlayer(f.Vessel, client.PlayerName)) return;
+                f.Transfer = incident;
+                f.Released = LunaNetworkTime.UtcNow.Ticks;
+            }
             Log($"fuel freeze transfer={incident} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R}");
             if (f.Landing != null)
                 Log($"landing freeze transfer={incident} seq={f.Seq} alt={f.Landing.Alt:F3} agl={f.Landing.Hagl:F3} throttle={f.Landing.Throttle:F6} ox={f.Total("Oxidizer"):R}");

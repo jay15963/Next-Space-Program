@@ -57,6 +57,14 @@ O passo vertical bruto inclui o movimento esperado. A comparação direta da tra
 
 Ainda há uma discrepância lateral. Entre +0,56 e +0,58 s, A deixou de projetar a posição congelada e passou a usar velocidades válidas. O componente perpendicular ao eixo vertical, calculado a partir da distância e da separação vertical, passou de 6,52 para 44,54 m. Na mesma janela, B já media cerca de 44,52 m. O voo 37 também exibe o fenômeno. É preciso medir as coordenadas no referencial de cada cliente antes de decidir como corrigir.
 
+## Quando caem dois pilotos diferentes
+
+Na versão anterior, a segunda desconexão podia substituir os dados da primeira nave. Depois de seis segundos também podia faltar a amostra da segunda. Para reproduzir, mantenha A conectado, dê a B e C o controle de naves distintas, envie os saldos e a frenagem e desconecte B. Desconecte C durante a pausa, inclusive depois de ultrapassada a janela de seis segundos.
+
+O servidor verifica a idade e a origem dos dados na entrada da pausa. Reserva uma cópia por nave com controle confirmado. A autorização de atualizar uma nave, sozinha, não libera seus dados. Se a nave trocar de piloto, o servidor conserva a amostra original e muda o aviso ao confirmar uma perda diferente. Um clique referente ao aviso anterior deve falhar. O fim da pausa ou a saída do último participante limpa essas cópias.
+
+Os 24 casos adicionais em [MultiLossTests.cs](../tools/luna/time/MultiLossTests.cs) passaram com substitutos das conexões do Luna, incluindo troca de piloto e confirmação de controle posterior à autorização parcial. O plugin compilou com o servidor de laboratório. Essa prova cobre o armazenamento em memória. O painel e a entrega ao cliente ainda tratam uma única perda por vez. Ainda falta verificar a recuperação das duas naves no jogo com três clientes.
+
 ## Como conferir
 
 - `tools/luna/time/Test-Orphan.ps1` executa a transição de pausa com substitutos do jogo. Rode `Test-RepeatPlugin.ps1` em outro processo do PowerShell para isolar os tipos de teste.

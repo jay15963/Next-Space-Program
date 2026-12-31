@@ -179,7 +179,10 @@ namespace LmpClient.Nsp
             if (data.ModName == Wire.PairNotice.Channel)
             {
                 if (active && !data.Relay && data.Reliable && Emergency)
-                    frame.OfferPair(Wire.PairNotice.Parse(data.Data,data.NumBytes));
+                {
+                    bool accepted = frame.OfferPair(Wire.PairNotice.Parse(data.Data,data.NumBytes));
+                    LunaLog.Log($"NSP pair receipt hold={frame.Serial} accepted={accepted}");
+                }
                 return true;
             }
             if (data.ModName == Wire.Recovery.Channel)
@@ -204,6 +207,7 @@ namespace LmpClient.Nsp
             bool changed = frame == null || frame.Rate != value.Rate || lost;
             received = Now;
             offset = Math.Min(0.20, Math.Max(0, (LunaNetworkTime.UtcNow.Ticks - value.Ticks) / 10000000d));
+            value.AfterReceive(frame);
             frame = value;
             lost = false;
             if (pending > 0 && value.Ack >= pending) { dirty = true; pending = 0; }

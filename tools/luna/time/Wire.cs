@@ -34,11 +34,14 @@ namespace Nsp.Time
                 Revision > Incident && Serial > 1 && Ut > 0 && Ut < double.PositiveInfinity &&
                 Vessel != Guid.Empty && Other != Guid.Empty && Vessel != Other;
 
-            internal bool Matches(Frame paused)
+            internal bool Matches(Frame paused) =>
+                paused != null && paused.Serial == Serial - 1 && SameRecovery(paused);
+
+            internal bool SameRecovery(Frame paused)
             {
                 if (!Valid() || paused == null || paused.Session != Session ||
                     paused.Incident != Incident || paused.Warning != Warning ||
-                    paused.Revision >= Revision || paused.Serial != Serial - 1 ||
+                    paused.Revision >= Revision ||
                     paused.Ut != Ut || paused.Rate != 0 || paused.Players != 2 ||
                     paused.Total != 1 || paused.Losses?.Length != 1) return false;
                 var loss = paused.Losses[0];
@@ -186,10 +189,44 @@ namespace Nsp.Time
             // Local receipt only. This field never enters the ordinary clock frame.
             private PairNotice pair;
             private bool pairSeen;
-            internal void OfferPair(PairNotice offer)
+            internal bool OfferPair(PairNotice offer)
             {
                 pair = !pairSeen && offer != null && offer.Matches(this) ? offer : null;
                 pairSeen = true;
+                return pair != null;
+            }
+
+            // Receive can drain the last pause, the notice and the release in
+            // one Update. Preserve at most one prior display during the pause,
+            // and bind the final receipt only to the first running object.
+            private Frame priorHold;
+            internal void AfterReceive(Frame previous)
+            {
+                if (previous == null || previous.Incident == 0) return;
+                if (Incident != 0)
+                {
+                    previous.priorHold = null;
+                    if (!previous.pairSeen && previous.Serial == Serial - 1 &&
+                        previous.Revision == Revision && previous.Incident == Incident &&
+                        previous.Warning == Warning && previous.Session == Session && previous.Ut == Ut)
+                        priorHold = previous;
+                }
+                else if (previous.pair != null && previous.pair.Permits(previous,this))
+                    priorHold = previous;
+            }
+
+            internal PairNotice ClaimPair(Frame displayed)
+            {
+                var last = priorHold;
+                priorHold = null;
+                var token = last?.TakePair(this);
+                if (token == null || displayed == null) return null;
+                if (ReferenceEquals(displayed,last)) return token;
+                return ReferenceEquals(displayed,last.priorHold) &&
+                    displayed.Serial == last.Serial - 1 && displayed.Revision == last.Revision &&
+                    displayed.Alarm.Equals(last.Alarm) && displayed.LastStop.Equals(last.LastStop) &&
+                    token.SameRecovery(displayed) && displayed.Losses[0].Missing == last.Losses[0].Missing
+                    ? token : null;
             }
 
             internal PairNotice TakePair(Frame running)

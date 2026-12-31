@@ -498,7 +498,16 @@ public static class SurfaceTests
         ClockClient.Current=new Wire.Frame {Session=local,Revision=13,Serial=1198,Players=2,Rate=1,Ut=100};
         if(scenario=="late")ClockClient.Current.Serial++;
         if(scenario=="bad running")ClockClient.Current.Players++;
-        if(scenario=="replay")p.TakePair(ClockClient.Current);
+        var displayed=p;
+        if(scenario=="batch" || scenario=="stale panel")
+        {
+            displayed=new Wire.Frame {Session=local,Revision=12,Serial=1196,Incident=12,Warning=3,Players=2,
+                Total=1,Rate=0,Ut=100,Losses=new[]{new Wire.Loss {Transfer=12,Vessel=lost,Returned=true,
+                    SourceSession=202,SourceSeq=42,HasSample=true,Ready=scenario=="batch"}}};
+            p.AfterReceive(displayed);
+        }
+        ClockClient.Current.AfterReceive(p);
+        if(scenario=="replay")ClockClient.Current.ClaimPair(p);
         var a=Packet(peer,100,remote);var b=Packet(peer,100,remote);
         a.Target=b;
         var streams=VesselPositionSystem.CurrentVesselUpdate;
@@ -512,11 +521,11 @@ public static class SurfaceTests
         if(scenario=="packed")peer.packed=true;
         if(scenario=="low")pilot.heightFromTerrain=4999;
         SurfaceReplica.BeginPause(); Capture(lost==pilot.id?pilot:peer);
-        SurfaceReplica.ResumePair(p,scenario=="entered");
+        SurfaceReplica.ResumePair(displayed,scenario=="entered");
         Time.timeScale=1;
         EmergencyPanel.claimed=FuelTransfer.reconciled=true;
         Own(peer,"Other");peer.packed=false;pilot.heightFromTerrain=40000;
-        bool bound=scenario=="pair"||scenario=="new"||scenario.StartsWith("retire ");
+        bool bound=scenario=="pair"||scenario=="batch"||scenario=="new"||scenario.StartsWith("retire ");
         void Step(double time,bool allowed,bool bad)
         {
             double now=100+time;
@@ -577,8 +586,8 @@ public static class SurfaceTests
             streams[peer.id]=a;Own(peer,"Other");ClockClient.Paused=false;
             Step(.34,false,false);
         }
-        if(scenario=="pair" || scenario=="new"){
-            if(scenario=="pair")Step(.22,true,false);
+        if(scenario=="pair" || scenario=="batch" || scenario=="new"){
+            if(scenario!="new")Step(.22,true,false);
             Step(.34,true,false);
             Step(.36,true,false);
             Step(.58,true,false);
@@ -593,7 +602,7 @@ public static class SurfaceTests
     public static void Main()
     {
         foreach(var side in new[]{false,true})
-            foreach(var mode in new[]{"pair","new","wrong peer","wrong transfer","no witness","late","bad running",
+            foreach(var mode in new[]{"pair","batch","stale panel","new","wrong peer","wrong transfer","no witness","late","bad running",
                 "replay","running","wrong crew","packed","low","entered","different target","motion","gravity",
                 "speed","bad altitude","wrong body","retire stream","retire queue","retire revision",
                 "retire roster","retire owner","retire pause","retire packet fraction","retire packet time",

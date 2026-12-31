@@ -204,6 +204,7 @@ namespace Nsp.Time
         // the frozen manifest. Deliver on the same ordered path as Publish.
         private void SendResumePair(Seat clicker, Wire.Command click, double now)
         {
+            string stage = "incident";
             try
             {
                 long incident=click.Revision;
@@ -213,6 +214,7 @@ namespace Nsp.Time
                     click.Warning != warning || click.Session != clicker.Session ||
                     click.Vessel != clicker.PauseVessel || !click.InAtmosphere || click.Rate != 1 ||
                     sent != clock.Revision-1 || serial <= 0 || serial == long.MaxValue) return;
+                stage = "recovery";
                 var source = seats.Values.SingleOrDefault(s=>s.Session==loss.SourceSession);
                 if (source == null || !source.Interrupted || source.ActiveVessel != loss.Pilot.Vessel ||
                     source.ReadyTransfer != incident || source.ReadyWarning != warning ||
@@ -220,9 +222,14 @@ namespace Nsp.Time
                 var other=seats.Values.Single(s=>s!=source);
                 // A local lab can share SystemInfo.deviceUniqueIdentifier.
                 // Validate each pinned identity, not one device per seat.
+                stage = "roster";
                 if (other.Interrupted || other.ReadyTransfer != 0 ||
-                    other.Connection.PlayerName == source.Connection.PlayerName ||
-                    !SamePilot(source,incident,now) || !SamePilot(other,incident,now)) return;
+                    other.Connection.PlayerName == source.Connection.PlayerName) return;
+                stage = source.Pair == null ? "source-pin" : "source-proof";
+                if (!SamePilot(source,incident,now)) return;
+                stage = other.Pair == null ? "other-pin" : "other-proof";
+                if (!SamePilot(other,incident,now)) return;
+                stage = "manifest";
 
                 var notice=new Wire.PairNotice {
                     SourceSession=source.Session, OtherSession=other.Session, Incident=incident,
@@ -235,8 +242,10 @@ namespace Nsp.Time
                 notice.Session=other.Session;
                 if (!notice.Matches(other.Pair.Manifest)) return;
                 var second=notice.Encode();
+                stage = "send";
                 Deliver(source.Connection,Wire.PairNotice.Channel,first);
                 Deliver(other.Connection,Wire.PairNotice.Channel,second);
+                stage = "sent";
             }
             catch (Exception)
             {
@@ -245,6 +254,7 @@ namespace Nsp.Time
             finally
             {
                 foreach (var s in seats.Values) s.Pair=null;
+                Log($"pair notice hold={serial} stage={stage}");
             }
         }
     }

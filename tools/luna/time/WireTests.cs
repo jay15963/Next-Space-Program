@@ -357,6 +357,41 @@ public static class WireTests
             held.OfferPair(notice);
             Check(held.TakePair(x)==null && held.TakePair(r)==null,"late or replayed resume pair");
         }
+        // Last displayed pause, final frozen manifest, notice and the
+        // immediate running frame. A receipt belongs to these objects only.
+        void Batch(string mode, Action<Wire.Frame> edit, bool accepted=false)
+        {
+            var display=Copy(p); display.Serial--; display.Ticks--; display.Ack--;
+            edit(display);
+            var last=Copy(p);
+            last.AfterReceive(display);
+            Check(last.OfferPair(notice),"final receipt "+mode);
+            if(mode=="duplicate") Check(!last.OfferPair(notice),"duplicate pair");
+            var active=Copy(r);
+            active.AfterReceive(last);
+            if(mode=="later") { var next=Copy(active); next.Serial++; next.AfterReceive(active); active=next; }
+            if(mode=="clone") display=Copy(display);
+            if(mode=="hold") display=last;
+            if(mode=="null") display=null;
+            if(mode=="changed") last.Serial--;
+            if(mode=="revision") active.Revision++;
+            if(mode=="encoded") active=Copy(active);
+            Check(active.ClaimPair(display)==(accepted ? notice : null),"batch "+mode);
+            Check(active.ClaimPair(last)==null,"batch replay "+mode);
+        }
+        Batch("hold",x=>{},true);
+        Batch("drained",x=>{},true);
+        foreach (string mode in new[]{"later","clone","null","duplicate","changed","revision","encoded"})
+            Batch(mode,x=>{});
+        foreach (var change in new Action<Wire.Frame>[] {
+            x=>x.Session++,x=>x.Serial--,x=>x.Serial++,x=>x.Incident++,x=>x.Revision--,
+            x=>x.Warning++,x=>x.Rate=1,x=>x.Alarm++,x=>x.LastStop=double.NaN,x=>x.Ut+=.02,
+            x=>x.Players++,x=>x.Total++,x=>x.Losses[0].Vessel=notice.Other,
+            x=>x.Losses[0].HasSample=false,x=>x.Losses[0].Ready=false,x=>x.Losses[0].Returned=false,
+            x=>x.Losses[0].SourceSession++,x=>x.Losses[0].Transfer++,x=>x.Losses[0].SourceSeq++,
+            x=>x.Losses[0].HasLanding=true,x=>x.Losses[0].Missing+="!",
+            x=>x.OfferPair(null) })
+            Batch("changed prior manifest",change);
         var duplicate=Copy(p);
         duplicate.OfferPair(notice);duplicate.OfferPair(notice);
         Check(duplicate.TakePair(r)==null,"conflicting offers");

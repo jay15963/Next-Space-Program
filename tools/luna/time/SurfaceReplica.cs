@@ -407,7 +407,9 @@ namespace LmpClient.Nsp
         internal static void ResumePair(global::Nsp.Time.Wire.Frame paused, bool entered)
         {
             var live = ClockClient.Current;
-            var pair = paused?.TakePair(live);
+            // FuelTransfer still proves the exact frame applied by Tick.
+            var pair = live?.ClaimPair(paused);
+            LunaLog.Log($"NSP pair release display={paused?.Serial} run={live?.Serial} matched={pair != null}");
             if (pair == null || entered || !ClockClient.HasClock || ClockClient.Paused ||
                 !HighLogic.LoadedSceneIsFlight || UnityEngine.Time.timeScale != 0 ||
                 ClockClient.LastPauseUt != pair.Ut || TimeWarp.fetch == null ||

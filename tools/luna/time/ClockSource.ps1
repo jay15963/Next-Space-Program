@@ -83,6 +83,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $align='LmpClient.Nsp.SurfaceReplica.Align(vessel, update, target, lerpedBody, percentage, TimeSyncSystem.UniversalTime, ref position);'
             @{
                 $mark = "$guard`n            $swap`n            $mark"
+                'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
                 $apply = "var aligned = $align`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
             }
         }

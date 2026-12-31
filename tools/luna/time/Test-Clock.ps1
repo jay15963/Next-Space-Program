@@ -17,6 +17,12 @@ Add-Type -Path "$PSScriptRoot\WaterfallDrive.cs","$PSScriptRoot\WaterfallDriveTe
 if ([WaterfallDriveTests]::Main()) { throw 'Waterfall display test failed' }
 Add-Type -Path "$PSScriptRoot\SurfaceLead.cs","$PSScriptRoot\SurfaceLeadTests.cs"
 if ([SurfaceLeadTests]::Main()) { throw 'Surface lead test failed' }
+$velocitySources = foreach ($name in 'ReplicaVelocity','ReplicaVelocityTests') {
+    $code = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$name.cs"))
+    "namespace VelocityFixture {`n$code`n}"
+}
+Add-Type -TypeDefinition ($velocitySources -join "`n")
+[VelocityFixture.ReplicaVelocityTests]::Run()
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
 Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"

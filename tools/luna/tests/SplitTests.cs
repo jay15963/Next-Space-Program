@@ -70,6 +70,12 @@ public static class SplitTests
         Planetarium.ut+=2;
         Check(!split.Eligible(b),"too close to the parent");
         b.parts[0].transform.position.position=5;
+        SplitSeat.SetAhead(b.id,true);
+        Check(!split.Take(b.id),"future booster");
+        SplitSeat.SetAhead(b.id,false);
+        SplitSeat.SetAhead(a.id,true);
+        Check(!split.Take(b.id),"future parent");
+        SplitSeat.ClearAhead();
         Check(split.Eligible(b),"valid split");
         ClockClient.Paused=true;
         Check(!split.Take(b.id),"paused");

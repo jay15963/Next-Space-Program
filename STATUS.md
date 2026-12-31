@@ -2,6 +2,8 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+Nos [voos 42 a 46](tests/p2-posicao-futura.md), posições futuras inverteram os estágios no voo 44. O estágio superior explodiu 0,71 s depois do corte. A correção preservou a ordem e as 17 peças nos voos 45 e 46. A maior antecipação medida depois da correção foi 170 ms. Falta repetir em voo o caso de 605 ms. No 46, a recuperação e o pouso passaram. A comparação de movimento ainda falhou. O desvio lateral de 44 m acompanha a divergência de rotação do planeta na entrada da pausa.
+
 O [servidor da pausa](tests/p2-queda-dupla.md) conserva a amostra de cada nave em memória quando dois pilotos caem. Os 24 novos cenários com conexões simuladas passaram. O protocolo e o painel ainda apresentam só a perda mais recente.
 
 No [voo 40 em altitude](tests/p2-queda-dupla.md), o maior passo vertical bruto de B foi 2,66 m. A diferença de deslocamento na volta da física caiu de 1,11 m para 0,075 m. O intervalo anterior ainda apresenta 1,30 m de diferença vertical e uma transição lateral de cerca de 38 m em A. O teste não estabelece precisão centimétrica geral.
@@ -42,7 +44,7 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Antes de integrar o Homestead Lite, medir a origem da mudança lateral na retomada em altitude e corrigir a passagem à primeira velocidade válida. Levar ao cliente a lista das naves perdidas durante uma mesma pausa. Validar a entrega por nave, a atualização do aviso e a retomada com três clientes. Testar frenagem com mais de um motor, atitude variável e perda dos dados de velocidade. Repetir T02, T03, T11 e T12 em dois PCs com atraso, alarmes, SOI e ordens de chegada diferentes.
+Antes de integrar o Homestead Lite, testar a concordância entre a órbita salva de cada estágio e a longitude no instante da pausa. Corrigir o deslocamento na retomada e investigar o atraso de posições após a pausa. Repetir a entrega com 500 ms ou mais de antecipação medida no convidado. Levar ao cliente a lista das naves perdidas durante uma mesma pausa. Validar a entrega por nave, a atualização do aviso e a retomada com três clientes. Testar frenagem com mais de um motor, atitude variável e perda dos dados de velocidade. Repetir T02, T03, T11 e T12 em dois PCs com atraso, alarmes, SOI e ordens de chegada diferentes.
 
 Para T04, passar da observação à confirmação persistente no host e aplicar as duas saídas como uma única operação no receptor. Importar uma cópia validada do cadastro antigo sem sobrescrever o original. Verificar troca de piloto, recursos, interrupções e tripulação. Manter o bloqueio de entradas durante a recuperação do FMRS na fila, junto dos menus restantes e da simetria.
 

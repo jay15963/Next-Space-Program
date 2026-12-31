@@ -10,6 +10,15 @@ namespace LmpClient.Nsp
     // of the vehicle they actually shared. Luna still arbitrates ownership.
     internal sealed class SplitSeat
     {
+        // A queued future pose is not safe to turn into local physics.
+        private static readonly HashSet<Guid> ahead = new HashSet<Guid>();
+        internal static void SetAhead(Guid id, bool value)
+        {
+            if (value) ahead.Add(id);
+            else ahead.Remove(id);
+        }
+        internal static void ClearAhead() => ahead.Clear();
+
         private readonly HashSet<uint> before = new HashSet<uint>();
         private Guid parent, taking;
         private float until, deadline;
@@ -117,6 +126,7 @@ namespace LmpClient.Nsp
                 string.IsNullOrEmpty(LockSystem.LockQuery.GetUpdateLockOwner(child.id))) return false;
             var active = FlightGlobals.ActiveVessel;
             if (active == null || active.id != parent || active.packed ||
+                ahead.Contains(parent) || ahead.Contains(child.id) ||
                 active.parts.Count + child.parts.Count > before.Count) return false;
             bool command = false;
             foreach (var p in child.parts)

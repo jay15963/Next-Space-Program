@@ -22,13 +22,30 @@ function trace(log,guest){
     const p=fields(s)
     assert(p.id===h.id && p.incident===h.incident && us(s.split(' ')[2])===t0 && +p.scale===0,'Conflicting hold')
   }
-  const start=lines.lastIndexOf(last)
-  const resume=lines.findIndex((x,i)=>i>start && / cmd resume\s*$/.test(x))
-  if(guest)assert(resume>start,'Returning guest required')
+  let start=lines.lastIndexOf(last)
+  if(guest){
+    // Pilot logs the command before the server acknowledges it. The same
+    // frozen incident may therefore emit another HOLD while waiting.
+    const commands=lines.filter(x=>/^\d+(?:\.\d+)? cmd resume\s*$/.test(x))
+    assert(commands.length===1,'Exactly one guest resume command required')
+    const resume=lines.indexOf(commands[0])
+    const before=lines.findLastIndex((x,i)=>i<resume && x.includes(' HOLD '))
+    assert(before>=0,'Resume before matching HOLD')
+    for(const s of lines.slice(before,Math.max(start,resume)+1)){
+      if(s.includes(' HOLD ')){
+        const p=fields(s), ships=p.ships?.split(',')||[]
+        assert(p.back==='True' && ships.length===2 && ids.every(id=>ships.includes(id)),
+          'Resume outside the confirmed return')
+      }
+    }
+    start=Math.max(start,resume)
+    const moving=lines.findIndex(x=>/ (NEAR|KIN|STEP) \d/.test(x) && us(x.split(' ')[2])>t0)
+    assert(moving>start,'Flight resumed before the command or final HOLD')
+  }
   const rows=[],steps=[]
   const stepReady=lines.some(x=>x.endsWith(' STEPREADY'))
   let maxGap=0,com=0,repeated=0
-  for(const s of lines.slice(guest?resume:start)){
+  for(const s of lines.slice(start)){
     if(s.includes(' STEP ')){
       const [,,ut,remote]=s.split(' '), f=fields(s),t=us(ut)-t0
       assert(guest && stepReady && remote===upper.slice(0,8) && f.pilot===h.id.slice(0,8) &&

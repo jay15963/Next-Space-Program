@@ -80,12 +80,29 @@ namespace LmpClient.Nsp
             double seconds, double clearance, double speed, double deltaSpeed)
         {
             if (!(span >= .015 && span <= MaxSeconds && fraction >= 0 && fraction <= 1 &&
-                seconds > 0 && seconds <= MaxSeconds && clearance > 1000 && speed > 20 &&
+                seconds != 0 && Math.Abs(seconds) <= MaxSeconds && clearance > 1000 && speed > 20 &&
                 deltaSpeed > 0 && deltaSpeed <= 40 * span)) return 0;
             double factor = .5 * (seconds * seconds / span - fraction * (1 - fraction) * span);
             // Bound a correction even if the sender changed thrust or direction.
-            double bound = Math.Min(.1 * speed * seconds, .05 * (clearance - 3)) / deltaSpeed;
+            // A future interpolation can cross the present near mid-chord.
+            // Its curvature error persists even for a tiny time difference.
+            double limit = .1 * speed * Math.Abs(seconds);
+            if (seconds < 0) limit = Math.Max(limit,
+                Math.Min(1.5, .5*deltaSpeed*fraction*(1-fraction)*span));
+            double bound = Math.Min(limit, .05 * (clearance - 3)) / deltaSpeed;
             return Math.Max(-bound, Math.Min(bound, factor));
+        }
+
+        // During a split Luna can finish a lerp before the local clock
+        // reaches the endpoint. Only back-project a high, rising stage.
+        internal static double SplitTime(double now, double start, double end, double fraction,
+            double clearance, double speed, double climb)
+        {
+            if (!(now >= 0 && start >= 0 && end >= start && end-start <= MaxSeconds &&
+                fraction >= 0 && fraction <= 1 && clearance > 1000 && clearance < double.PositiveInfinity &&
+                speed > 20 && speed < 4000 && climb > 20 && climb <= speed+.001)) return 0;
+            double dt = now - start - fraction*(end-start);
+            return dt < 0 && dt >= -MaxSeconds && -dt * speed < (clearance-3)/16 ? dt : 0;
         }
 
         internal static double Seconds(double now, double start, double end, double fraction,

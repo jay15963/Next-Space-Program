@@ -23,6 +23,25 @@ function flight({trial=false,phase=0,stride=20,repeat=1,extra=()=>0,probe=true}=
   return [side(false),side(true)]
 }
 const control=measure(...flight())
+test('A last frozen sample may follow the real resume command for the same incident',()=>{
+  const [a,b]=flight({trial:true})
+  const hold=b.split('\n').find(x=>x.includes(' HOLD '))
+  const late=b.replace('0 cmd resume','0 cmd resume\n'+hold)
+  assert.deepEqual(measure(a,late),measure(a,b))
+  for(const bad of [
+    late.replace('0 cmd resume','0 cmd wait'),
+    late.replace('0 cmd resume','0 note cmd resume'),
+    late.replace('0 cmd resume','0 cmd resume\n0 cmd resume'),
+    late.replace('0 cmd resume','0 cmd resume\n0 resume blocked'),
+    late.replace(hold+'\n',''),
+    late.replace(hold,hold.replace('back=True','back=False')),
+    late.replace(hold,hold.replace('incident=7','incident=8')),
+    late.replace(hold,hold.replace('135.000000','135.005000')),
+    late.replace(hold,hold.replace(upper,'9'.repeat(32))),
+    late.replace('0 cmd resume','0 NEAR 135.020000 aaaaaaaa bbbbbbbb 10\n0 cmd resume'),
+    late.replace('0 cmd resume','0 cmd resume\n0 NEAR 135.020000 aaaaaaaa bbbbbbbb 10')
+  ])assert.throws(()=>measure(a,bad))
+})
 test('Finds both changes and rejects an inactive experiment',()=>{
   assert.equal(control.early.up.direct.delta,-1.2)
   assert.equal(control.late.up.direct.delta,1.2)

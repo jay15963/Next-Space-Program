@@ -18,6 +18,7 @@ namespace LmpClient.Nsp
         // Only pair the spectator's just-separated stages, while the child
         // has never applied a position. Both queues belong to Luna.
         private static System.Guid parent, child;
+        private static System.Guid splitUpper, splitLower;
         private static double splitAt, waitingAt;
         private static long session;
 
@@ -79,6 +80,8 @@ namespace LmpClient.Nsp
             if (!ClockClient.HasClock || ClockClient.Paused || upper == null || lower == null ||
                 upper != FlightGlobals.ActiveVessel || !LmpClient.VesselUtilities.VesselCommon.IsSpectating ||
                 upper == lower || lower.id == System.Guid.Empty || upper.mainBody != lower.mainBody) return;
+            splitUpper = upper.id;
+            splitLower = lower.id;
             parent = upper.id;
             child = lower.id;
             session = ClockClient.Current.Session;
@@ -219,6 +222,16 @@ namespace LmpClient.Nsp
         internal static bool Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
             CelestialBody body, float fraction, double now, ref Vector3d position)
         {
+            bool split = vessel != null && ClockClient.HasClock && session == ClockClient.Current.Session &&
+                (vessel.id == splitLower || vessel.id == splitUpper) && now >= splitAt && now-splitAt <= 45 &&
+                from.VesselId == vessel.id && to.VesselId == vessel.id && from.BodyIndex == to.BodyIndex &&
+                from.SubspaceId == 0 && to.SubspaceId == 0 && !from.Landed && !to.Landed &&
+                !from.Splashed && !to.Splashed && !vessel.packed &&
+                vessel.situation == Vessel.Situations.FLYING && vessel.mainBody == body &&
+                from.HeightFromTerrain > 1000 && to.HeightFromTerrain > 1000;
+            bool future = split && now - from.GameTimeStamp < fraction*(to.GameTimeStamp-from.GameTimeStamp);
+            if (split) SplitSeat.SetAhead(vessel.id,future);
+
             // A vessel switch sends a 1x stop request even when both clocks are
             // already at 1x. Its pending acknowledgement must not rewind a replica.
             if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
@@ -252,7 +265,13 @@ namespace LmpClient.Nsp
                     velocity = (Vector3d)(body.bodyTransform.rotation * heldVelocity);
                 seconds = SurfaceLead.Seconds(now, heldUt, heldUt, 1, clearance, velocity.magnitude);
             }
-            if (seconds <= 0 && !bridge) return false;
+            if (future && !bridge)
+            {
+                double climb = Vector3d.Dot(velocity,(position - body.position).normalized);
+                seconds = SurfaceLead.SplitTime(now,from.GameTimeStamp,to.GameTimeStamp,fraction,
+                    System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),velocity.magnitude,climb);
+            }
+            if (seconds == 0 && !bridge) return false;
 
             var origin = bridge ? body.GetWorldSurfacePosition(latitude, longitude, altitude) : position;
             var projected = origin + velocity * seconds;
@@ -262,6 +281,13 @@ namespace LmpClient.Nsp
                 velocity.magnitude, delta.magnitude);
             if (factor != 0)
                 projected += (Vector3d)(body.bodyTransform.rotation * (Vector3)delta) * factor;
+            else if (seconds < 0 && from.GameTimeStamp == to.GameTimeStamp)
+            {
+                // A single timestamp has no acceleration history.
+                var radial = position - body.position;
+                double g = body.gravParameter / radial.sqrMagnitude;
+                if (g > 0 && g < 40) projected -= radial.normalized * (.5*g*seconds*seconds);
+            }
             if (vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,
                     System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain));
@@ -279,6 +305,7 @@ namespace LmpClient.Nsp
             vessel.longitude = lon;
             vessel.altitude = alt;
             vessel.staticPressurekPa = FlightGlobals.getStaticPressure(alt, body);
+            if (future && seconds < 0) SplitSeat.SetAhead(vessel.id,false);
             position = projected;
             return true;
         }
@@ -292,6 +319,8 @@ namespace LmpClient.Nsp
         internal static void ClearCenters()
         {
             moved.Clear();
+            SplitSeat.ClearAhead();
+            splitUpper = splitLower = System.Guid.Empty;
             returning = companion = System.Guid.Empty;
         }
 

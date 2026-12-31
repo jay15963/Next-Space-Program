@@ -65,6 +65,26 @@ public static class SurfaceLeadTests
             throw new Exception("Pause timestamp boundary");
         // Two vehicles flying side by side. Each client sees its own vessel
         // now and the other pilot's 280 ms old surface coordinates.
+        // Flight 44. First sample is .605 s in the future. A .980 s
+        // interval later completes in .32 s just as the player takes over.
+        Check(-.60515, SurfaceLead.SplitTime(134.02218,134.62733,134.62733,1,25380,370,369));
+        Check(-.30515, SurfaceLead.SplitTime(136.82218,136.14733,137.12733,1,26272,345,344));
+        for (int i=0; i<=16; ++i)
+        {
+            double pct=i/16.0, span=.98, t=.355+i*.02;
+            double dt0=SurfaceLead.SplitTime(t,0,span,pct,26272,345,344);
+            if (dt0==0) continue;
+            double dz=345*span-5*span*span;
+            double v0=345-10*pct*span;
+            double f0=SurfaceLead.VelocityDeltaFactor(span,pct,dt0,26272,v0,10*span);
+            Check(345*t-5*t*t, pct*dz + dt0*v0 - 10*span*f0);
+        }
+        Check(0,SurfaceLead.SplitTime(1,2,2,1,1000,345,344));
+        Check(0,SurfaceLead.SplitTime(1,2,2,1,25000,345,-345));
+        Check(0,SurfaceLead.SplitTime(1,4,4,1,25000,345,345));
+        Check(0,SurfaceLead.SplitTime(1,2,1,1,25000,345,345));
+        Check(0,SurfaceLead.SplitTime(1,2,2,1,25000,0,0));
+        Check(0,SurfaceLead.SplitTime(double.NaN,2,2,1,25000,345,345));
         const double speed = 340, gap = 10, age = .28;
         double dt = SurfaceLead.Seconds(42.28, 41.96, 42.04, .5, 25000, speed);
         Check(age, dt);

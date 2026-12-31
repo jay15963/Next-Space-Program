@@ -8,7 +8,7 @@ public sealed class KSPAddon:Attribute {
 namespace UnityEngine {
     public class MonoBehaviour {}
     public class DefaultExecutionOrder:Attribute {public DefaultExecutionOrder(int n){}}
-    public static class Time { public static double fixedDeltaTime=.02; }
+    public static class Time { public static double fixedDeltaTime=.02; public static bool inFixedTimeStep=true; }
     public struct Vector3 {
         internal Vector3d v;
         public static explicit operator Vector3(Vector3d p)=>new Vector3{v=p};

@@ -43,6 +43,20 @@ public static class SurfaceLeadTests
         Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 25, 60)); // crossing
         Check(0, SurfaceLead.PackedStep(1, .1, 27000, 300, 243, 59, 60));
         Check(0, SurfaceLead.PackedStep(1.51, .02, 27000, 300, 243, 59, 60));
+        // Near105 was already 1121 m apart, the older short pair was 245 m.
+        Check(1, SurfaceLead.DistantRelease(1.04,1121,27000,110,110.1)?1:0);
+        Check(0, SurfaceLead.DistantRelease(1.04,245,27000,60,60.1)?1:0);
+        Check(0, SurfaceLead.DistantRelease(1.04,1121,324,110,110.1)?1:0);
+        Check(0, SurfaceLead.DistantRelease(1.04,1121,27000,-110,110.1)?1:0);
+        Check(0, SurfaceLead.DistantRelease(1.6,1121,27000,110,110.1)?1:0);
+        Check(2.20029658, 110.014829 * SurfaceLead.DynamicStep(.02,1.06,1121,27000,110,110.1));
+        Check(8.24, 412 * SurfaceLead.DynamicStep(.02,15,4775,30000,412,412.1));
+        Check(0, SurfaceLead.DynamicStep(.02,1,100,25000,110,110.1));
+        Check(0, SurfaceLead.DynamicStep(.02,1,1121,950,110,110.1));
+        Check(0, SurfaceLead.DynamicStep(.02,1,1121,25000,-110,110.1));
+        Check(0, SurfaceLead.DynamicStep(.04,1,1121,25000,110,110.1));
+        Check(0, SurfaceLead.DynamicStep(.02,20,1121,25000,110,110.1));
+        Check(.01, SurfaceLead.DynamicStep(.02,17.5,1121,25000,110,110.1));
         Check(0, SurfaceLead.StepWeight(-.02));
         Check(0, SurfaceLead.StepWeight(0));
         Check(.5, SurfaceLead.StepWeight(.25));
@@ -160,6 +174,9 @@ public static class SurfaceLeadTests
             Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 59, invalid));
             Check(0, SurfaceLead.PackedStep(1, .02, 27000, invalid, 243, 59, 60));
             Check(0, SurfaceLead.StepWeight(invalid));
+            Check(0, SurfaceLead.DynamicStep(.02,1,1121,27000,110,invalid));
+            Check(0, SurfaceLead.DynamicStep(.02,1,1121,invalid,110,110.1));
+            Check(0, SurfaceLead.DistantRelease(1,1121,27000,invalid,110)?1:0);
             Check(0, SurfaceLead.Seconds(invalid, 9, 9, .5, 5000, speed));
             Check(0, SurfaceLead.Seconds(10, 9, 9, invalid, 5000, speed));
             Check(0, SurfaceLead.Seconds(10, 9, 9, .5, invalid, speed));

@@ -120,9 +120,96 @@ public static class SurfaceTests
         LmpClient.VesselUtilities.VesselCommon.IsSpectating=false;
     }
 
+    static void Release(bool host, string scenario="normal")
+    {
+        SurfaceReplica.BeginPause();
+        var pilot=Ship("Local",25000,host?389:279);
+        var peer=Ship("Other",25000,host?279:389);
+        FlightGlobals.ActiveVessel=pilot;
+        if(scenario=="proto")peer.loaded=false;
+        if(host)Capture(peer);
+        else{
+            SurfaceReplica.ConfirmedRotation(pilot,peer.id,100,1,0);
+            Capture(pilot);
+        }
+        if(scenario=="ambiguous") Capture(Ship("Third"));
+        double sign=host?-1:1;
+        void Place(double time,double movement,double age=.2)
+        {
+            double speed=peer.srf_velocity.x;
+            var pos=new Vector3d(625005+sign*1121-age*speed);
+            bool aligned=SurfaceReplica.Align(peer,Packet(peer,time-age,speed),Packet(peer,time-age,speed),body,1,time,ref pos);
+            if(!aligned && scenario=="owner" && host && time==101.06)
+            {
+                Close(pos.x,625005+sign*1121-age*speed,"discard stale anchor");
+                return;
+            }
+            Check(aligned,"valid placement "+scenario);
+            Close(pos.x,625005+sign*(1121-movement),"pre-physics "+scenario+" "+time);
+            Close(peer.altitude,25005+sign*1121,"end-of-tick altitude");
+            Close(((Vector3d)pilot.rootPart.transform.position).x,625005,"pilot unchanged");
+            Close(peer.srf_velocity.x,speed,"remote velocity unchanged");
+        }
+        if(scenario=="proto"){
+            Check(!Align(peer,100.01,389,100.02),"pending peer");
+            Check(!Align(peer,100.02,389,100.04),"pending peer second frame");
+            peer.loaded=true;
+        }
+        if(scenario!="before")Place(101.04,0);
+        pilot.packed=peer.packed=pilot.rootPart.isKinematic=peer.rootPart.isKinematic=false;
+        if(scenario=="switch" || scenario=="before")
+        {
+            var changed=Ship("Local",25000,pilot.srf_velocity.x);
+            changed.packed=changed.rootPart.isKinematic=false;
+            FlightGlobals.ActiveVessel=changed;
+            Place(101.06,0);
+            FlightGlobals.ActiveVessel=pilot;
+            Place(101.08,0);
+            return;
+        }
+        if(scenario=="ambiguous"){Place(101.06,host?0:2.2); return;}
+        if(scenario=="owner")
+        {
+            Own(peer,"New"); Place(101.06,0);
+            Own(peer,"Other"); Place(101.08,0);
+            return;
+        }
+        Place(101.06,2.2);
+        Place(101.06,2.2);
+        Place(101.08,2.2,0);
+        Place(101.10,2.2);
+        if(scenario=="proto"){
+            peer.loaded=false;
+            Check(!Align(peer,101.10,389,101.12),"revoked on unload");
+            peer.loaded=true;
+            Place(101.14,0);
+            return;
+        }
+        Time.inFixedTimeStep=false;
+        Place(101.12,0);
+        Time.inFixedTimeStep=true;
+        Time.fixedDeltaTime=.04;
+        Place(101.14,0);
+        Time.fixedDeltaTime=.02;
+        Planetarium.ut=110;
+        SurfaceReplica.RefreshCenters();
+        Place(110,2.2);
+        Own(peer,"New");
+        Place(111,0);
+        Own(peer,"Other");
+        Place(112,0);
+        SurfaceReplica.BeginPause();
+        Place(101.06,0);
+        Planetarium.ut=100.2;
+    }
+
     public static void Main()
     {
         Both(false);Both(true);
+        Release(false,"proto");
+        foreach(var scenario in new[]{"switch","before","owner","ambiguous","normal"}){
+            Release(true,scenario); Release(false,scenario);
+        }
         foreach(var kind in new[]{"other","none","mixed","local","prior session","other UT","new object","active"}) Invalid(kind);
         foreach(var kind in new[]{"normal","active","unpacked","dynamic","dynamic child","detached","new owner","mixed","free","local"})Center(kind);
         foreach(var kind in new[]{"pair","no-pilot","new-pilot","loose","phase-session","spectator"})Meridian(kind);

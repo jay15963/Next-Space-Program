@@ -80,6 +80,29 @@ namespace LmpClient.Nsp
             return Math.Min(step, bound);
         }
 
+        // The 105 pair opened by 110 m/s. At 20 ms the first dynamic
+        // placement was integrated another 2.20 m by the game. Only a
+        // distant, already separating pair may opt into this frame.
+        internal static bool DistantRelease(double elapsed, double gap, double clearance,
+            double opening, double speed) =>
+            elapsed >= 0 && elapsed <= MaxSeconds && gap >= 500 && gap <= 1400 &&
+            clearance > 5000 && clearance < double.PositiveInfinity &&
+            speed > 20 && speed < 200 && opening >= .9 * speed && opening <= speed + .0001;
+
+        // Initial position only. The network pose already describes the
+        // end of this tick. Never integrate a previous correction again.
+        internal static double DynamicStep(double dt, double age, double gap,
+            double clearance, double opening, double speed)
+        {
+            if (!(dt > 0 && dt <= .020001 && age >= 0 && age < 20 &&
+                gap > 300 && gap < 9000 && clearance > 1000 && clearance < double.PositiveInfinity &&
+                speed > 0 && speed < 700 && opening > 0 && opening <= speed + .0001)) return 0;
+            double w = Math.Min(1, Math.Min((20 - age) / 5, (clearance - 1000) / 2000));
+            w = Math.Min(w, Math.Min((gap - 300) / 200, (9000 - gap) / 3000));
+            w = Math.Min(w, Math.Min(opening / (.75 * speed), (700 - speed) / 200));
+            return Math.Min(dt, 10 / speed) * w;
+        }
+
         internal static double StepWeight(double elapsed)
         {
             if (!(elapsed > 0 && elapsed <= MaxSeconds)) return 0;
@@ -123,6 +146,13 @@ namespace LmpClient.Nsp
             double dt = now - start - fraction*(end-start);
             return dt < 0 && dt >= -MaxSeconds && -dt * speed < (clearance-3)/16 ? dt : 0;
         }
+
+        internal static bool Exact(double now, double start, double end, double fraction,
+            double clearance, double speed) =>
+            now > 0 && now < double.PositiveInfinity && start >= 0 && end >= start &&
+            end <= now && end - start <= MaxSeconds && fraction >= 0 && fraction <= 1 &&
+            (now - start) == fraction * (end - start) && clearance > 3 &&
+            clearance < double.PositiveInfinity && speed > 0 && speed < double.PositiveInfinity;
 
         internal static double Seconds(double now, double start, double end, double fraction,
             double clearance, double speed)

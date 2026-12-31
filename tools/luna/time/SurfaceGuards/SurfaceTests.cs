@@ -525,6 +525,61 @@ public static class SurfaceTests
         Time.timeScale=1;
         EmergencyPanel.claimed=FuelTransfer.reconciled=true;
         Own(peer,"Other");peer.packed=false;pilot.heightFromTerrain=40000;
+        if (scenario.StartsWith("first "))
+        {
+            // Real k=1 ages round to 0.02000000000001; fixed dt can be a few ns shorter.
+            double correction=guest?48.5:8.1;
+            if(scenario=="first large")correction=50.01;
+            if(scenario=="first ratio")correction=12;
+            if(scenario=="first negative")correction=-7;
+            if(scenario=="first tiny")correction=.4;
+            if(scenario=="first limit")correction=50;
+            double lateral=scenario=="first lateral"?1.51:scenario=="first limit"?0:.15;
+            var cached=new Vector3d(remote-correction,lateral,0);
+            peer.srf_velocity=cached;
+            if(scenario=="first mixed")a.Velocity=new Vector3d(remote+.01);
+            if(scenario=="first altitude")a.LatLonAlt[2]+=.01;
+            if(scenario=="first height")a.HeightFromTerrain+=.01;
+            if(scenario=="first wrong clock")a.GameTimeStamp=b.GameTimeStamp=100-.0000005;
+            if(scenario=="first descent")pilot.upAxis=new Vector3d(-1);
+            if(scenario=="first revision")++ClockClient.Current.Revision;
+            if(scenario=="first owner")Own(peer,"Stranger");
+            if(scenario=="first changed stream")streams[peer.id]=Packet(peer,100,remote);
+            if(scenario=="first invalid")a.HackingGravity=true;
+            bool apply=scenario=="first valid" || scenario=="first limit";
+            bool noStep=scenario=="first revision" || scenario=="first owner" ||
+                scenario=="first changed stream" || scenario=="first invalid";
+            double t=scenario=="first late"?.04:.02;
+            void ObserveStep(double age,bool borrow)
+            {
+                double expect=100+age;
+                var position=new Vector3d(640000+sign*8384);
+                Planetarium.ut=expect;
+                double beforePilot=((Vector3d)pilot.rootPart.transform.position).x;
+                var v=borrow?new Vector3d(remote):cached;
+                var offset=noStep?Vector3d.zero:(v-pilot.srf_velocity)*Time.fixedDeltaTime;
+                bool aligned=SurfaceReplica.Align(peer,a,b,body,1,expect,ref position);
+                if(scenario=="first owner" && !guest) {
+                    Check(!aligned && Field("release")==null,"retire foreign anchor");
+                    Close(position.x,640000+sign*8384,"untouched old anchor");return;
+                }
+                Check(aligned,"project "+scenario);
+                Close(position.x+offset.x,640000+sign*8384+remote*(expect-b.GameTimeStamp),"shift "+scenario);
+                Close(position.y+offset.y,0,"lateral "+scenario);
+                Close(peer.altitude,40000+sign*8384+remote*(expect-b.GameTimeStamp),"physical target "+scenario);
+                Close((peer.srf_velocity-cached).magnitude,0,"no peer velocity "+scenario);
+                Close(pilot.srf_velocity.x,own,"no pilot velocity "+scenario);
+                Close(((Vector3d)pilot.rootPart.transform.position).x,beforePilot,"no pilot drift "+scenario);
+            }
+            Time.fixedDeltaTime=.019999992102384567;
+            ObserveStep(t,apply);
+            if(apply)ObserveStep(.04,false); // cache deliberately remains stale
+            Time.fixedDeltaTime=.02;
+            ClockClient.Current=prev;
+            Planetarium.ut=100.2;
+            SurfaceReplica.BeginPause();
+            return;
+        }
         bool bound=scenario=="pair"||scenario=="batch"||scenario=="new"||scenario.StartsWith("retire ");
         void Step(double time,bool allowed,bool bad)
         {
@@ -608,6 +663,11 @@ public static class SurfaceTests
                 "retire roster","retire owner","retire pause","retire packet fraction","retire packet time",
                 "retire packet velocity","retire packet id","retire packet subspace","retire packet ground",
                 "retire packet infinite","retire packet target","retire packet coordinates","retire registry","retire changed"}) Live(side,mode);
+        foreach (var side in new[]{false,true})
+            foreach (var mode in new[]{"valid","mixed","altitude","height","wrong clock","descent",
+                "revision","owner","changed stream","invalid","late","large","tiny","negative","lateral"})
+                Live(side,"first "+mode);
+        Live(false,"first ratio"); Live(true,"first limit");
         Live(true,"not claimed"); Live(true,"not reconciled");
         Both(false);Both(true);
         Retransmit();

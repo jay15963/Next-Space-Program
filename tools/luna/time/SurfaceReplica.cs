@@ -533,8 +533,41 @@ namespace LmpClient.Nsp
             root != null && root.vessel == v && ReferenceEquals(v.rootPart,root) &&
             root.rb != null && !root.rb.isKinematic;
 
+        // After a paused link gap, srf_velocity can still describe the local
+        // pre-freeze flight. Luna refreshes it after Align. Only borrow the
+        // velocity of a repeated frozen target for this one position offset.
+        private static bool InitialVelocity(ReleasePair r, double age, Vector3d sample,
+            Vector3d delta, double gap, ref Vector3d relative)
+        {
+            var a = r.Stream;
+            if (a == null || r.Armed || !(age > 0 &&
+                System.Math.Abs(age - UnityEngine.Time.fixedDeltaTime) <= .000001)) return false;
+            var b = a.Target;
+            // LiveSamples has already validated both endpoints and stream.
+            if (b == null || a.GameTimeStamp != r.Pause || b.GameTimeStamp != r.Pause ||
+                a.HeightFromTerrain != b.HeightFromTerrain || (a.Velocity-b.Velocity).sqrMagnitude != 0)
+                return false;
+            for (int i=0;i<3;++i) if (a.LatLonAlt[i] != b.LatLonAlt[i]) return false;
+            var old = r.Peer.srf_velocity;
+            var up = r.Pilot.upAxis;
+            var change = sample - old;
+            double shift = change.magnitude;
+            double climb = Vector3d.Dot(change,up);
+            // Ascending pair only. At 20 ms the deviation from the existing
+            // offset is bounded by one metre; lateral drift stays below 3 cm.
+            if (!(Vector3d.Dot(old,up) > 30 && Vector3d.Dot(r.Pilot.srf_velocity,up) > 30 &&
+                climb > 0 && shift > .5 && shift <= 50 && shift <= .15 * old.magnitude &&
+                (change - up*climb).magnitude <= 1.5)) return false;
+            var candidate = sample - r.Pilot.srf_velocity;
+            double speed = candidate.magnitude, opening = Vector3d.Dot(candidate,delta)/gap;
+            if (!(speed > 300 && speed < 900 && opening >= .9*speed && opening <= speed+.0001))
+                return false;
+            relative = candidate;
+            return true;
+        }
+
         private static bool DynamicPlacement(Vessel peer, Vector3d target, double terrain,
-            double now, out Vector3d beforeStep)
+            double now, Vector3d sample, out Vector3d beforeStep)
         {
             beforeStep = target;
             if (release == null || !ReferenceEquals(release.Peer,peer) ||
@@ -563,6 +596,12 @@ namespace LmpClient.Nsp
                     if (!(age >= 0 && age <= 1.5 && gap >= 5000 && gap <= 15000 &&
                         clearance > 5000 && speed > 300 && speed < 900 &&
                         opening >= .9 * speed && opening <= speed + .0001)) return false;
+                    if (InitialVelocity(release,age,sample,delta,gap,ref velocity))
+                    {
+                        speed = velocity.magnitude;
+                        opening = Vector3d.Dot(velocity,delta) / gap;
+                        LunaLog.Log("NSP first live step uses frozen velocity");
+                    }
                 }
                 else if (!SurfaceLead.DistantRelease(age,gap,clearance,opening,speed)) return false;
                 release.Armed = true;
@@ -759,7 +798,7 @@ namespace LmpClient.Nsp
                 usable = false;
                 if (release != null && release.Armed) release = null;
             }
-            bool distant = usable && !future && DynamicPlacement(vessel,projected,terrain,now,out beforeStep);
+            bool distant = usable && !future && DynamicPlacement(vessel,projected,terrain,now,velocity,out beforeStep);
             if (exact && !distant) return false;
             if (!distant && vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,terrain);

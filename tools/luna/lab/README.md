@@ -2,6 +2,12 @@
 
 O [ensaio local](../../../tests/p1-recuperacao.md) trata um grupo de duas sondas sem tripulação e seis peças conhecidas. Use uma instalação descartável fora do repositório. A recuperação grava os arquivos de naves do grupo ao iniciar. Aplicar a uma campanha que tenha perdido ou construído peças poderia desfazer mudanças legítimas.
 
+## Composição e recuperação de grupos de naves
+
+O [registro experimental](FleetLedger.cs) aceita uma divisão de uma nave em duas ou a união de duas em uma. O host precisa informar a sessão, a geração, a operação e a revisão de cada entrada. A preparação só pode validar cópias em memória. O registro exige a mesma união de peças sem duplicação e só confirma depois de validar as duas saídas. Repetir a mesma operação devolve a revisão original. O resultado pode estar defasado em relação ao grupo atual.
+
+Execute `pwsh -NoProfile -File tools/luna/lab/Test-FleetLedger.ps1` para testar grupos independentes, 3+3 e 5+12 peças, reordenação, repetição concorrente e falhas na segunda saída. O [armazenamento experimental](FleetStore.cs) guarda os recibos por sessão e geração num arquivo independente. Ao reabrir, confere a integridade e reproduz cada operação desde a composição inicial. Um único gravador confirma por substituição atômica em disco local. Uma falha de gravação exige reabrir o arquivo e repetir a mesma operação. Os testes simulam interrupção de processo, não perda de energia. Há limites de 8 MiB, 1.024 naves, 65.536 peças e 4.096 recibos. Ainda falta compactar o histórico. Este núcleo ainda não substitui o cadastro em disco de seis peças, não altera o Luna e não trata tripulação ou estoque.
+
 ## Testes sem o jogo
 
 Use PowerShell 7 na raiz do projeto. A primeira verificação usa classes C# e arquivos sintéticos. A segunda exercita os métodos reais do servidor sem iniciar a rede. Cada pasta de saída deve ser nova.

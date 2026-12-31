@@ -83,6 +83,7 @@ namespace LmpClient.Nsp
             if (Waiting)
             {
                 StageHandoff.Poll();
+                EngineWitness.Poll();
                 // Control and Update are separate Luna grants. A partial grant
                 // must neither confirm ownership nor look like a competing pilot.
                 var player = LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName;
@@ -93,12 +94,14 @@ namespace LmpClient.Nsp
                     LockSystem.LockQuery.UpdateLockBelongsToPlayer(taking, player))
                 {
                     StageHandoff.Reset();
+                    EngineWitness.Grant(v);
                     taking = Guid.Empty;
                     return "Controle do estágio confirmado.";
                 }
                 if (expired || (!mine && LockSystem.LockQuery.ControlLockExists(taking)))
                 {
                     StageHandoff.Reset();
+                    EngineWitness.Clear();
                     taking = Guid.Empty;
                     return "Controle não confirmado. Confira quem assumiu o estágio.";
                 }
@@ -157,6 +160,7 @@ namespace LmpClient.Nsp
             var child = FlightGlobals.FindVessel(id);
             if (!Eligible(child)) return false;
             StageHandoff.Reset();
+            EngineWitness.Clear();
             SpentDecoupler.TryApply(child,before,true);
             taking = id;
             takingSession = ClockClient.Current.Session;

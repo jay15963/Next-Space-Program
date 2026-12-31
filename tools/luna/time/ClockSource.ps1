@@ -242,7 +242,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
 '@
             @{
                 $routine = "$routine`n            SetupRoutine(new RoutineDefinition(20, RoutineExecution.Update, LmpClient.Nsp.StageSync.PollActiveStage));"
-                $reset = "$reset`n            LmpClient.Nsp.StageSync.Reset();`n            LmpClient.Nsp.StageHandoff.Reset();"
+                $reset = "$reset`n            LmpClient.Nsp.StageSync.Reset();`n            LmpClient.Nsp.StageHandoff.Reset(); LmpClient.Nsp.EngineWitness.Clear();"
                 ($drain.Replace("`r`n","`n")) = '                LmpClient.Nsp.StageSync.Drain(keyVal.Value);'
             }
         }

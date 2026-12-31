@@ -24,20 +24,24 @@ namespace LmpClient.Nsp
         private Vessel parent, child;
         private Part root;
         private ModuleDecouple module;
+        private EngineWitness engine;
         private bool stageWitness, disabledWitness;
         private string owner;
         private double splitTime, childTime = -1, parentTime = -1, driftTime = -1;
         private long session, revision;
 
         internal static void Clear() => pending = null;
+        internal static void EngineField(Vessel v,uint part,string module,string field,bool value) =>
+            EngineWitness.Field(pending?.engine,v,part,module,field,value);
 
         // A flag in an ordinary installation alone must not enable diagnostics.
         // Called only on event transitions, never on an idle frame.
+        internal static bool Tracing =>
+            System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"lab.test")) &&
+            System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"nsp-spent.trace"));
         internal static void Trace(string reason)
         {
-            if (System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"lab.test")) &&
-                System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"nsp-spent.trace")))
-                LunaLog.Log("NSP spent " + reason);
+            if (Tracing) LunaLog.Log("NSP spent " + reason);
         }
 
         private static SpentDecoupler Reject(string reason)
@@ -138,6 +142,7 @@ namespace LmpClient.Nsp
                 if (p == null || !lower.Add(p.flightID)) { Reject("event.childIds"); return; }
             if (!MatchLive(child,true) || !MatchLive(parent,false)) { Reject("event.fleet"); return; }
             pending = this;
+            engine=EngineWitness.Start(parent,child,owner,session,revision,splitTime);
             Trace($"split part={root.flightID} count={parts.Count}->{parent.parts.Count}+{lower.Count}");
         }
 
@@ -239,6 +244,7 @@ namespace LmpClient.Nsp
                 if (cut == null || cut.flightID != original[rootIndex].Flight)
                     { Reject("proto.raw-root"); return; }
                 pairs=original;
+                if (child) w.engine?.Capture(nodes);
             }
 
             internal bool Matches(int index,uint flight,uint original)
@@ -364,7 +370,7 @@ namespace LmpClient.Nsp
                 Trace("validated parent drift");
                 return;
             }
-            if (childPacket) w.childTime = time;
+            if (childPacket) { w.childTime = time; w.engine?.Accepted(proto,time); }
             else w.parentTime = time;
             Trace(childPacket ? "accepted child" : "accepted parent");
         }
@@ -428,7 +434,10 @@ namespace LmpClient.Nsp
                 Trace($"applied part={w.root.flightID}");
             }
             if (taking && w.disabledWitness)
+            {
                 StageHandoff.Begin(target,w.module,w.owner,w.splitTime);
+                w.engine?.Taking(target);
+            }
             return changed;
         }
     }

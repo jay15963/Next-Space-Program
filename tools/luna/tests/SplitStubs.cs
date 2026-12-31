@@ -22,14 +22,20 @@ class ModuleDecouple : ModuleDecouplerBase
     public ModuleDecouple(){Events.Add(new BaseEvent{listParent=Events});}
 }
 static class KSPUtil { public static string ApplicationRootPath="."; }
-class ModuleEngines : Module { public bool EngineIgnited=false, engineShutdown=false; }
+class ModuleEngines : Module {
+    public string moduleName="ModuleEngines";
+    public bool EngineIgnited=false, engineShutdown=false, flameout=false, throttleLocked=false, allowRestart=true, allowShutdown=true;
+    public static int commands;
+    public void Activate(){++commands;throw new Exception("unexpected activation");}
+    public void Shutdown(){++commands;throw new Exception("unexpected shutdown");}
+}
 class Motor : ModuleEngines { public bool ignited=false; }
-class Values
+class Values : ConfigNode
 {
     public string[] values={"True"};
     public string[] staging={"False"};
-    internal string[] GetValues(string key)=>key=="isDecoupled" ? values :
-        key=="stagingEnabled" ? staging : Array.Empty<string>();
+    public override string[] GetValues(string key)=>key=="isDecoupled" ? values :
+        key=="stagingEnabled" ? staging : base.GetValues(key);
 }
 class SnapshotModule { public string moduleName; public Values moduleValues=new Values(); }
 class ProtoPartSnapshot
@@ -43,8 +49,10 @@ class ConfigNode
 {
     public readonly Dictionary<string,string[]> fields=new Dictionary<string,string[]>();
     public ConfigNode[] parts;
-    public string[] GetValues(string key)=>fields.TryGetValue(key,out var data)?data:Array.Empty<string>();
-    public ConfigNode[] GetNodes(string key)=>key=="PART" ? parts : Array.Empty<ConfigNode>();
+    public virtual string[] GetValues(string key)=>fields.TryGetValue(key,out var data)?data:Array.Empty<string>();
+    public ConfigNode[] modules=Array.Empty<ConfigNode>();
+    public string GetValue(string key)=>GetValues(key).Length==1?GetValues(key)[0]:null;
+    public ConfigNode[] GetNodes(string key)=>key=="PART" ? parts : key=="MODULE" ? modules : Array.Empty<ConfigNode>();
     public static ConfigNode Make(ProtoVessel proto)
     {
         var result=new ConfigNode{parts=new ConfigNode[proto.protoPartSnapshots.Count]};
@@ -67,9 +75,10 @@ partial class ProtoVessel
     public int rootIndex=0;
     public List<ProtoPartSnapshot> protoPartSnapshots=new List<ProtoPartSnapshot>();
 }
-static class LunaLog { internal static void Log(string line){} }
+static class LunaLog { internal static List<string> Lines=new List<string>(); internal static void Log(string line){Lines.Add(line);} internal static void LogWarning(string line)=>Log(line); }
 class Part
 {
+    public string name="test";
     public int inverseStage=0;
     public ProtoPartSnapshot protoPartSnapshot;
     public uint flightID, persistentId;

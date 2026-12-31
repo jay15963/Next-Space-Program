@@ -17,7 +17,7 @@ if(!$generated.Contains('StageHandoff.Reset();') -or !$generated.Contains('Stage
     throw 'Missing release or drain hook'
 }
 $files=@(
-    'time/SplitSeat.cs','time/SpentDecoupler.cs','time/SpentOrigin.cs','time/StageHandoff.cs',
+    'time/SplitSeat.cs','time/SpentDecoupler.cs','time/SpentOrigin.cs','time/StageHandoff.cs','time/EngineWitness.cs','time/EngineHandoff.cs','tests/EngineWitnessStubs.cs',
     'time/StageSync.cs','time/StageGate.cs','tests/SplitStubs.cs','tests/SpentTests.cs',
     'tests/OriginTests.cs','tests/SplitTests.cs','tests/StageHandoffStubs.cs','tests/StageHandoffTests.cs'
 )

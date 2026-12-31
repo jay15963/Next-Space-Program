@@ -143,6 +143,7 @@ if ($SharedTimePrototype) {
     $files+=Join-Path $PSScriptRoot 'time\FarSurface.cs'
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
     $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'
+    $files+=Join-Path $PSScriptRoot 'time\EngineWitness.cs'
     foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }

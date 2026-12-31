@@ -31,6 +31,7 @@ namespace LmpClient.Nsp
         // engine. Preserve the remote fields separately for the active vessel.
         internal static void Observe(Vessel v, uint partId, string module, string field, bool value)
         {
+            SpentDecoupler.EngineField(v,partId,module,field,value);
             if (v == null || v != FlightGlobals.ActiveVessel || !VesselCommon.IsSpectating ||
                 (module != "ModuleEngines" && module != "ModuleEnginesFX") ||
                 (field != "EngineIgnited" && field != "engineShutdown" && field != "flameout")) return;
@@ -48,6 +49,12 @@ namespace LmpClient.Nsp
         }
 
         internal static void Changed() => repeatAt = 0;
+
+        // Only for the passive witness. Cached spectator values have no
+        // per-field clock, so they cannot authorize an ignition.
+        internal static string Cached(Vessel v,uint id) =>
+            ReferenceEquals(v,observing) && confirmed.TryGetValue(id,out var state) ?
+                EngineWitness.Bits(state.Armed,state.Shutdown,state.Failed) : "???";
 
         internal static bool? Armed(Part part)
         {

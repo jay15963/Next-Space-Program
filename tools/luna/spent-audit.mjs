@@ -5,6 +5,7 @@ const guid = x => /^[\da-f]{32}$/.test(x)&&!/^0+$/.test(x)
 const sample=r=>r?{at:r.at,frame:+r.frame,spent:r.spent,active:r.active,checked:r.checked,
   staged:r.staged,stagingEnabled:r.stagingEnabled,ready:r.ready,packed:r.packed}:null
 const positive = x => /^[1-9]\d*$/.test(x)&&Number.isSafeInteger(+x)
+const session = x => /^[1-9]\d{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n
 const key = body => body.split(/\s+/).slice(0,2).join(' ')
 const single = (arr,name,miss,fail) => {
   if(!arr.length) miss(name)
@@ -57,7 +58,7 @@ function parse(text,role,miss,fail) {
     r.tag.startsWith('ModuleDecouple.OnDecouple'))))fail(role+'.replayed-action')
   return {rows,hits,all,one,check,ready}
 }
-export function auditSpent({A='',B='',C='',logs={}}={}) {
+export function auditSpent({A='',B='',C='',logs={},returning=false,requireDisabled=false}={}) {
   const failures=new Set(),missing=new Set(),fail=x=>failures.add(x),miss=x=>missing.add(x)
   const out={coverage:{},diagnostic:'not-supplied'}
   const done=()=>({...out,ok:!missing.size&&!failures.size,complete:!missing.size,
@@ -116,10 +117,12 @@ export function auditSpent({A='',B='',C='',logs={}}={}) {
   if(![take,pilot,cut,queued,arm,proof,flown,contact,touch].every(Boolean))return done()
   if(take.id!==child||cut.id!==child||cut.owner!=='C'||queued.id!==child||arm.id!==child||
     [cut,arm,pilot,flown,contact].some(r=>+r.n!==n)||pilot.tag!==child.slice(0,8)||flown.tag!==child.slice(0,8)||
-    arm.landing!=='True'||proof.role!=='A'||arm.incident!==proof.incident||arm.warning!==proof.warning)fail('handoff.identity')
-  if([pilot,arm,flown].some(r=>!r.own||r.own==='-'||r.own!==r.upd)||arm.own!==flown.own||pilot.own===arm.own||
+    arm.landing!=='True'||proof.role!==(returning?'C':'A')||arm.incident!==proof.incident||arm.warning!==proof.warning)fail('handoff.identity')
+  if([pilot,arm,flown].some(r=>!r.own||r.own==='-'||r.own!==r.upd)||arm.own!==flown.own||(returning?pilot.own!==arm.own:pilot.own===arm.own)||
     !positive(arm.incident)||!positive(arm.warning))fail('handoff.authority')
   if(!(input.at<=output.at&&output.at<take.at&&take.at<cut.at&&cut.at<queued.at))fail('handoff.wall-order')
+  if(returning&&(!session(arm.session)||!session(cut.session)||arm.session===cut.session||
+    arm.source!==cut.session||arm.pose!=='True'||!session(arm.seq)))fail('handoff.return-session')
   ordered([take,pilot,cut],'C');ordered([queued,arm,proof,flown,contact,touch],'A')
   const pre=c.rows.findLast(x=>x.tag==='tick'&&x.id===parent&&+x.n===total&&x.i<take.i&&x.ready==='True'&&x.packed==='False')
   const budget=3*(+c.check.intervalMs)/1000
@@ -144,6 +147,17 @@ export function auditSpent({A='',B='',C='',logs={}}={}) {
     for(const x of rows){
       if(!visible(x))fail(name+'.parts')
       state(x,true,name)
+    }
+  }
+  if(requireDisabled){
+    out.staging={}
+    // The second visit to the same seat is a separate observation. A transient
+    // packed prefab is not evidence of an active staging path on the new pilot.
+    for(const [key,observed] of [['C',cRows], [returning?'C2':'A',aProof]]){
+      const enabled=observed.find(x=>x.stagingEnabled!=='False')
+      out.staging[key]={count:observed.length,disabled:observed.length>0&&!enabled,firstViolation:sample(enabled)}
+      if(!observed.length)miss(key+'.no-staging-samples')
+      else if(enabled)fail(key+'.staging-enabled')
     }
   }
   // The first packed load in KSP can precede ModuleDecouple.OnStart.
@@ -179,6 +193,7 @@ export function auditSpent({A='',B='',C='',logs={}}={}) {
     const split='split part='+part+' count='+total+'->'+end.n+'+'+n
     const apply='applied part='+part
     const seen={child:0,parent:0}
+    const wire=[]
     let began=false,applied=false,rejected=false,invalid=false
     function bad(reason){invalid=true;fail('C.trace.'+reason)}
     for(const marker of evidence){
@@ -190,9 +205,16 @@ export function auditSpent({A='',B='',C='',logs={}}={}) {
         else if(began)bad('duplicate-split')
         else began=true
         if(applied)bad('order')
+      }else if(requireDisabled&&/^wire\b/.test(marker)){
+        if(!began||applied||wire.length!==seen.child)bad('wire-order')
+        if(!/^wire staging=(?:True|False)$/.test(marker))bad('wire-state')
+        else wire.push(marker.split('=')[1])
       }else if(/^accepted\b/.test(marker)){
         if(!began||applied)bad('order')
-        if(marker==='accepted child')seen.child++
+        if(marker==='accepted child'){
+          if(requireDisabled&&wire.length!==seen.child+1)bad('wire-before-child')
+          seen.child++
+        }
         else if(marker==='accepted parent')seen.parent++
         else bad('receipt')
       }else if(/^applied\b/.test(marker)){
@@ -208,8 +230,14 @@ export function auditSpent({A='',B='',C='',logs={}}={}) {
       if(!seen.parent)miss('C.trace.accepted-parent')
       if(!applied)miss('C.trace.applied')
     }
+    if(requireDisabled){
+      if(!wire.length)miss('C.trace.wire')
+      if(wire.length!==seen.child)bad('wire-order')
+      out.wire=wire
+    }
     out.receipts=seen
     out.diagnostic=rejected?'rejected':applied&&!invalid?'applied':'unproven'
   }
+  if(requireDisabled&&logs?.C==null)miss('C.trace.log')
   return done()
 }

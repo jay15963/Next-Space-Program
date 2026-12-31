@@ -202,3 +202,51 @@ test('coverage deadline stays at three intervals of 500 ms',()=>{
   assert.equal(late.status,'incomplete')
   assert.deepEqual(late.missing,['C.coverage-gap'])
 })
+function returned(wire='True'){
+  const f=fixture()
+  f.A=f.A.replaceAll('Host','Guest').replace('RELIEF PROOF role=A','RELIEF PROOF role=C')
+    .replace('landing=True','landing=True source=9223372036854775806 session=9223372036854775807 seq=23 pose=True')
+  f.C=f.C.replace('owner=C','owner=C session=9223372036854775806').split('\n').map(s=>s.includes(' '+child+' ')?s.replace('stagingEnabled=True','stagingEnabled=False'):s).join('\n')
+  f.logs.C=f.logs.C.replace('accepted child','wire staging='+wire+'\n[LMP]: NSP spent accepted child')
+  return {...f,returning:true,requireDisabled:true}
+}
+test('same pilot with different int64 sessions and observable wire, including the pre-LateUpdate value',()=>{
+  for(const wire of ['True','False']){
+    const f=returned(wire)
+    const r=auditSpent(f)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    assert.equal(r.staging.C.disabled,true)
+    assert.equal(r.staging.C2.disabled,true)
+    assert.deepEqual(r.wire,[wire])
+    assert.equal(auditSpent({...f,returning:false}).ok,false)
+  }
+})
+test('repeated wire proofs belong to their own accepted child, not the parent',()=>{
+  const f=returned()
+  f.logs.C=f.logs.C.replace('accepted child','accepted child\n[LMP]: NSP spent wire staging=False\n[LMP]: NSP spent accepted child')
+  assert.deepEqual(auditSpent(f).wire,['True','False'])
+  assert.equal(auditSpent(f).ok,true)
+})
+for(const [label,damage] of [
+  ['old session',f=>f.A=f.A.replace('session=9223372036854775807','session=9223372036854775806')],
+  ['unknown source',f=>f.C=f.C.replace('9223372036854775806','9223372036854775805')],
+  ['invalid source',f=>f.C=f.C.replace('session=','x=')],
+  ['overflow session',f=>f.A=f.A.replace('9223372036854775807','9223372036854775808')],
+  ['invalid sequence',f=>f.A=f.A.replace('seq=23','seq=0')],
+  ['no position proof',f=>f.A=f.A.replace('pose=True','pose=False')],
+  ['other player',f=>f.A=f.A.replaceAll('Guest','Another')],
+  ['wrong proof role',f=>f.A=f.A.replace('role=C','role=A')],
+  ['C staging still enabled',f=>f.C=f.C.replace('stagingEnabled=False','stagingEnabled=True')],
+  ['C2 staging still enabled',f=>f.A=f.A.split('\n').map(s=>s.includes('frame=205 ')?s.replace('stagingEnabled=False','stagingEnabled=True'):s).join('\n')],
+  ['no C wire trace',f=>f.logs={}],
+  ['no wire',f=>f.logs.C=f.logs.C.replace('wire staging=True','other')],
+  ['invalid wire',f=>f.logs.C=f.logs.C.replace('wire staging=True','wire staging=unknown')],
+  ['delayed wire',f=>f.logs.C=f.logs.C.replace('wire staging=True\n[LMP]: NSP spent accepted child','accepted child\n[LMP]: NSP spent wire staging=True')],
+  ['duplicate wire',f=>f.logs.C=f.logs.C.replace('wire staging=True','wire staging=True\n[LMP]: NSP spent wire staging=False')],
+  ['duplicate accepted child without its own packet',f=>f.logs.C=f.logs.C.replace('accepted child','accepted child\n[LMP]: NSP spent accepted child')],
+  ['wrong cut owner',f=>f.C=f.C.replace('owner=C','owner=A')]
+])test('reject returning pilot: '+label,()=>{
+  const f=returned()
+  damage(f)
+  assert.equal(auditSpent(f).ok,false)
+})

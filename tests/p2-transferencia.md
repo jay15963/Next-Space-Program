@@ -195,6 +195,56 @@ Na segunda pausa, as réplicas já carregadas ficaram com alturas antigas. A do 
 
 O observador de ignição confirmou motor armado no pacote, na versão validada e na memória do mod, mas desarmado na peça do primeiro convidado. A troca de foco mudou a revisão antes de receber as duas travas. Um estado com mais de seis segundos não basta para mudar a ignição. O ensaio não forçou o motor. A frenagem ocorreu depois da reconexão, já com o estado armado.
 
+## Voo 153 • transferência interrompida pelo inventário
+
+A nova mensagem opcional do [servidor](../tools/luna/time/RecoveryHost.cs) identifica as duas naves imediatamente antes da retomada. Requer as mesmas sessões, identidades e travas de controle e de atualização, um único incidente com recuperação pelo próprio piloto e confirmações recentes. Não altera o pacote normal do relógio. Nunca autoriza assumir o controle. Cada cliente confere o instante pausado, a sequência, a revisão, os objetos em física e a trajetória dos dois veículos antes de compensar um passo da réplica. Se essa confirmação faltar, a retomada normal continua. A [regressão do servidor](../tools/luna/time/RecoveryHostTests.cs) cobre 33 casos do aviso. O [teste de posição](../tools/luna/time/SurfaceGuards/SurfaceTests.cs) contém 5.487 verificações ao todo.
+
+Nesta rodada a transferência do booster parou antes do primeiro corte. As telas se afastaram até cerca de 1,93 s durante a subida, e a defasagem caiu para cerca de 6 ms aos 50 s. Os clientes e as pontes sofreram esperas simultâneas. Não foi possível atribuí-las a um processo específico.
+
+O inventário periódico do Luna coincidiu com o desacoplamento. A imagem do booster chegou com horário 127,60 s. Outra cópia chegou 49 ms depois, com tempo zero, sem motivo de envio e sem recarga forçada. Ambas tinham 12 peças e foram classificadas como estrutura inalterada. A conferência de contagem e a confirmação de separação do estágio superior chegaram com horários 127,98 e 128,06 s. A proteção descartou o evento por ordem incompatível, e a sonda recusou a entrega. O teste foi encerrado sem simular a queda de conexão.
+
+O [tratamento do inventário](../tools/luna/time/SpentDecoupler.cs) admite uma única cópia sem horário do booster após a imagem original. Exige a mesma estrutura, os identificadores de origem, os estados do motor e do desacoplador e o contexto de autoridade. A cópia não substitui a confirmação original nem estende o prazo. A verificação em memória reproduz a sequência. Para confirmar especificamente essa correção em voo, o registro precisa mostrar a segunda imagem sem horário.
+
+## Voo 156 • separar a defasagem da pausa do movimento pós-física
+
+Duas instâncias Retooled na mesma máquina, dois processos sucessivos do convidado, um servidor local. Latência simulada de 30 a 50 ms por sentido e perda programada de 1%. A sonda esperou duas posições fora do jato antes de pedir a troca de nave. Nos 29 passos de conferência, separação mínima de 24,262 m na troca de controle. Os 21 impactos do jato precederam a troca. O convidado assumiu a cerca de 28 km do solo. Esta rodada não recebeu a cópia extra de inventário.
+
+O corte durou 60,196 s. Começou 4,506 s após a transferência, a 28.788 m do solo, em subida a 263,970 m/s, com o motor sem empuxo. O host congelou em 1,824 s. O convidado voltou em outro processo e recebeu uma aplicação dos seis recursos. A janela da primeira retomada registrou 798 de 800 passos em comum. Faltaram os dois iniciais. Nos 91 passos de +14,2 a +16 s os picos físicos foram 0,0215 m no booster e 0,0514 m no estágio superior. O verificador da janela completa continua sinalizando a falta de amostras e a segunda retomada.
+
+Aos +17 s de jogo houve um novo corte de 2,621 s, a 32.146 m de altitude e 97,202 m/s de subida. A sessão sobreviveu. Houve nova pausa, renovação da confirmação e liberação explícita após 20,62 s. Os dois clientes retomaram no mesmo instante do jogo com diferença de 5,2 ms no relógio local. O booster iniciou a frenagem a 2.845 m do solo, tocou a −0,822 m/s com as 12 peças e permaneceu pousado. O host colocou as cinco peças superiores em órbita de 79,172 × 83,336 km. A [auditoria dos dois cortes](../tools/luna/check-repeat.mjs) passou. A releitura confirmou 17 identificadores e quatro baterias em disco e na primeira resposta. O controle com baterias antigas foi recusado.
+
+A sonda mediu os centros físicos das quatro representações em 150 passos consecutivos de 20 ms após a segunda pausa. Cada comparação usa a nave do piloto como referência, no mesmo instante do jogo. O erro na pausa e a variação do vetor de erro até a primeira imagem são grandezas distintas do erro depois da integração.
+
+| Réplica | Erro 3D em pausa | Variação do erro na primeira imagem | Erro no passo 1 | P95 após a física | Pico após a física |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Booster no host | 41,486 m | 53,038 m | 11,741 m | 13,095 m | 13,163 m |
+| Estágio superior no convidado | 709,930 m | 721,646 m | 11,718 m | 12,928 m | 12,996 m |
+
+O alvo gravado já estava perto do resultado do piloto. A integração seguinte avançou a réplica mais um passo relativo. Em paralelo, a posição exibida durante a pausa continuou antiga. As duas telas passaram do aviso 1086 para a retomada 1088 em quadros consecutivos. Não havia registro do envio do aviso auxiliar. A hipótese de que o quadro 1087 foi recebido e substituído antes do painel é reproduzível em memória, sem comprovação do envio naquela execução.
+
+O [cliente](../tools/luna/time/ClockClient.cs) passou a conservar o último quadro pausado para a primeira mensagem ativa. Se o painel ainda exibe a mensagem imediatamente anterior, a [verificação](../tools/luna/time/Wire.cs) exige a referência recebida, sessão, revisão, aviso, instante, alertas, amostra, nave, piloto e prontidão correspondentes. O aviso da rede continua exigindo a sequência exata e só vale uma vez. A prova de combustível continua vinculada ao quadro realmente aplicado pelo painel. O servidor registra a etapa de envio e os clientes registram a recepção e o consumo. As verificações em memória incluem 31 casos de entrega agrupada, 5.583 verificações de posição e 1.498 de inventário.
+
+## Voo 159 • entrega da cópia extra e ativação da compensação
+
+Repetição em duas instâncias locais com o mesmo perfil de rede e os mesmos dois cortes. A decolagem aguardou a estabilização a 1×. A diferença de relógio estimada pelas últimas amostras na liberação foi 2,9 ms. A sonda solicitou uma sincronização de inventário na primeira entrega do booster. O cliente registrou a imagem inicial, a cópia de horário zero 199 ms depois, a confirmação do estágio superior e uma única aplicação do desacoplamento. A rotina periódica também estava ativa. A resposta não carrega um identificador que permita atribuí-la ao pedido da sonda. A sequência que bloqueou o voo 153 foi reproduzida e aceita.
+
+A sonda esperou 2,740 s para liberar a troca, com 37 amostras de geometria e distância mínima de 24,289 m na conferência. Os 21 impactos do jato precederam o controle. Na primeira entrega a ignição ainda estava ativa na origem e desativada na peça local. A mudança de revisão impediu o uso do registro antigo. O teste não forçou a ignição.
+
+O primeiro corte ocorreu 4,504 s depois de assumir, em subida a 262,741 m/s e 28.822 m do solo. O host entrou em pausa após 1,853 s. Foram 60,246 s de isolamento e 128,05 s de pausa no host. O convidado retornou em novo processo, reconciliou os seis recursos uma vez e recuperou o motor armado. A correção de rotação de 11,666 m teve resíduo de 0,00019 m. Na primeira retomada houve dados comuns em 799 dos 800 passos. O primeiro ficou incompleto. Nos 91 passos finais da primeira janela de 16 s os picos de erro foram 0,0215 m no booster e 0,0516 m no estágio superior.
+
+O segundo corte durou 2,607 s e começou aos +17 s, a 32.152 m de altitude e 95,910 m/s de subida. A segunda pausa durou 21,19 s no host. Após novas confirmações, os dois clientes retomaram no mesmo instante do jogo, separados por 15,8 ms de tempo local. O servidor enviou o aviso no quadro 1368 e os dois clientes o aceitaram antes da retomada 1369. Ambos já exibiam o 1368. O caminho com painel atrasado em um quadro foi testado em memória. Não se repetiu em voo desta vez.
+
+| Réplica | Erro 3D em pausa | Variação do erro na primeira imagem | Erro no passo 1 | P95 após a física | Pico após a física |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Booster no host | 24,639 m | 24,482 m | 0,162 m | 0,021 m | 0,162 m |
+| Estágio superior no convidado | 619,692 m | 620,637 m | 0,946 m | 0,146 m | 0,946 m |
+
+Os 150 passos consecutivos por lado tiveram alinhamento e escrita. Os picos após a física coincidiram com os picos nos quadros apresentados. Não houve deslocamento em quadros sucessivos com o mesmo tempo de jogo após a primeira integração. O pior passo dos dois lados foi o primeiro. O critério experimental de pico de 1 m e P95 de 0,25 m passou para a trajetória posterior. A transição da imagem congelada falhou. A fila já contém posições do instante pausado quando a física retorna. Uma atualização anterior à liberação exige autenticar a posição de cada piloto e proteger as naves contra mudanças de controle ou colisão. A confirmação atual não concede essa permissão.
+
+Do segundo ao último passo, o maior erro foi de 0,155 m no host e 0,491 m no convidado. O próximo ajuste usa a velocidade de duas amostras idênticas do instante da pausa unicamente para calcular a posição prevista no primeiro passo. Não altera a velocidade de nenhuma nave. A proteção exige um passo de tempo desde a pausa, a mesma sessão, fluxo de posições e controle, os dois veículos em subida e divergência limitada. A aplicação continuada dessa mudança piorou as 149 medições seguintes na projeção linear do estágio superior. O [teste de posição](../tools/luna/time/SurfaceGuards/SurfaceTests.cs) passou em 5.823 verificações com os 32 cenários adicionais. Este ajuste ainda não estava no voo 159.
+
+Frenagem a 2.845,5 m do solo, descida a 307,06 m/s e contato vertical a −0,822 m/s. A nave pousada conservou 12 peças. As cinco restantes ficaram em órbita de 79,177 × 83,336 km. A gravação de ambos os pilotos usou o mesmo instante do jogo. O [teste de releitura](../tools/luna/time/ExitChecks/Test-Readback.ps1) conferiu as duas saídas, 17 peças e quatro baterias no disco e na primeira resposta de sincronização. O controle com recursos desatualizados foi rejeitado.
+
 ## Como conferir
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.
@@ -204,6 +254,8 @@ node --test tools/luna/tests/check-update.test.mjs tools/luna/tests/check-phase.
 node tools/luna/check-near.mjs $B110 $C2_110
 node tools/luna/check-update.mjs $B110 $C2_110
 node tools/luna/check-phase.mjs $B105 $C2_105 $B110 $C2_110
+node tools/luna/check-phase.mjs --through-16 $B159 $C2_159
+node tools/luna/check-repeat.mjs --round $network159
 pwsh -NoProfile -File tools/luna/time/SurfaceGuards/Test-Surface.ps1
 ```
 

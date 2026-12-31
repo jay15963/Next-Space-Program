@@ -1,0 +1,66 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {compare} from '../check-phase.mjs'
+
+const upper='a'.repeat(32),lower='b'.repeat(32)
+const ut=i=>(100+i/50).toFixed(9)
+function trace(role,scale=1,change=()=>{}){
+  const b=role==='B',session=b?'101001000000000001':'101001000000000003'
+  const pre=b?['0.001 GO id='+upper]:['0.001 REJOIN source=101001000000000002 id='+lower,
+    '0.002 ARMED 100 id='+lower+' n=12 own=NSP_KSPC upd=NSP_KSPC incident=7 warning=1 source=101001000000000002 session='+session]
+  const lines=[...pre,'1.100 PAIR START base='+ut(0)+' role='+role+' incident=7 warning=1 session='+session+' booster='+lower,
+    '1.120 RELIEF PROOF role='+role+' active=True incident=7 warning=1']
+  if(b)lines.push('1.200 cmd resume 7 1','1.201 QUEUED resume incident=7 warning=1 frames=3 role=B both=True')
+  lines.push('1.250 CLOCK 100 role='+role+' session='+session+' incident=0 warning=0')
+  for(let i=1;i<=750;i++){
+    for(const phase of ['pre','post'])for(const n of [5,12]){
+      const top=n===5,pilot=b===top,name=top?'NSP_KSPB':'NSP_KSPC'
+      const e=pilot?0:(top?1:-1)*i/100*scale
+      const owner=25000+(top?300+i*(i+1)/200:0)
+      const f={k:i,frame:20+i,phase,dt:'0.020000',role,id:top?upper:lower,n,root:n+100,
+        own:name,upd:name,loaded:'True',packed:'False',active:pilot?'True':'False',body:'Kerbin',
+        R:600000,h:owner,agl:owner-2,v:200,com:'0,0,'+owner,
+        pos:'0,0,'+(owner+e),phys:'0,0,'+(owner-3+e*0.5)}
+      change(f)
+      lines.push((2+i/50).toFixed(4)+' PAIR '+ut(i)+' '+Object.entries(f).map(([k,v])=>k+'='+v).join(' '))
+    }
+  }
+  lines.push('18.000 PAIR END ut='+ut(750)+' k=750 post=750 miss=0')
+  return lines.join('\n')
+}
+const B=trace('B'),C=trace('C')
+test('same tick, four dynamic metrics, signs and P95, without reuse of cached h or com',()=>{
+  const {flight:f}=compare([B,C])
+  assert.equal(f.dynamic,698)
+  assert.deepEqual(f.bodies.upperRoot.altitude,{max:7.5,at:15,signed:7.5,p95:7.16})
+  assert.equal(f.bodies.boosterPhys.altitude.signed,-3.75)
+  assert.equal(f.segments[0].roots.upperMinusOpening.max,0)
+  assert.equal(f.segments[0].roots.minusBoosterOpening,1)
+})
+test('independent windows and strictly common dynamic intervals',()=>{
+  const next=trace('C',.5,f=>{
+    if(f.k===100&&f.n===5){f.packed='True';f.phys='NA'}
+  })
+  const {common,next:n}=compare([B,C],[B,next])
+  assert.equal(n.complete,false)
+  assert.equal(common.n,697)
+  assert.deepEqual(common.windows,[[1.06,1.98],[2.02,15]])
+  assert.equal(common.upperRoot.altitude.deltaMax,-3.75)
+  assert.equal(common.boosterRoot.altitude.deltaMax,0)
+})
+test('absence before 1.06 stays visible, absence at 1.06 fails',()=>{
+  const unloaded=k=>trace('C',1,f=>{
+    if(f.k===k&&f.n===5){f.loaded='False';f.root=0;f.com=f.pos=f.phys='NA';f.packed='True'}
+  })
+  const {flight:f}=compare([B,unloaded(10)])
+  assert.equal(f.complete,true)
+  assert.equal(f.wholeFlight.complete,false)
+  assert.throws(()=>compare([B,unloaded(53)]),/Incomplete dynamic/)
+})
+test('rejects changed pilot, missing physical witness, failed reacquisition, and shifted UT',()=>{
+  const change=(k,v)=>trace('C',1,f=>{if(f.k===55&&f.phase==='post'&&f.n===12)f[k]=v})
+  assert.throws(()=>compare([B,change('own','unknown')]),/authority/)
+  assert.throws(()=>compare([B,change('phys','NA')]),/dynamic centre/)
+  assert.throws(()=>compare([B,C.replace('REJOIN source=101001000000000002','REJOIN source=101001000000000003')]),/Rejoin/)
+  assert.throws(()=>compare([B,C.replaceAll('PAIR 102.000000000','PAIR 102.000000001')]),/different post UT/)
+})

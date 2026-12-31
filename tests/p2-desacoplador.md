@@ -40,6 +40,41 @@ Em Relief72 a sonda do convidado enviou um único pedido extra pela rotina norma
 
 O corte da conexão ocorreu a 323,666 m e 103,382 kN. A pausa foi observada pelo host após 2,024 s e B pediu a retomada após 23,330 s de pausa observada. A compensação usou a amostra de 80 ms antes do corte, a 331,851 m. A recebeu os seis recursos e registrou empuxo de 103,181 kN a +1,06 s de jogo. A velocidade vertical de contato foi 0,823 m/s. O servidor guardou 12 peças em solo e cinco na órbita de 78,791 × 83,334 km. A diferença estimada de relógio no toque foi −0,007 s, com limites de −0,040 e +0,160 s. As 286 leituras comparáveis da janela não apresentaram lacuna acima de 500 ms. A paridade de estágio e carga elétrica continua pendente.
 
+## Primeiro passo do booster na atmosfera
+
+Em Relief77 repetimos o cadastro duplo e o perfil de atraso do 72. O segundo pacote chegou 201 ms depois do primeiro. O cliente vinculou as 17 peças da plataforma às instâncias carregadas. Não houve alteração no servidor, na regra de desaceleração por esfera de influência nem nos parâmetros de perda. As duas execuções usam o mesmo roteiro de teste, com temporização da simulação independente.
+
+O Luna consultava a existência de uma posição na fila para pular a inicialização da órbita física. Em seguida, a mesma condição permitia propagar parâmetros orbitais ainda sem uma posição aplicada. No teste de controle com a implementação anterior, essa combinação forneceu uma posição não finita à verificação do corpo dominante. Em 72 o registro do KSP mostrou um vetor não finito e eventos de Moho. Não havia medição da fila no quadro correspondente daquele voo.
+
+O cliente de 77 acompanha a réplica recém-separada em voo atmosférico. Até a aplicação de uma atualização válida, mantém o cálculo de posição e velocidade físicas e a verificação do corpo dominante pelo centro de massa. Verifica sessão, nave, piloto, raiz e instante de separação. Confere se é possível calcular a órbita a partir do par de vetores recebido antes de escrevê-lo. A opção de assumir a nave precisa de confirmação da primeira aplicação. Uma nave que nasceu em órbita continua pelo caminho anterior.
+
+Em C a fila já tinha dados quando o cliente inicializou a órbita na hora de jogo 129,983032 s. O raio era 625.408,43 m e a velocidade orbital 409,25 m/s. No passo seguinte, 20 ms depois, a verificação ainda usou a posição física e então registrou a primeira aplicação, com origem em 129,875803 s. O cliente recebeu as duas partes da separação e marcou o desacoplador gasto uma única vez. O encerramento da observação de réplica ocorreu depois da troca de foco.
+
+Não houve posição ou velocidade não finita nem progresso em Moho nos registros dos clientes. O primeiro dado aplicado veio de 60 ms de jogo depois da separação e precedeu a entrada do piloto em 3,40 s. O registro não identifica se o primeiro datagrama enfileirado forneceu essa atualização.
+
+| Medida em Relief77 | Observação |
+| --- | ---: |
+| Corte em C | 324,255 m de altura, −101,911 m/s e 103,370 kN |
+| Congelamento em C e observação da pausa em A | 0,841 e 1,999 s após o corte |
+| Amostra reconciliada ao assumir | 60 ms anterior ao corte, 330,390 m |
+| Intervalo até B pedir a retomada | 23,724 s |
+| Primeiro empuxo registrado em A | 103,216 kN a +1,06 s de jogo |
+| Contato | 0,817 m/s na vertical e 0,061 m/s na horizontal |
+| Órbita de B | 78,818 × 83,334 km |
+| Estado do desacoplador | 287 amostras em C e 47 em A sem reativação |
+| Desvio de relógio no contato | estimativa de +0,0015 s, limites de −0,200 a +0,020 s |
+
+O servidor preservou as 17 peças. A conferência da transferência de motor e desacoplador passou. Ainda há mudança do índice de estágio de 2 para 1 sem repetição da ação. O arquivo de A tinha 0,089 unidade de carga elétrica a mais que a última leitura de A. O de B tinha 0,098 a mais. A persistência desses saldos ainda precisa de comparação no mesmo instante. Por isso o auditor geral retorna 2. O caso de perda de autoridade antes da primeira posição ainda exige um ensaio próprio.
+
+Para reproduzir o teste de física, forneça as fontes locais do Luna e a saída da compilação experimental ao script. O modelo roda os métodos gerados e, como controle, os métodos anteriores do Luna. Não requer iniciar o jogo.
+
+```powershell
+pwsh -NoProfile -File tools/luna/Test-SplitOrbit.ps1 -LunaSource $luna -ClientBuild $build
+node tools/luna/check-orbit-queue.mjs --round $network
+```
+
+Para o verificador específico da fila, 0 significa que o risco e a recuperação foram observados, 1 indica falha e 2 indica que não foi possível comprovar a fila no instante necessário. Ele aceitou a 77 e recusou a 72.
+
 ## Reprodução
 
 Os registros de cada rodada ficam em `network/traces`, fora do repositório. Ao auditar uma rodada antiga sem esse diretório, os leitores usam a estrutura anterior. Se o arquivo de uma sonda faltar dentro de um arquivo de rodada existente, interromper a leitura. O sistema pode reutilizar o número de processo de outro teste.

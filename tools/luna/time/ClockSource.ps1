@@ -51,10 +51,18 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
         'OrbitDriver_UpdateOrbit.cs' {
             $mark='if (!driver.CheckDominantBody(driver.vessel.CoMD))'
             $arrival = 'if (__instance.vessel == null) return true;'
+            $queued='if ((VesselPositionSystem.Singleton.VesselHavePositionUpdatesQueued(driver.vessel.id) && driver.updateMode == OrbitDriver.UpdateMode.TRACK_Phys)'
+            $tracked='if (driver.vessel && driver.vessel.rootPart && driver.vessel.rootPart.rb)'
             @{
+                $queued = "var queued = VesselPositionSystem.Singleton.VesselHavePositionUpdatesQueued(driver.vessel.id);`n            var physical = LmpClient.Nsp.SplitOrbit.Physical(driver,queued);`n            if ((queued && !physical && driver.updateMode == OrbitDriver.UpdateMode.TRACK_Phys)"
+                $tracked = 'if (driver.vessel && driver.vessel.rootPart && driver.vessel.rootPart.rb && (!physical || LmpClient.Nsp.SplitOrbit.Center(driver.vessel)))'
                 $mark = 'if (!LmpClient.Nsp.SoiBoundary.Check(driver, driver.vessel.CoMD))'
                 $arrival = "$arrival`n            LmpClient.Nsp.LandingRecovery.HoldPhase(__instance);"
             }
+        }
+        'OrbitDriver_TrackRigidbody.cs' {
+            $queued='VesselPositionSystem.Singleton.VesselHavePositionUpdatesQueued(driver.vessel.id)'
+            @{ $queued = "LmpClient.Nsp.SplitOrbit.Defer(driver,refBody,updateUT,$queued)" }
         }
         'VesselProtoEvents.cs' {
             # During takeover the universe already has this craft. The packed
@@ -82,7 +90,13 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $apply='SetVesselPositionAndRotation(vessel, position, rotation);'
             $surface='vessel.Splashed = percentage < 0.5 ? update.Splashed : target.Splashed;'
             $align='LmpClient.Nsp.SurfaceReplica.Align(vessel, update, target, lerpedBody, percentage, TimeSyncSystem.UniversalTime, ref position);'
+            $write='vessel.orbit.UpdateFromStateVectors(lerpedPos, lerpedVel, lerpedBody, TimeSyncSystem.UniversalTime);'
+            $done='vessel.protoVessel.UpdatePositionValues(vessel);'
             @{
+                'ApplyOrbitInterpolation(vessel, update, target, lerpedBody, percentage);' = 'if (!ApplyOrbitInterpolation(vessel, update, target, lerpedBody, percentage)) return;'
+                'private static void ApplyOrbitInterpolation(' = 'private static bool ApplyOrbitInterpolation('
+                $write = "if (!LmpClient.Nsp.SplitOrbit.Allow(vessel,target,lerpedBody,lerpedPos,lerpedVel,TimeSyncSystem.UniversalTime)) return false;`n            $write`n            return true;"
+                $done = "$done`n            LmpClient.Nsp.SplitOrbit.Applied(vessel,target);"
                 $mark = "$guard`n            $swap`n            $mark"
                 'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
                 $surface = "$surface`n            LmpClient.Nsp.FarSurface.Position(vessel, percentage < 0.5 ? update : target);"
@@ -173,7 +187,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             @{
                 $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    var splitProof = LmpClient.Nsp.SpentDecoupler.Begin(vessel, protoPart.partRef, PartFlightId, NewVesselId, GameTime);`n                    $begin"
                 $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
-                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    splitProof?.Separated(protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);"
+                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    splitProof?.Separated(protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitOrbit.Begin(vessel,protoPart.partRef.vessel,GameTime);"
                 $end = "} finally {`n                    $end"
                 $last = "$last`n                    }"
             }

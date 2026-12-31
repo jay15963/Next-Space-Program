@@ -173,6 +173,11 @@ namespace LmpClient.Nsp
         public static double SecondsSinceFrame=0;
     }
     static class FlightChannel { public static bool owned=false; public static bool Own(Guid id)=>owned; }
+    static class SplitOrbit
+    {
+        internal static Vessel blocked;
+        internal static bool Ready(Vessel v) => v != blocked;
+    }
     static class FlightKeys
     {
         public static Guid Joined=Guid.Empty;

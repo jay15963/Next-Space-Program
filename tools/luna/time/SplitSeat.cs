@@ -135,7 +135,7 @@ namespace LmpClient.Nsp
                 string.IsNullOrEmpty(LockSystem.LockQuery.GetUpdateLockOwner(child.id))) return false;
             var active = FlightGlobals.ActiveVessel;
             if (active == null || active.id != parent || active.packed ||
-                ahead.Contains(parent) || ahead.Contains(child.id) ||
+                ahead.Contains(parent) || ahead.Contains(child.id) || !SplitOrbit.Ready(child) ||
                 active.parts.Count + child.parts.Count > before.Count) return false;
             bool command = false;
             foreach (var p in child.parts)

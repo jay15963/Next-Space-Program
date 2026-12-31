@@ -76,6 +76,12 @@ public static class SplitTests
         SplitSeat.SetAhead(a.id,true);
         Check(!split.Take(b.id),"future parent");
         SplitSeat.ClearAhead();
+        SplitOrbit.blocked=b;
+        Check(!split.Eligible(b) && !split.Take(b.id) && !split.Waiting &&
+              FlightGlobals.ActiveVessel==a && FlightKeys.Joined==a.id,"pending physical orbit");
+        SplitOrbit.blocked=a;
+        Check(split.Eligible(b),"other vessel may wait independently");
+        SplitOrbit.blocked=null;
         Check(split.Eligible(b),"valid split");
         ClockClient.Paused=true;
         Check(!split.Take(b.id),"paused");

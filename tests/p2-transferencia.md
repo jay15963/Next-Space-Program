@@ -107,6 +107,44 @@ O cliente 121 mantém a proteção após 15 s se uma posição já foi rejeitada
 
 Foram aprovadas 469 verificações da réplica, 518 testes em Node e as verificações de relógio, controles, separação, acoplagem simulada, painel e retomada. A recompilação de controle reproduziu o cliente anterior. Esses resultados ainda não demonstram que o cliente 121 corrigiu a trajetória no jogo.
 
+## Rotação do planeta e transferência do estágio
+
+Nos voos 123 e 127 o convidado perdeu a conexão na subida, cerca de 4,5 s depois de assumir o booster. Cada voo usou duas cópias locais. O convidado voltou por outro processo do jogo e a simulação só continuou com a confirmação dos pilotos e a ordem de retomada. São ensaios diferentes do corte durante a frenagem do [voo 98](p2-retorno-dupla.md).
+
+| Medida | 123 | 127 |
+| --- | ---: | ---: |
+| Isolamento do convidado | 60,244 s | 60,201 s |
+| Corte até pausa observada no host | 2,104 s | 1,819 s |
+| Tempo em pausa no host | cerca de 103 s | cerca de 108 s |
+| Impactos do jato no host / convidado | 21 / 0 | 28 / 0 |
+| Maior diferença lateral entre as raízes do booster até +1,06 s | 502,943 m | 0,012 m |
+| Maior distância entre as posições físicas da nave superior de +1,06 a +15 s | 8,630 m | 0,049 m |
+| Mesma medida no booster | 0,027 m | 0,031 m |
+| Velocidade vertical no toque | −0,821 m/s | −0,817 m/s |
+| Periastro × apoastro | 78,799 × 83,334 km | 78,792 × 83,334 km |
+
+No 123, a última posição antes da pausa e o instante congelado diferiam em 2,744 s. O deslocamento previsto pela rotação de Kerbin foi de 502,846 m. A correção de até 300 m recusou o caso. No host o booster mudou 503,259 m na horizontal entre os passos 22 e 23. A falta de pareamento também adiantou a nave superior em um passo de física na réplica. Ao descontar um passo de movimento relativo, o resíduo ficou abaixo de 5 cm.
+
+O cliente 126 exige uma segunda nave independente para aceitar uma correção maior. Verifica se as duas órbitas ainda estão sem física ativa, se o sinal e o tempo estimado coincidem e se a distância restante é pequena. O limite é de 560 m, 0,0009 rad e 3 s. No 127 bastou o caminho original de 14,167 m, com resíduo de 0,14 mm. Esse voo não exercitou a faixa ampliada.
+
+Os dois voos tinham 698 passos comuns na janela dinâmica e 749 dos 750 passos esperados desde o começo, sem cobertura completa dos quadros. A conferência após fechar o jogo aprovou as 17 peças e as quatro baterias nos dois ensaios. As sondas não observaram um pacote de posição integralmente duplicado. A verificação desse caso continua restrita aos testes de código.
+
+### Quem recebe o impacto
+
+No 123 o host ainda escrevia a física quando o jato atingiu o booster. No 127 os 28 impactos ocorreram depois da troca, somente na réplica do host. O primeiro instante observado com folga geométrica nas duas fases do passo ocorreu 1,433 s depois da troca. Mesmo com as duas naves intactas, o destino do impulso e do calor não ficou comprovado. A transferência com confirmação da leitura do estado físico tem 641 verificações em um [modelo isolado](../tools/luna/tests/Handoff/README.md). Falta integrar o protocolo ao jogo e testar colisão, tempo e autoridade sem duplicar efeitos.
+
+### Estágio do booster
+
+No 123 o jogo reorganizou o índice de estágio de 2 para 1 ao selecionar o booster. Uma mensagem ainda válida do escritor anterior devolveu o índice a 2 antes de o convidado receber o controle. Não houve ignição. O [cliente 129](../tools/luna/time/StageHandoff.cs) preserva o índice local já reorganizado somente se reconhecer a mesma separação, o mesmo escritor, o desacoplador gasto, o motor desligado e a configuração de dois estágios durante a troca. A janela é de até 2 s a 1×. O restante da atualização continua no caminho do Luna. A execução da classe de atualização gerada reproduziu a falha anterior e passou em 192 verificações com a proteção.
+
+### Segunda pausa inesperada no voo 130
+
+No cliente 129 a primeira troca preservou o estágio 1. O monitor confirmou a reorganização, mas o pacote concorrente com o índice 2 não chegou nessa rodada. O host registrou 28 impactos do jato na réplica após a troca. O convidado não registrou impacto. O auditor de geometria recusou a janela completa porque a pausa caiu antes do último passo e houve uma mudança de tempo de 0,660 s.
+
+O teste limitou a cadência dos dois clientes entre a troca e o corte. Foram 29 esperas por cliente, sem gravar o tempo do jogo. O salto de relógio no host foi de 0,640 s, abaixo do alvo de 1,75 a 2,95 s. O corte ocorreu a 27.749 m do terreno, 4,502 s após a troca. O host entrou em pausa em 2,109 s. O isolamento durou 60,165 s. Na volta, a posição foi corrigida em 117,177 m, com resíduo de 1,16 mm, no caminho de pequena rotação. O convidado aplicou os seis registros de recursos uma vez e recebeu os dois controles.
+
+Depois da retomada a ponte do convidado registrou até 1,816 s de espera. O relógio voltou a pausar com o convidado ainda conectado. A automação rejeitou a autorização anterior e exigiu outra sessão mesmo para quem permanecia no voo. O painel do jogo tem um caminho de confirmação em voo que a sonda ainda não exercita. A auditoria de retomada recusou o segundo incidente. O ensaio terminou em pausa, sem pouso nem órbita confirmados. O servidor também guardou o motor como habilitado, embora o convidado o visse desligado no corte. Isso não demonstra empuxo nem consumo adicional.
+
 ## Como conferir
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.

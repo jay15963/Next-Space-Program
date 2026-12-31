@@ -50,6 +50,8 @@ node tools/luna/check-relief.mjs --round $network --through final
 node tools/luna/replay-relief.mjs $network
 ```
 
+Para a rodada com o segundo pedido de sincronização, execute também `node tools/luna/check-registration.mjs --round $network`. O comando verifica o instante do pedido, a resposta, a substituição efetiva da nave, as correspondências por peça, os dois recebimentos e o estado do menu. Qualquer vetor de posição ou velocidade não finito e qualquer progresso em Moho invalidam este ensaio restrito a Kerbin. O verificador recusa a rodada 72 e mostra o que falhou em cada etapa.
+
 O auditor geral devolve 1 se faltar a cobertura da nave, como em Relief61. O verificador da peça pode ser executado isoladamente para localizar a causa mesmo se uma etapa anterior falhar.
 
 ```js

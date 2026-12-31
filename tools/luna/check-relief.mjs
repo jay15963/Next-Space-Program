@@ -12,6 +12,7 @@ export {trace,inventory,layouts,localFreeze,checkSnapshot}
 
 import {stageRows,transitions} from './stages.mjs'
 import {auditSpent} from './spent-audit.mjs'
+import {orbitFailures} from './check-registration.mjs'
 const owner=(x,role,id)=>x?.id===id && x.own===name(role)&&x.upd===name(role)&&x.spec==='False'&&x.loaded==='True'
 const control=(m,role,id)=>m?.short===id.slice(0,8)&&m.owners===name(role)+'/'+name(role)&&m.spec==='False'&&m.fi==='True'&&+m.n===count[role]
 
@@ -461,8 +462,10 @@ export function finish(ctx,data){
   result.chargeParity=Object.values(result.saved).every(x=>close(x.charge,x.lastObservedCharge,2e-8))
   result.handoffParity=handoffParity(result.stages)
   const {A,B,C}=src
-  result.spent=auditSpent({A:A.text,B:B.text,C:C.text,logs:{A:A.log,B:B.log,C:C.log}})
-  result.approved=result.spent.ok&&result.handoffParity&&result.stageParity&&result.chargeParity&&result.stages.valid&&result.stages.launched&&
+  const logs={A:A.log,B:B.log,C:C.log}
+  result.spent=auditSpent({A:A.text,B:B.text,C:C.text,logs})
+  result.orbitIssues=orbitFailures(logs)
+  result.approved=result.orbitIssues.length===0&&result.spent.ok&&result.handoffParity&&result.stageParity&&result.chargeParity&&result.stages.valid&&result.stages.launched&&
     result.stages.boosterStages.length===0&&!!result.stages.firstLoaded
   result.exitUT=+end.ut
 }
@@ -485,6 +488,6 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     const result=verify(readRound(path),step)
     console.log(JSON.stringify(result,null,2))
     if(!result.complete)console.log('PARTIAL ONLY: final acceptance pending')
-    else if(!result.approved){console.error('FLIGHT OBSERVED: staging, spent decoupler, instrumentation or charge unresolved');process.exitCode=2}
+    else if(!result.approved){console.error('FLIGHT OBSERVED: orbital data, staging, spent decoupler, instrumentation or charge unresolved');process.exitCode=2}
   }catch(e){console.error('INCOMPLETE OR FAILED: '+e.message);process.exitCode=1}
 }

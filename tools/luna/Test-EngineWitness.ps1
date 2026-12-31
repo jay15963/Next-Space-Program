@@ -20,7 +20,7 @@ foreach($h in $hooks.GetEnumerator()){
 $files=@(
     'time/SplitSeat.cs','time/SpentDecoupler.cs','time/SpentOrigin.cs','time/StageHandoff.cs',
     'time/EngineWitness.cs','time/EngineHandoff.cs','tests/SplitStubs.cs','tests/EngineWitnessStubs.cs',
-    'tests/SplitTests.cs','tests/SpentTests.cs','tests/OriginTests.cs','tests/EngineWitnessTests.cs'
+    'tests/SplitTests.cs','tests/SpentTests.cs','tests/OriginTests.cs','tests/EngineWitnessTests.cs','tests/InventoryTests.cs'
 )
 $parts=foreach($file in $files){
     $code=[IO.File]::ReadAllText((Join-Path $PSScriptRoot $file))
@@ -31,3 +31,4 @@ foreach($file in 'lab.test','nsp-spent.trace'){
     New-Item -ItemType File -Path (Join-Path $Output $file) | Out-Null
 }
 [EngineFixture.SpentTests]::Engine($Output)
+[EngineFixture.SpentTests]::InventoryEcho($Output)

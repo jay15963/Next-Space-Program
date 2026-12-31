@@ -20,6 +20,8 @@ namespace LmpClient.Nsp
         private readonly HashSet<uint> lower = new HashSet<uint>();
         private HashSet<uint> childIds, parentIds;
         private Dictionary<uint,uint> driftOwners;
+        private Dictionary<uint,uint> childOwners, inventoryOwners;
+        private ChildShape acceptedShape;
         private Guid parentId, childId;
         private Vessel parent, child;
         private Part root;
@@ -186,6 +188,7 @@ namespace LmpClient.Nsp
             private readonly string reason;
             private readonly object token = new object();
             private Pair[] pairs;
+            internal ChildShape Shape;
             private bool finished;
 
             internal static Packet Open(Guid id, double time, bool force, string reason)
@@ -244,7 +247,11 @@ namespace LmpClient.Nsp
                 if (cut == null || cut.flightID != original[rootIndex].Flight)
                     { Reject("proto.raw-root"); return; }
                 pairs=original;
-                if (child) w.engine?.Capture(nodes);
+                if (child)
+                {
+                    Shape = new ChildShape(raw,nodes);
+                    if (time != 0) w.engine?.Capture(nodes);
+                }
             }
 
             internal bool Matches(int index,uint flight,uint original)
@@ -271,7 +278,63 @@ namespace LmpClient.Nsp
             }
         }
 
-        private string CheckWire(ProtoVessel proto, bool isChild, Packet packet, bool drift)
+        // The periodic inventory reply has no event time or reason. It
+        // cannot stand in for either side of a split. Recognize one copy
+        // of the child only after its timestamped image was validated.
+        // Snapshot values, never references to Luna's recycled ConfigNodes.
+        internal sealed class ChildShape
+        {
+            private readonly List<string> fields = new List<string>();
+            private bool complete = true;
+            internal void Count(int n) => fields.Add(n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            private void Add(ConfigNode node, params string[] keys)
+            {
+                foreach (var key in keys)
+                {
+                    var values = node.GetValues(key);
+                    if (values == null) { complete=false; return; }
+                    Count(values.Length);
+                    fields.AddRange(values);
+                }
+            }
+
+            internal ChildShape(ConfigNode vessel, ConfigNode[] nodes)
+            {
+                Add(vessel,"root","stg","type","sit");
+                foreach (var p in nodes)
+                {
+                    Add(p,"uid","persistentId","name","parent","attN","srfN","istg","dstg","sqor","sepI");
+                    var modules = p.GetNodes("MODULE");
+                    if (modules == null) { complete=false; return; }
+                    Count(modules.Length);
+                    foreach (var m in modules)
+                    {
+                        var names = m?.GetValues("name");
+                        AddModule(names != null && names.Length == 1 ? names[0] : null,m);
+                    }
+                }
+            }
+
+            internal void AddModule(string name, ConfigNode data)
+            {
+                if (string.IsNullOrEmpty(name) || data == null) { complete=false; return; }
+                fields.Add(name);
+                if (name == "ModuleDecouple" || name == "ModuleAnchoredDecoupler")
+                    Add(data,"isDecoupled","stagingEnabled");
+                if (name == "ModuleEngines" || name == "ModuleEnginesFX")
+                    Add(data,"EngineIgnited","engineShutdown","flameout","stagingEnabled","thrustPercentage");
+            }
+
+            internal bool Same(ChildShape other)
+            {
+                if (!complete || other == null || !other.complete || fields.Count != other.fields.Count) return false;
+                for (int i=0;i<fields.Count;i++)
+                    if (fields[i] != other.fields[i]) return false;
+                return true;
+            }
+        }
+
+        private string CheckWire(ProtoVessel proto, bool isChild, Packet packet, bool drift, bool inventory = false)
         {
             var list = proto?.protoPartSnapshots;
             if (list == null || list.Count != Count(isChild) ||
@@ -283,7 +346,7 @@ namespace LmpClient.Nsp
             var known = new HashSet<uint>(persistent.Values);
             known.UnionWith(wire.Values);
             int index=0, remapped=0;
-            bool spent = false;
+            bool spent = false, staged = false, disabled = false;
             foreach (var p in list)
             {
                 if (p == null || !seen.Add(p.flightID) || !parts.ContainsKey(p.flightID) ||
@@ -294,6 +357,16 @@ namespace LmpClient.Nsp
                 // A later snapshot may never reuse one for a different part.
                 if (driftOwners != null && driftOwners.TryGetValue(p.persistentId,out var ownerId) &&
                     ownerId != p.flightID) return "proto.remapped-drift";
+                if ((childOwners != null && childOwners.TryGetValue(p.persistentId,out var canonicalId) &&
+                     canonicalId != p.flightID) ||
+                    (inventoryOwners != null && inventoryOwners.TryGetValue(p.persistentId,out var syncId) &&
+                     syncId != p.flightID)) return "proto.remapped-inventory";
+                if (isChild)
+                {
+                    // Include reconstructed module state after validation.
+                    packet.Shape.Count(p.modules.Count);
+                    foreach (var m in p.modules) packet.Shape.AddModule(m?.moduleName,m?.moduleValues);
+                }
                 if (wire[p.flightID] != p.persistentId)
                 {
                     if (known.Contains(p.persistentId)) return "proto.remapped-alias";
@@ -314,10 +387,10 @@ namespace LmpClient.Nsp
                     // clears stagingEnabled on its next LateUpdate. The
                     // validated child packet can describe either frame.
                     var stage = m.moduleValues.GetValues("stagingEnabled");
-                    stageWitness = stage != null && stage.Length == 1 &&
+                    staged = stage != null && stage.Length == 1 &&
                         bool.TryParse(stage[0], out _);
-                    disabledWitness = stageWitness && bool.TryParse(stage[0],out var enabled) && !enabled;
-                    Trace("wire staging=" + (stageWitness ? stage[0] : "unknown"));
+                    disabled = staged && bool.TryParse(stage[0],out var enabled) && !enabled;
+                    Trace("wire staging=" + (staged ? stage[0] : "unknown"));
                 }
             }
             if (spent != isChild) return "module.missing";
@@ -330,7 +403,24 @@ namespace LmpClient.Nsp
                 driftOwners = new Dictionary<uint,uint>();
                 foreach (var p in list) driftOwners.Add(p.persistentId,p.flightID);
             }
-            else if (isChild) childIds = used;
+            else if (isChild)
+            {
+                if (inventory || inventoryOwners != null)
+                    if (acceptedShape == null || !acceptedShape.Same(packet.Shape) ||
+                        stageWitness != staged || disabledWitness != disabled) return "inventory.shape";
+                var owners = new Dictionary<uint,uint>();
+                foreach (var p in list) owners.Add(p.persistentId,p.flightID);
+                if (inventory)
+                {
+                    inventoryOwners = owners;
+                    return null;
+                }
+                childOwners = owners;
+                childIds = used;
+                acceptedShape = packet.Shape;
+                stageWitness = staged;
+                disabledWitness = disabled;
+            }
             else parentIds = used;
             if (remapped > 0) Trace($"validated remaps count={remapped}");
             return null;
@@ -350,6 +440,15 @@ namespace LmpClient.Nsp
                 (other < 0 || (childPacket ? time <= other : other <= time));
             var why = w.Both();
             if (why != null) { Reject(why); return; }
+            if (childPacket && time == 0 && !force && string.IsNullOrEmpty(reason) &&
+                prior >= w.splitTime && w.inventoryOwners == null &&
+                Planetarium.GetUniversalTime() <= w.splitTime + 2)
+            {
+                why = w.CheckWire(proto,true,packet,false,true);
+                if (why != null) { Reject(why + " inventory"); return; }
+                Trace("verified child inventory copy");
+                return;
+            }
             if (!ordered) { Reject("order.pair"); return; }
             if (!(time >= w.splitTime && time <= w.splitTime+2 && time <= Planetarium.GetUniversalTime()))
                 { Reject("time.proto"); return; }

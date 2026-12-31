@@ -306,6 +306,21 @@ function summary(rows,role){
     movementAtPeak:p?{previous:prev?.i===p.i-1?round(p.pilot-prev.pilot):null,
       next:next?.i===p.i+1?round(next.pilot-p.pilot):null}:null}
 }
+// Relative vertical motion in the first complete 20 ms steps after +1 s.
+// Keep the two representations separate. Never bridge an unloaded tick or
+// substitute stored centres for physical ones on a packed vessel.
+function transition(rows,field){
+  const moves=[]
+  for(let j=1;j<rows.length;j++){
+    const r=rows[j],prev=rows[j-1]
+    if(r.i<51 || r.i>62 || prev.i!==r.i-1)continue
+    const B=r.gap.B[field]-prev.gap.B[field],C=r.gap.C[field]-prev.gap.C[field]
+    moves.push({i:r.i,at:r.at,from:prev.at/1e9,to:r.at/1e9,B:round(B),C:round(C),difference:round(C-B)})
+  }
+  return {complete:moves.length===12,steps:moves.length,
+    release:moves.find(m=>m.i===53)??null,
+    guest:peak(moves,m=>m.C),disagreement:peak(moves,m=>m.difference)}
+}
 export function measure(bText,cText){
   const resume=auditResume(bText,cText)
   if(!resume.valid) return {resume,coverage:{complete:false,expected:count,post:0,pre:0}}
@@ -340,11 +355,13 @@ export function measure(bText,cText){
       }
     } else issue('incomplete or unmatched pre',i)
     const dist=r=>delta(r[5].com,r[12].com,r[5].R).distance
-    rows.push({at:x.at,i,B:screen(x,y,12),C:screen(y,x,5),separation:dist(x)-dist(y)})
+    const gap=r=>({centres:r[5].com[2]-r[12].com[2],roots:r[5].pos[2]-r[12].pos[2]})
+    rows.push({at:x.at,i,B:screen(x,y,12),C:screen(y,x,5),separation:dist(x)-dist(y),gap:{B:gap(x),C:gap(y)}})
   }
   return {resume,coverage:{complete:rows.length===count && !Object.keys(issues).length,expected:count,
       post:rows.length,pre:preRows.length,first:rows[0]?.at/1e9||null,last:rows.at(-1)?.at/1e9||null,issues},
     timing:{B:timing(b.post),C:timing(c.post)},
+    transition:{centres:transition(rows,'centres'),roots:transition(rows,'roots')},
     post:{B:summary(rows,'B'),C:summary(rows,'C'),separationDifference:peak(rows,r=>r.separation)},
     pre:{B:peak(preRows,r=>r.B),C:peak(preRows,r=>r.C)},
     phaseChange:{equalUt:steps.filter(s=>!s.dt).length,oneTick:steps.filter(s=>s.dt>0).length,

@@ -191,7 +191,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
             $stamp='var protoVessel = vesselProto.CreateProtoVessel();'
             $validated='VesselsUnableToLoad.Remove(vesselId);'
             @{
-                $consume = "if (existingVessel == null && LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto)) continue;`n                    $consume"
+                $consume = "if (existingVessel == null ? LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto) : LmpClient.Nsp.SplitSeat.WaitForParentSplit(existingVessel,vesselProto)) continue;`n                    $consume"
                 $stamp = "using var splitPacket = LmpClient.Nsp.SpentDecoupler.Packet.Open(vesselProto.VesselId, vesselProto.GameTime, vesselProto.ForceReload, vesselProto.SplitReason);`n                    var origin = willUseProtoSwap ? LmpClient.Nsp.SpentOrigin.Open(existingVessel,vesselProto.GameTime,vesselProto.SplitReason) : null;`n                    var protoVessel = vesselProto.CreateProtoVessel(splitPacket,origin);"
                 $validated = "$validated`n                    splitPacket?.Accept(protoVessel);"
                 'VesselSyncDiagnostics.LogProtoSwapped(vesselId, SafeName(protoVessel),' = "origin?.Swapped(existingVessel,protoVessel);`n                            VesselSyncDiagnostics.LogProtoSwapped(vesselId, SafeName(protoVessel),"

@@ -169,7 +169,14 @@ namespace LmpClient.Systems.Lock
 }
 namespace LmpClient.Systems.VesselProtoSys
 {
-    class VesselProto { public Guid VesselId=Guid.NewGuid(); public byte[] RawData=new byte[0]; public int NumBytes=0; }
+    class VesselProto {
+        public Guid VesselId=Guid.NewGuid();
+        public byte[] RawData=new byte[0];
+        public int NumBytes=0;
+        public bool ForceReload=false;
+        public double GameTime=0;
+        public string SplitReason=null;
+    }
 }
 namespace LmpClient.Extensions
 {

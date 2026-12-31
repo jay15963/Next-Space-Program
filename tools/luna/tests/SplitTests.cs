@@ -12,6 +12,76 @@ public static class SplitTests
         if (!ok) throw new InvalidOperationException(name);
     }
 
+    private static void ParentOrder(Vessel v)
+    {
+        var packet = new VesselProto { VesselId=v.id, GameTime=Planetarium.ut-.005,
+            RawData=new byte[1], NumBytes=1, SplitReason="Part count drift (active vessel)" };
+        bool Wait() => SplitSeat.WaitForParentSplit(v,packet);
+        Node.parts=new[]{new Node{uid="1"},new Node{uid="2"}};
+        float start=UnityEngine.Time.realtimeSinceStartup;
+        Check(Wait(),"defer shrinking parent with original root");
+        UnityEngine.Time.realtimeSinceStartup=start+.24f;
+        Check(Wait(),"preserve FIFO while decouple pending");
+        UnityEngine.Time.realtimeSinceStartup=start+.25f;
+        Check(!Wait() && !Wait(),"expired hold must not renew during the same tick");
+        UnityEngine.Time.realtimeSinceStartup=start+.4f;
+        Check(!Wait(),"expired hold cannot restart");
+        SplitSeat.ClearAhead();
+        UnityEngine.Time.realtimeSinceStartup=start;
+        packet.SplitReason="Part decoupled";
+        Check(Wait(),"canonical parent can lead event");
+        ClockClient.Current.Revision++;
+        Check(!Wait(),"new clock revision");
+        ClockClient.Current.Revision--;
+        LockSystem.LockQuery.control=LockSystem.LockQuery.update="C";
+        Check(!Wait(),"owner changed");
+        LockSystem.LockQuery.control="A";
+        Check(!Wait(),"partial handoff");
+        LockSystem.LockQuery.control=LockSystem.LockQuery.update="B";
+        Check(!Wait(),"local parent");
+        LockSystem.LockQuery.control=LockSystem.LockQuery.update="A";
+        ClockClient.Paused=true;
+        Check(!Wait(),"emergency");
+        ClockClient.Paused=false;
+        ClockClient.Warping=true;
+        Check(!Wait(),"warp");
+        ClockClient.Warping=false;
+        ClockClient.SecondsSinceFrame=1;
+        Check(!Wait(),"stale clock");
+        ClockClient.SecondsSinceFrame=0;
+        VesselCommon.IsSpectating=false;
+        Check(!Wait(),"only spectator");
+        VesselCommon.IsSpectating=true;
+        FlightKeys.Crew=1;
+        Check(!Wait(),"solo flight");
+        FlightKeys.Crew=2;
+        packet.ForceReload=true;
+        Check(!Wait(),"forced load follows Luna");
+        packet.ForceReload=false;
+        packet.SplitReason="";
+        Check(!Wait(),"inventory");
+        packet.SplitReason="Part decoupled";
+        packet.NumBytes=2;
+        Check(!Wait(),"length");
+        packet.NumBytes=1;
+        packet.GameTime=Planetarium.ut-1;
+        Check(!Wait(),"old event");
+        packet.GameTime=Planetarium.ut+.01;
+        Check(!Wait(),"future event");
+        packet.GameTime=Planetarium.ut;
+        foreach (var uid in new[]{"0","1","999",null,"bad"}) {
+            Node.parts[1].uid=uid;
+            Check(!Wait(),"invalid or repeated uid");
+        }
+        Node.parts[0].uid="3"; Node.parts[1].uid="4";
+        Check(!Wait(),"missing root");
+        Node.parts=new[]{new Node{uid="1"},new Node{uid="2"},new Node{uid="3"},new Node{uid="4"}};
+        Check(!Wait(),"unchanged assembly");
+        Node.parts=new[]{new Node{uid="1"},new Node{uid="2"}};
+        Check(Wait() && v.parts.Count==4 && v.currentStage==2,"no side effects");
+        SplitSeat.ClearAhead();
+    }
+
     public static int Main()
     {
         var parent=new Vessel();
@@ -56,6 +126,7 @@ public static class SplitTests
         a.Add(1,true,0); a.Add(2,false,1); a.Add(3,true,2); a.Add(4,false,3);
         FlightKeys.Joined=a.id;
         split.Tick(20);
+        ParentOrder(a);
         Node.parts=new[]{ new Node{uid="3"},new Node{uid="4"} };
         Check(SplitSeat.WaitForSplit(packet),"the child arrived before separation");
         Node.parts[0].uid="99";

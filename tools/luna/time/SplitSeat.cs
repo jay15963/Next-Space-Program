@@ -17,7 +17,11 @@ namespace LmpClient.Nsp
             if (value) ahead.Add(id);
             else ahead.Remove(id);
         }
-        internal static void ClearAhead() => ahead.Clear();
+        internal static void ClearAhead()
+        {
+            ahead.Clear();
+            parentWait = null;
+        }
 
         private readonly HashSet<uint> before = new HashSet<uint>();
         private Guid parent, taking;
@@ -44,6 +48,80 @@ namespace LmpClient.Nsp
                 if (p != null && p.flightID != 0) local.Add(p.flightID);
             foreach (var p in list)
                 if (!uint.TryParse(p.GetValue("uid"),out var id) || !local.Remove(id)) return false;
+            return true;
+        }
+
+        // A count-drift proto and the decouple event can both become due
+        // before the same Update. Replacing the parent first deletes the
+        // decoupler that the event needs. Keep the FIFO head in Luna for a
+        // bounded grace period. Never synthesize a split or grant a seat.
+        private sealed class ParentWait
+        {
+            internal Guid Id;
+            internal long Session, Revision;
+            internal double Stamp;
+            internal float Started;
+            internal string Owner;
+            internal uint Root;
+            internal int Parts;
+        }
+        private static ParentWait parentWait;
+
+        internal static bool WaitForParentSplit(Vessel v,
+            LmpClient.Systems.VesselProtoSys.VesselProto incoming)
+        {
+            if (incoming == null || incoming.ForceReload || incoming.RawData == null ||
+                incoming.NumBytes <= 0 || incoming.NumBytes > incoming.RawData.Length ||
+                (incoming.SplitReason != "Part count drift (active vessel)" &&
+                 incoming.SplitReason != "Part decoupled") ||
+                !ClockClient.HasClock || ClockClient.Paused || ClockClient.Warping ||
+                ClockClient.Current.Session <= 0 || ClockClient.Current.Rate != 1 ||
+                !(ClockClient.SecondsSinceFrame >= 0 && ClockClient.SecondsSinceFrame < 1) ||
+                !HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || !VesselCommon.IsSpectating ||
+                v == null || !ReferenceEquals(v,FlightGlobals.ActiveVessel) || !v.loaded || v.packed ||
+                v.isEVA || v.state == Vessel.State.DEAD || v.situation != Vessel.Situations.FLYING ||
+                v.id == Guid.Empty || v.id != incoming.VesselId || FlightKeys.Joined != v.id ||
+                FlightKeys.Crew < 2 || v.rootPart == null || v.parts == null || v.parts.Count < 2)
+                return false;
+
+            double age = Planetarium.GetUniversalTime() - incoming.GameTime;
+            if (!(incoming.GameTime > 0 && age >= 0 && age < 1)) return false;
+            var owner = LockSystem.LockQuery.GetControlLockOwner(v.id);
+            if (string.IsNullOrEmpty(owner) ||
+                owner == LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName ||
+                owner != LockSystem.LockQuery.GetUpdateLockOwner(v.id)) return false;
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            var previous = parentWait;
+            var clock = ClockClient.Current;
+            bool same = previous != null && previous.Id == v.id && previous.Stamp == incoming.GameTime &&
+                previous.Session == clock.Session;
+            if (same && (!(now >= previous.Started && now - previous.Started < .25f) ||
+                previous.Owner != owner || previous.Revision != clock.Revision ||
+                previous.Root != v.rootPart.flightID || previous.Parts != v.parts.Count)) return false;
+
+            // Recheck the live partition. Only a strict subset containing
+            // the root can be the surviving parent. Keep no pooled data.
+            var node = incoming.RawData.DeserializeToConfigNode(incoming.NumBytes);
+            var list = node?.GetNodes("PART");
+            if (list == null || list.Length == 0 || list.Length >= v.parts.Count) return false;
+            var local = new HashSet<uint>();
+            foreach (var p in v.parts)
+                if (p == null || p.vessel != v || p.flightID == 0 || !local.Add(p.flightID)) return false;
+            bool root = false;
+            foreach (var part in list)
+            {
+                if (part == null || !uint.TryParse(part.GetValue("uid"),out var uid) ||
+                    !local.Remove(uid)) return false;
+                if (uid == v.rootPart.flightID) root = true;
+            }
+            if (!root) return false;
+            if (!same)
+            {
+                parentWait = new ParentWait { Id=v.id, Stamp=incoming.GameTime, Started=now,
+                    Session=clock.Session, Revision=clock.Revision, Owner=owner,
+                    Root=v.rootPart.flightID, Parts=v.parts.Count };
+                LunaLog.Log($"NSP waiting for split before parent reload {v.parts.Count}->{list.Length}");
+            }
             return true;
         }
 

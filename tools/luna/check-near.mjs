@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 
-const tick=20_000_000, count=750, rad=Math.PI/180
+const tick=20_000_000, rad=Math.PI/180
 const guid=/^[0-9a-f]{32}$/i, positive=/^[1-9]\d*$/
 const round=x=>+x.toFixed(7)
 function ns(s){
@@ -145,7 +145,7 @@ export function delta(p,q,R){
   const alt=q[2]-p[2]
   return {alt,up:alt-2*b*h,side:2*b*Math.sqrt(h*(1-h)),distance:Math.sqrt(alt*alt+4*a*b*h)}
 }
-function parse(log,role,issue){
+function parse(log,role,issue,count){
   const data={pre:new Map(),post:new Map()}
   const latest={pre:0,post:0}
   let start,end,last=-1,miss=0
@@ -230,7 +230,7 @@ function parse(log,role,issue){
   }
   return {start,...data}
 }
-function index(view,role,issue){
+function index(view,role,issue,count){
   const map=new Map()
   let offset
   for(const row of view.post.values()){
@@ -246,7 +246,7 @@ function index(view,role,issue){
   }
   return map
 }
-function timing(rows){
+function timing(rows,count){
   let prev,min=Infinity,max=-Infinity,drift=0,sameFrame=0
   for(const row of rows.values()){
     if(row.at>tick*count+1000)continue
@@ -321,7 +321,8 @@ function transition(rows,field){
     release:moves.find(m=>m.i===53)??null,
     guest:peak(moves,m=>m.C),disagreement:peak(moves,m=>m.difference)}
 }
-export function measure(bText,cText){
+export function measure(bText,cText,count=750){
+  assert(count===750 || count===800,'Use a 15 or 16 second audit')
   const resume=auditResume(bText,cText)
   if(!resume.valid) return {resume,coverage:{complete:false,expected:count,post:0,pre:0}}
   const issues=Object.create(null)
@@ -329,10 +330,10 @@ export function measure(bText,cText){
     const ref=issues[why]??={count:0,first:k}
     ref.count++
   }
-  const b=parse(bText,'B',issue),c=parse(cText,'C',issue)
+  const b=parse(bText,'B',issue,count),c=parse(cText,'C',issue,count)
   assert(b.start.session!==c.start.session &&
     ['base','booster','incident','warning'].every(k=>b.start[k]===c.start[k]),'Mismatch between the two interrupted flights')
-  const bi=index(b,'B',issue),ci=index(c,'C',issue), rows=[],preRows=[],steps=[]
+  const bi=index(b,'B',issue,count),ci=index(c,'C',issue,count), rows=[],preRows=[],steps=[]
   let identity=null
   for(let i=1;i<=count;i++){
     const x=bi.get(i),y=ci.get(i)
@@ -360,7 +361,7 @@ export function measure(bText,cText){
   }
   return {resume,coverage:{complete:rows.length===count && !Object.keys(issues).length,expected:count,
       post:rows.length,pre:preRows.length,first:rows[0]?.at/1e9||null,last:rows.at(-1)?.at/1e9||null,issues},
-    timing:{B:timing(b.post),C:timing(c.post)},
+    timing:{B:timing(b.post,count),C:timing(c.post,count)},
     transition:{centres:transition(rows,'centres'),roots:transition(rows,'roots')},
     post:{B:summary(rows,'B'),C:summary(rows,'C'),separationDifference:peak(rows,r=>r.separation)},
     pre:{B:peak(preRows,r=>r.B),C:peak(preRows,r=>r.C)},

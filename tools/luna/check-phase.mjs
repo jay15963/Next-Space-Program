@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
-import {measure,delta} from './check-near.mjs'
+import {measure,delta,auditResume} from './check-near.mjs'
 
 const first=53,last=750,tick=20_000_000,round=x=>+x.toFixed(6)
 const ns=x=>BigInt(x.replace('.',''))
@@ -15,7 +15,7 @@ function one(text,token){
   assert.equal(matches.length,1,'Expected one '+token)
   return fields(matches[0])
 }
-function post(text,role){
+function post(text,role,last){
   let tag
   const rows=new Map(),early=new Map()
   for(const line of text.split(/\r?\n/)){
@@ -45,17 +45,17 @@ function post(text,role){
   assert.equal(rows.size,last-first+1,'Incomplete post window')
   return {tag,rows,early}
 }
-export function series(b,c){
+export function series(b,c,last=750){
   // Reuse cadence, coverage, resume proof, role, geometry, identity and time
   // checks. The dedicated post reader additionally verifies both lock owners.
-  const check=measure(b,c)
+  const check=measure(b,c,last)
   assert(check.resume.valid,JSON.stringify(check.resume.errors))
-  // The full 0-15 s result stays visible, independently of this narrower
+  // The full coverage stays visible, independently of this narrower
   // interval. A replica can still be unloaded before the start of that window.
   const issues=check.coverage.issues
   assert(Object.keys(issues).every(k=>k==='incomplete post')&&
     check.coverage.post+(issues['incomplete post']?.count??0)===last,JSON.stringify(check.coverage))
-  const B=post(b,'B'),C=post(c,'C')
+  const B=post(b,'B',last),C=post(c,'C',last)
   const go=one(b,'GO'),rejoin=one(c,'REJOIN'),armed=one(c,'ARMED')
   assert(go.id===B.rows.get(first)[5].id&&go.id!==B.tag.booster,'Launch identity')
   assert(rejoin.id===C.tag.booster&&armed.id===rejoin.id&&armed.session===C.tag.session&&
@@ -142,6 +142,29 @@ function summarize({base,rows,wholeFlight,arrival}){
   return {base,wholeFlight,arrival,expected:last-first+1,dynamic:rows.length,complete:rows.length===last-first+1,
     bodies,segments}
 }
+// Keep the original whole-log verdict separate. A second incident can
+// legitimately follow the 800th physics tick and still fail the original
+// single-resume audit. Never truncate at a chosen time or at a refusal.
+export function firstRelease(b,c){
+  const fullLogResume=auditResume(b,c)
+  const throughEnd=text=>{
+    const lines=text.split(/\r?\n/)
+    const ends=lines.flatMap((s,i)=>s.includes(' PAIR END ')?[i]:[])
+    assert.equal(ends.length,1,'Expected one explicit end of paired observation')
+    const end=ends[0]
+    assert(!lines.slice(end+1).some(s=>s.includes(' PAIR ')),'PAIR activity after END')
+    return lines.slice(0,end+1).join('\n')
+  }
+  const s=series(throughEnd(b),throughEnd(c),800)
+  const tail=s.rows.filter(r=>r.i>=710)
+  const metrics=Object.fromEntries(keys.map(key=>[key,{
+    radial:metric(tail,r=>r[key].alt),chord:metric(tail,r=>r[key].distance),
+    lateral:metric(tail,r=>r[key].side)
+  }]))
+  return {fullLogResume,initialCoverage:s.wholeFlight,arrival:s.arrival,
+    late:{from:14.2,to:16,expected:91,samples:tail.length,complete:tail.length===91,
+      times:runs(tail).map(group=>[group[0].t,group.at(-1).t]),metrics}}
+}
 export function compare(...pairs){
   assert([1,2].includes(pairs.length),'Expected one or two flights')
   const sets=pairs.map(pair=>series(...pair))
@@ -166,11 +189,14 @@ export function compare(...pairs){
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
-    const files=process.argv.slice(2)
+    const extended=process.argv[2]==='--through-16'
+    const files=process.argv.slice(extended?3:2)
+    if(extended)assert.equal(files.length,2,'Use --through-16 B.log C2.log')
     assert([2,4].includes(files.length),'Use node check-phase.mjs B.log C2.log [next-B.log next-C2.log]')
     const t=files.map(f=>readFileSync(f,'utf8'))
-    const result=compare(t.slice(0,2),...(t.length===4?[t.slice(2)]:[]))
+    const result=extended?firstRelease(...t):compare(t.slice(0,2),...(t.length===4?[t.slice(2)]:[]))
     console.log(JSON.stringify(result,null,2))
-    if(!result.flight.complete||result.next?.complete===false)process.exitCode=1
+    if(extended ? !result.late.complete||!result.fullLogResume.valid||!result.initialCoverage.complete :
+      !result.flight.complete||result.next?.complete===false)process.exitCode=1
   }catch(e){console.error('Invalid physics evidence:',e.message);process.exitCode=1}
 }

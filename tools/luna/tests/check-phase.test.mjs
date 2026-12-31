@@ -1,10 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {compare} from '../check-phase.mjs'
+import {compare,firstRelease} from '../check-phase.mjs'
 
 const upper='a'.repeat(32),lower='b'.repeat(32)
 const ut=i=>(100+i/50).toFixed(9)
-function trace(role,scale=1,change=()=>{}){
+function trace(role,scale=1,change=()=>{},end=750){
   const b=role==='B',session=b?'101001000000000001':'101001000000000003'
   const pre=b?['0.001 GO id='+upper]:['0.001 REJOIN source=101001000000000002 id='+lower,
     '0.002 ARMED 100 id='+lower+' n=12 own=NSP_KSPC upd=NSP_KSPC incident=7 warning=1 source=101001000000000002 session='+session]
@@ -12,7 +12,7 @@ function trace(role,scale=1,change=()=>{}){
     '1.120 RELIEF PROOF role='+role+' active=True incident=7 warning=1']
   if(b)lines.push('1.200 cmd resume 7 1','1.201 QUEUED resume incident=7 warning=1 frames=3 role=B both=True')
   lines.push('1.250 CLOCK 100 role='+role+' session='+session+' incident=0 warning=0')
-  for(let i=1;i<=750;i++){
+  for(let i=1;i<=end;i++){
     for(const phase of ['pre','post'])for(const n of [5,12]){
       const top=n===5,pilot=b===top,name=top?'NSP_KSPB':'NSP_KSPC'
       const e=pilot?0:(top?1:-1)*i/100*scale
@@ -25,7 +25,7 @@ function trace(role,scale=1,change=()=>{}){
       lines.push((2+i/50).toFixed(4)+' PAIR '+ut(i)+' '+Object.entries(f).map(([k,v])=>k+'='+v).join(' '))
     }
   }
-  lines.push('18.000 PAIR END ut='+ut(750)+' k=750 post=750 miss=0')
+  lines.push('18.000 PAIR END ut='+ut(end)+' k='+end+' post='+end+' miss=0')
   return lines.join('\n')
 }
 const B=trace('B'),C=trace('C')
@@ -88,4 +88,32 @@ test('early loss of the booster cannot silently become a good meridian',()=>{
   assert.deepEqual(m.missing,[3])
   assert.equal(m.complete,false)
   assert.equal(m.adjacent,50)
+})
+
+test('extended release measures all 91 late ticks, even with a separately reported second pause',()=>{
+  const first=trace('B',1,undefined,800), second=trace('C',1,undefined,800)
+  const good=firstRelease(first,second)
+  assert.equal(good.fullLogResume.valid,true)
+  assert.equal(good.initialCoverage.expected,800)
+  assert.equal(good.late.samples,91)
+  assert.equal(good.late.metrics.boosterPhys.radial.signed,-4)
+  const next='\n19.000 BLOCK stale arm, rearm required'
+  const observed=firstRelease(first,second+next)
+  assert.deepEqual(observed.late,good.late)
+  assert.equal(observed.fullLogResume.valid,false)
+  assert.throws(()=>firstRelease(first,second.replace('18.000 PAIR END',next+'\n18.000 PAIR END')),/stale arm/)
+  assert.throws(()=>firstRelease(first,second+'\n20.000 PAIR START '),/after END/)
+  assert.throws(()=>firstRelease(B,C),/END mismatch/)
+})
+test('extended release rejects an identity change or wrong authority in the final second',()=>{
+  const full=trace('B',1,undefined,800)
+  for(const key of ['root','own','id']){
+    const next=trace('C',1,f=>{if(f.k===769&&f.n===5)f[key]=key==='root'?333:'c'.repeat(32)},800)
+    assert.throws(()=>firstRelease(full,next),/identity|authority|mismatch/)
+  }
+  const interrupted=trace('C',1,f=>{if(f.k===795&&f.n===12)f.packed='True'},800)
+  const {late}=firstRelease(full,interrupted)
+  assert.equal(late.complete,false)
+  assert.equal(late.samples,90)
+  assert.deepEqual(late.times,[[14.2,15.88],[15.92,16]])
 })

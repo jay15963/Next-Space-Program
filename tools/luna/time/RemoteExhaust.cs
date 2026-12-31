@@ -138,7 +138,10 @@ namespace LmpClient.Nsp
             var sample = FxSample.Parse(data.Data, data.NumBytes);
             if (sample == null) return;
             var clock = ClockClient.Current;
-            double lifetime = sample.Lifetime(clock.Session, last, clock.Ticks, ClockClient.SecondsSinceFrame);
+            double now = Now;
+            bool sustained = visible.TryGetValue(sample.Part, out var current) &&
+                current.Waterfall != null && current.Vessel == sample.Vessel && Valid(current, now);
+            double lifetime = sample.Lifetime(clock.Session, last, clock.Ticks, ClockClient.SecondsSinceFrame, sustained);
             if (lifetime <= 0) return;
             last = sample.Seq;
             var v = FlightGlobals.FindVessel(sample.Vessel);
@@ -161,7 +164,7 @@ namespace LmpClient.Nsp
                 else if (engine.GetType() != typeof(ModuleEngines) || engine.runningGroup == null) return;
                 visible[sample.Part] = fx;
             }
-            fx.Expires = Now + lifetime;
+            fx.Expires = now + lifetime;
             if (fx.Waterfall != null)
             {
                 if (!fx.Waterfall.Show(sample.Power)) Remove(sample.Part);

@@ -23,6 +23,8 @@ test('a transient after the first second still counts until booster control', ()
   const run = (frame,delta) => compareOrigin(host,guest({count:150,
     modify(p,i){if (i === frame) p.r += delta}})+pilot)
   verifyOrigin(run(28,.2))
+  const reversed = guest({count:150, modify(p,i){if (i===28) p.up = -7.85}})
+  assert.throws(()=>verifyOrigin(compareOrigin(host,reversed+pilot)), /Inverted stage/)
   assert.throws(()=>verifyOrigin(run(28,-4.83)), /jump before handoff/)
   assert.throws(()=>verifyOrigin(run(115,5.8)), /around handoff/)
   assert.throws(()=>verifyOrigin(compareOrigin(host,guest()+pilot)), /Missing frames/)

@@ -2,7 +2,7 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
-Nos [três ensaios de Waterfall e interrupção de rede](tests/p2-waterfall.md), os dois estágios sobreviveram ao corte de 1,2 s, com órbita, pouso e 17 peças salvas. No corte após a troca de piloto, a diferença máxima entre telas nos três segundos seguintes caiu de 5,80 para 0,80 m. No corte imediatamente após separar, o convidado ainda viu um salto de 4,94 m na retomada. Swivel e Terrier agora têm chama remota sem duplicar empuxo. O Swivel apresentou falhas breves. T11 continua parcial.
+Na [nova rodada com Waterfall e interrupção de rede](tests/p2-waterfall.md), o voo 23 passou nas quatro verificações. A espera coordenada das posições reduziu o salto no convidado de 4,94 para 0,46 m na retomada de um corte de 1,2 s. A primeira tentativa revelou uma posição adiantada que invertia os estágios. O último voo preservou a ordem e as 17 peças, com órbita e pouso. A chama do Swivel apareceu nas 479 leituras de subida e na captura durante a perda de seis mensagens de efeito. T11 continua parcial em um PC.
 
 Em [dois voos com atraso e perda de pacotes](tests/p2-rede.md), o maior passo no host após a separação caiu de 4,89 m para 1,04 cm. As duas missões terminaram com órbita, pouso propulsivo e as 17 peças salvas. O convidado viu a chama do Swivel e do Terrier sem empuxo duplicado. Houve lacunas de telemetria na frenagem do primeiro voo. O segundo passou na verificação completa dos efeitos.
 
@@ -30,7 +30,7 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Corrigir o salto em B durante a recuperação das duas posições antes da troca e investigar as lacunas do Swivel. Repetir com dois PCs, testar perto do solo e verificar uma reconexão após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
+Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Repetir T11 com dois PCs, variando a ordem de chegada e o adiantamento da primeira posição do booster. Testar perto do solo, perda prolongada e nova entrada após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
 
 Para T04, substituir o cadastro de seis peças por grupos dinâmicos com uma versão por operação confirmada no host. Testar falhas durante o carregamento do segundo veículo, troca de piloto, atraso de rede e tripulação.
 

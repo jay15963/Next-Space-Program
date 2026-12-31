@@ -30,6 +30,16 @@ test('outage at handoff and outage just after staging', () => {
   assert(checkWaterfall(...fixture(39.1)).cutAfterPilot < 0)
 })
 
+test('Swivel must remain visible during the deliberate gap', () => {
+  const [a,b,link] = fixture(39.1)
+  const marks = Array.from({length:8}, (_,i) =>
+    '\n'+(10+i/10)+' SWIVEL SIGNAL seq='+(240+i)+' dropped='+(i>0 && i<7 ? 'True':'False')).join('')
+  assert(checkWaterfall(a,b+marks,link).swivelGap > .55)
+  assert.throws(()=>checkWaterfall(a,b+marks.replace('241','260'),link), /Invalid Swivel/)
+  assert.equal(checkWaterfall(a,b+marks,link).swivelAfter550ms, 1)
+  assert.equal(checkWaterfall(a,b.replace('10.6 WATER','10.1 WATER')+marks,link).swivelAfter550ms, 0)
+})
+
 test('reject duplicate thrust, lost plumes, stuck display and a one-way cut', () => {
   const [a,b,link] = fixture()
   assert.throws(() => checkWaterfall(a, b.replaceAll('swivelFX owner=NSP_KSP113 power=0 value=1', 'swivelFX owner=NSP_KSP113 power=5 value=1'), link), /duplicate thrust/)

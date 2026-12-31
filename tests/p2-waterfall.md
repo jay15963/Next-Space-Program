@@ -1,6 +1,8 @@
 # T11 • Waterfall e falha de rede durante a separação
 
-**Resultado parcial.** Os três voos chegaram à órbita e ao pouso sem explosão. Houve um salto na tela do convidado durante a recuperação de uma das interrupções. O Swivel teve falhas breves de exibição. A causa exata da perda de peça no [voo anterior](p2-rede.md) continua aberta.
+**Resultado da nova rodada.** O [voo 23](#correções-da-posição-e-do-swivel) passou nas verificações de separação, distância, Waterfall e pouso no mesmo PC. O salto no convidado caiu de 4,94 para 0,46 m. O voo 22 reproduziu uma segunda falha e motivou o ajuste de tempo do booster.
+
+**Rodada original.** Os três voos chegaram à órbita e ao pouso sem explosão. Houve um salto na tela do convidado durante a recuperação de uma das interrupções. O Swivel teve falhas breves de exibição. A causa exata da perda de peça no [voo anterior](p2-rede.md) continua aberta.
 
 ## Como foi feito
 
@@ -61,4 +63,29 @@ node tools/luna/check-waterfall.mjs A.log B.log link.jsonl
 
 Com o marcador de piloto, o primeiro comando também exige cobertura contínua até três segundos após a troca, passo inferior a 3 m antes da troca, diferença de até 2 m antes e inferior a 5 m depois. O último comando testa brilho, corte, retomada, ausência de empuxo duplicado e liberação do controlador. O voo 20 reprova no último comando. O 21 reprova no primeiro e no último.
 
-A próxima rodada deve reproduzir a recuperação das duas posições ainda como espectador, medir a ordem dos pacotes de cada estágio e investigar as interrupções do Swivel sem permitir chama presa. Repetir com dois PCs, perda prolongada e nova entrada após o pouso.
+## Correções da posição e do Swivel
+
+O ensaio seguinte usou a mesma nave e o mesmo perfil de rede em duas cópias descartáveis. O corte bidirecional começou quando A já registrava o estágio superior e B ainda era espectador. O relógio da simulação continuou em 1×.
+
+| Medida em B | Voo 21 anterior | Voo 22 intermediário | Voo 23 final |
+|---|---:|---:|---:|
+| Início do corte após a divisão | 145 ms | 135 ms | 132 ms |
+| Datagramas bloqueados em 1,2 s | 141 | 100 | 131 |
+| Maior passo entre quadros antes de B assumir | 4,939 m | 6,391 m | 0,455 m |
+| Maior diferença entre telas antes da troca | 4,833 m | 6,283 m | 0,502 m |
+| Maior diferença entre telas nos 3 s seguintes | 0,813 m | 0,561 m | 0,773 m |
+| Swivel com controlador ativo e brilho | 421/429 | 478/478 | 479/479 |
+| Terrier em queima estável | 174/174 | 160/160 | 175/175 |
+| Contato vertical | −0,392 m/s | −0,451 m/s | −0,433 m/s |
+
+**Voo 22.** A primeira correção adiou a leitura da fila do estágio que recebeu dados sozinho após a interrupção, mantendo a projeção normal durante a espera. A chegada de ambas as mensagens ainda permitia aplicar um alvo 38 ms adiantado. A 367 m/s, o erro longitudinal possível era de quase 14 m. Em UT 133,0089 a componente vertical entre os dois centros inverteu o sinal. O teste reprovou, embora a missão tenha terminado com pouso e órbita. O verificador agora identifica essa inversão de ordem, inclusive quando o módulo da distância muda pouco.
+
+**Voo 23.** A nova espera verifica também o tempo universal do primeiro alvo do booster. A regra vale para o espectador em voo, por até 180 ms, enquanto há margem para projetar a posição em altitude. Ela termina quando as duas filas estão prontas e o alvo já pode ser aplicado, ou se a janela segura acabar. O relógio, as colisões e os comandos locais continuam ativos. Nesta execução, B esperou dois passos de 20 ms. Os dois registros de posição foram aplicados em UT 130,6853. A distância mudou de 7,8465 para 8,3019 m. O alvo do booster já tinha 61 ms nesse momento. A condição de 38 ms no futuro foi reproduzida nos testes em memória. O último voo validou o pareamento com perda de rede, sem repetir exatamente o adiantamento do voo 22.
+
+**Chama do Swivel.** Para uma exibição remota Waterfall já acesa e válida, o cliente pode manter o último valor positivo por até 950 ms, limitado pela idade da amostra. Uma ativação nova ainda tem limite de 550 ms. Um zero válido, pausa ou mudança de piloto libera o efeito. A tolerância extra pode prolongar a chama se o comando de corte também se perder.
+
+No voo 23, durante a subida, a sonda de B descartou seis atualizações visuais positivas seguidas. A lacuna medida foi de 702 ms. As três leituras internas durante a lacuna tinham brilho e empuxo zero. A última ocorreu aos 508 ms, e a captura solicitada aos 626 ms mostrou a chama acesa. O verificador registra a cobertura após 550 ms separadamente da imagem. A falha injetada foi exclusiva da sonda, sem alterar o envio dos comandos de voo. Nas 1.463 leituras em B dos motores sob controle de A, o empuxo local foi zero.
+
+O voo 23 terminou em órbita de 79,04 × 83,34 km e com o booster de pé sobre as quatro pernas. O verificador de voo confirmou os 17 identificadores de peças e os saldos de propelentes nos dois veículos salvos. A interrupção breve manteve a sessão ativa. O voo 22 apresentou a exceção de consulta de versão do Luna mencionada acima. O voo 23 terminou sem essa exceção.
+
+Ainda faltam dois computadores, Radmin, o perfil completo do Homestead Lite e queda longa com nova entrada no servidor. A regressão automatizada deve continuar cobrindo os dois sentidos de chegada dos pacotes e o vencimento da espera.

@@ -9,6 +9,13 @@ namespace LmpClient.Nsp
         private const double NormalSeconds = 0.5;
         private const double MaxSeconds = 1.5;
 
+        // Wait at most nine fixed steps, never beyond the projection horizon.
+        internal static bool WaitForPeer(double age, double wait, double clearance, double speed, bool future) =>
+            age >= 0 && (age >= .55 || future) && age < MaxSeconds && wait >= 0 && wait < .18 &&
+            speed > 0 && clearance > 3 + 16 * MaxSeconds * speed;
+
+        internal static bool Due(double now, double target) => target > 0 && target <= now;
+
         // A packet arriving just after its successor cannot start a new
         // interpolation. A clock reset outside the short window is different.
         internal static bool Late(double current, double incoming) =>

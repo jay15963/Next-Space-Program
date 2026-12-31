@@ -41,11 +41,15 @@ namespace Nsp.Time
         // Stamp and frameTicks are both readings of the host clock. Add
         // only monotonic elapsed time since receipt of the latest frame.
         // A newer effect may precede its clock frame by a few packets.
-        internal double Lifetime(long session, long last, long frameTicks, double elapsed)
+        internal double Lifetime(long session, long last, long frameTicks, double elapsed, bool sustained = false)
         {
             if (Session != session || Seq <= last || frameTicks <= 0 || !(elapsed >= 0 && elapsed < 1) ||
                 Stamp - frameTicks > TimeSpan.TicksPerSecond / 2) return 0;
             double age = (frameTicks - Stamp) / (double)TimeSpan.TicksPerSecond + elapsed;
+            // Allow jitter only for a running Waterfall display. Never start
+            // a plume with a stale sample or renew an expired signal forever.
+            if (sustained && Power > 0 && age < 1)
+                return Math.Min(.95, 1.25 - age);
             return Math.Max(0, Math.Min(.55, 1 - age));
         }
 

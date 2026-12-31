@@ -49,6 +49,21 @@ export function checkWaterfall(host, guest, link) {
   }
   const report = {cutAfterSplit:start.start-split, cutAfterPilot:start.start-pilot,
     dropped:end.droppedUp+end.droppedDown}
+  // Optional probe: the guest dropped six consecutive positive FX samples.
+  // Report coverage beyond the old timeout separately: the probe normally
+  // samples every ~190 ms, so a short window may have only a screenshot.
+  if (guest.includes(' SWIVEL SIGNAL ')) {
+    const marks = [...guest.matchAll(/^([\d.]+) SWIVEL SIGNAL seq=(\d+) dropped=(True|False)/gm)]
+    assert(marks.length === 8 && marks.every((m,i) =>
+      +m[2] === +marks[0][2]+i && (m[3] === 'True') === (i>0 && i<7) &&
+      (!i || +m[1] >= +marks[i-1][1])), 'Invalid Swivel signal gap')
+    const from = +marks[0][1], to = +marks[7][1]
+    assert(go < from && from+.55 < to && to < meco, 'Swivel gap did not cross old timeout')
+    report.swivelGap = to - from
+    const frames = owned(b,'swivelFX',from,to).filter(x=>x.t<to)
+    verify(frames, visual, 2, 'Swivel continuity')
+    report.swivelAfter550ms = frames.filter(x=>x.t>from+.55).length
+  }
   for (const [id,from,to] of [['swivelFX',go,meco],['terrierFX',burn,stop]]) {
     const src = owned(a,id,from+.8,to-.5)
     const obs = owned(b,id,from+.8,to-.5)

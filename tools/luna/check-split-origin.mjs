@@ -95,7 +95,10 @@ export function compareOrigin(host, guest) {
     const coast = samples.filter(s => s.t < t)
     const powered = samples.filter(s => s.t >= t && s.t <= stop)
     const peak = rows => Math.max(...rows.map(s => Math.abs(s.x.r - s.y.r)))
+    // The magnitude alone can hide a stage crossing the other and
+    // reappearing at the same distance on the opposite side.
     transfer = {coastMax:peak(coast), ignitionMax:peak(powered),
+      reversed:coast.some(s => s.x.up * s.y.up < 0 && Math.abs(s.x.up - s.y.up) > 2),
       hostStep:screen(a,t).step, guestStep:screen(b,t).step,
       covered:[a,b].every(rows => {
         const stats = screen(rows,stop)
@@ -120,6 +123,7 @@ export function verifyOrigin(report) {
   if (report.transfer) {
     const t = report.transfer
     assert(t.covered, 'Missing frames around handoff')
+    assert(!t.reversed, 'Inverted stage order before handoff')
     assert(Math.max(t.hostStep, t.guestStep) < 3, 'Position jump before handoff')
     assert(t.coastMax <= 2 && t.ignitionMax < 5, 'Position discrepancy around handoff')
   }

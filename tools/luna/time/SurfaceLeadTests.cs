@@ -31,6 +31,20 @@ public static class SurfaceLeadTests
         Check(1.2664, SurfaceLead.Seconds(131.7547,130.4883,131.3483,0,26300,speed));
         Check(.7064, SurfaceLead.Seconds(133.2547,132.4883,132.5483,1,27400,speed));
         // During a blackout, approximate the two opposite accelerations.
+        // Split21: parent ready at age 1.328, second queue ready 120 ms later.
+        if (!SurfaceLead.WaitForPeer(1.328, 0, 25000, speed, false) ||
+            !SurfaceLead.WaitForPeer(1.448, .12, 25000, speed, false) ||
+            SurfaceLead.WaitForPeer(.28, 0, 25000, speed, false) ||
+            SurfaceLead.WaitForPeer(1.5, .12, 25000, speed, false) ||
+            SurfaceLead.WaitForPeer(1.4, .18, 25000, speed, false) ||
+            SurfaceLead.WaitForPeer(1.4, .1, 2000, speed, false) ||
+            SurfaceLead.WaitForPeer(double.NaN, 0, 25000, speed, false) ||
+            // Split22: accepting a booster pose 38 ms early at 367 m/s
+            // reverses the apparent order of the two stages.
+            SurfaceLead.Due(133.0089, 133.0469) || SurfaceLead.Due(133.0289, 133.0469) ||
+            !SurfaceLead.Due(133.0489, 133.0469) ||
+            !SurfaceLead.WaitForPeer(.822, .06, 25000, 367, true))
+            throw new Exception("Split recovery budget");
         double missing = 1.3;
         double predicted = SurfaceLead.VelocityDeltaFactor(.04, 1, missing, 26700, 334, .4);
         Check(-8.45, predicted * -.4);

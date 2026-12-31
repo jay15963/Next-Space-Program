@@ -44,7 +44,11 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
         'VesselPositionUpdate.cs' {
             $first = "if (Target == null)`n                {"
             $reject = "if (LmpClient.Nsp.SurfaceReplica.Late(Vessel, Target, targetUpdate))`n                {`n                    queue.Recycle(targetUpdate);`n                    Vessel.SetVesselPosition(this, Target, LerpPercentage);`n                    return;`n                }"
-            @{ $first = $reject + "`n                " + $first }
+            $ready='if (InterpolationFinished && VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue'
+            @{
+                $first = $reject + "`n                " + $first
+                $ready = 'if (InterpolationFinished && !LmpClient.Nsp.SurfaceReplica.WaitForPair(this, TimeSyncSystem.UniversalTime) && VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue'
+            }
         }
         'VesselPositioner.cs' {
             $mark='var lerpedBody = percentage < 0.5 ? update.Body : target.Body;'
@@ -117,7 +121,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             @{
                 $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    $begin"
                 $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
-                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);"
+                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);"
                 $end = "} finally {`n                    $end"
                 $last = "$last`n                    }"
             }

@@ -7,6 +7,79 @@ namespace LmpClient.Nsp
 {
     internal static class SurfaceReplica
     {
+        // Only pair the spectator's just-separated stages, while the child
+        // has never applied a position. Both queues belong to Luna.
+        private static System.Guid parent, child;
+        private static double splitAt, waitingAt;
+        private static long session;
+
+        internal static void WatchSplit(Vessel upper, Vessel lower)
+        {
+            if (!ClockClient.HasClock || ClockClient.Paused || upper == null || lower == null ||
+                upper != FlightGlobals.ActiveVessel || !LmpClient.VesselUtilities.VesselCommon.IsSpectating ||
+                upper == lower || lower.id == System.Guid.Empty || upper.mainBody != lower.mainBody) return;
+            parent = upper.id;
+            child = lower.id;
+            session = ClockClient.Current.Session;
+            splitAt = LmpClient.Systems.TimeSync.TimeSyncSystem.UniversalTime;
+            waitingAt = -1;
+        }
+
+        // A solitary post-gap target can move one replica several metres
+        // while the other still coasts. Keep extrapolating both on the old
+        // timeline until the two targets can enter the same physics step.
+        // Never dequeue, modify a packet or stall an authoritative vessel.
+        internal static bool WaitForPair(VesselPositionUpdate current, double now)
+        {
+            if (parent == System.Guid.Empty || (current.VesselId != parent && current.VesselId != child))
+                return false;
+            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Session != session ||
+                ClockClient.Current.Rate != 1 || !HighLogic.LoadedSceneIsFlight ||
+                !LmpClient.VesselUtilities.VesselCommon.IsSpectating ||
+                TimeWarp.fetch == null || TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1 ||
+                !(now >= splitAt && now - splitAt < 2) ||
+                !VesselPositionSystem.CurrentVesselUpdate.TryGetValue(parent, out var upper) ||
+                upper.Target == null || upper.Vessel == null || FlightGlobals.ActiveVessel != upper.Vessel ||
+                upper.Vessel.id != parent || upper.Vessel.situation != Vessel.Situations.FLYING ||
+                upper.Vessel.packed || upper.Target.SubspaceId != 0 || upper.Target.HeightFromTerrain <= 1000 ||
+                upper.Target.Body != upper.Vessel.mainBody)
+                return EndPair();
+            var lower = FlightGlobals.FindVessel(child);
+            if (lower == null || lower.packed || !lower.loaded || lower.mainBody != upper.Vessel.mainBody ||
+                !RemoteReplica(parent) || !RemoteReplica(child) ||
+                (VesselPositionSystem.CurrentVesselUpdate.TryGetValue(child, out var first) && first.Target != null))
+                return EndPair();
+            var next = upper.InterpolationFinished ? Pending(parent) : null;
+            var booster = Pending(child);
+            if (next == null && booster == null) return false;
+            double age = now - upper.Target.GameTimeStamp;
+            // A new child has no interpolation history. Its first target
+            // would be used verbatim, even if its UT is still in the future.
+            bool due = booster != null && SurfaceLead.Due(now, booster.GameTimeStamp);
+            if (age < .55 && (booster == null || due)) return false;
+            if (waitingAt < 0) waitingAt = now;
+            if (!SurfaceLead.WaitForPeer(age, now - waitingAt, upper.Target.HeightFromTerrain,
+                    upper.Target.Velocity.magnitude, booster != null && !due)) return EndPair();
+            if (next != null && Late(upper.Vessel, upper.Target, next))
+                return current.VesselId == child; // let Luna drain only the stale parent target
+            if (next != null && due) return EndPair();
+            return true;
+        }
+
+        private static VesselPositionUpdate Pending(System.Guid id) =>
+            VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(id, out var q) && q.TryPeek(out var value)
+                ? value : null;
+
+        private static bool RemoteReplica(System.Guid id) =>
+            !LockSystem.LockQuery.ControlLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName) &&
+            !LockSystem.LockQuery.UpdateLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName);
+
+        private static bool EndPair()
+        {
+            parent = child = System.Guid.Empty;
+            return false;
+        }
+
         internal static bool Late(Vessel ship, VesselPositionUpdate last, VesselPositionUpdate next) =>
             last != null && next != null && last.VesselId == next.VesselId &&
             last.BodyIndex == next.BodyIndex && last.SubspaceId == 0 && next.SubspaceId == 0 &&

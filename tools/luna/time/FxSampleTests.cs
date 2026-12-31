@@ -23,6 +23,11 @@ public static class FxSampleTests
             Check(seen.Current(781, 20, now + 2 * TimeSpan.TicksPerSecond));
             Check(!seen.Current(781, 20, now + 111 * TimeSpan.TicksPerSecond));
             Check(seen.Lifetime(781, 20, now, .1) == .55);
+            Check(seen.Lifetime(781, 20, now, .1, true) == (p > 0 ? .95 : .55));
+            Check(seen.Lifetime(781, 20, now + TimeSpan.TicksPerSecond / 2, .25, true) == (p > 0 ? .5 : .25));
+            Check(seen.Lifetime(781, 20, now + TimeSpan.TicksPerSecond, .1, true) == 0);
+            Check(seen.Lifetime(781, 21, now, .1, true) == 0);
+            Check(seen.Lifetime(782, 20, now, .1, true) == 0);
             Check(seen.Lifetime(781, 20, now - TimeSpan.TicksPerSecond / 4, .1) == .55);
             Check(seen.Lifetime(781, 20, now + TimeSpan.TicksPerSecond / 2, .25) == .25);
             Check(seen.Lifetime(781, 20, now - TimeSpan.TicksPerSecond, 0) == 0);

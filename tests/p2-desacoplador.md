@@ -64,7 +64,11 @@ Não houve posição ou velocidade não finita nem progresso em Moho nos registr
 | Estado do desacoplador | 287 amostras em C e 47 em A sem reativação |
 | Desvio de relógio no contato | estimativa de +0,0015 s, limites de −0,200 a +0,020 s |
 
-O servidor preservou as 17 peças. A conferência da transferência de motor e desacoplador passou. Ainda há mudança do índice de estágio de 2 para 1 sem repetição da ação. O arquivo de A tinha 0,089 unidade de carga elétrica a mais que a última leitura de A. O de B tinha 0,098 a mais. A persistência desses saldos ainda precisa de comparação no mesmo instante. Por isso o auditor geral retorna 2. O caso de perda de autoridade antes da primeira posição ainda exige um ensaio próprio.
+O servidor preservou as 17 peças. A conferência da transferência de motor e desacoplador passou. Ainda há mudança do índice de estágio de 2 para 1 sem repetição da ação. O arquivo de A tinha 0,089 unidade de carga elétrica a mais que a última leitura de A. O de B tinha 0,098 a mais. A persistência desses saldos ainda precisa de comparação no mesmo instante. Por isso o auditor geral retorna 2. A perda de autoridade antes da primeira posição foi simulada separadamente.
+
+### Troca de autoridade durante a inicialização
+
+Os testes da revisão seguinte mudam a sessão, o piloto responsável ou o modo de espectador depois da criação do booster e antes de aplicar o primeiro pacote. Na versão do voo 77 cada variação voltou a fazer uma consulta adicional com posição inválida, embora a troca de piloto permanecesse bloqueada. A revisão mantém o uso da posição física no mesmo objeto remoto até a aplicação dos dados válidos. O controle continua bloqueado durante e depois dessa entrega se a prova de autorização perdeu validade. Em cada caso a simulação registrou uma transição legítima e nenhuma consulta inválida. As 58 verificações passaram. Essas três interrupções ainda não foram provocadas exatamente nessa janela em voo real.
 
 Para reproduzir o teste de física, forneça as fontes locais do Luna e a saída da compilação experimental ao script. O modelo roda os métodos gerados e, como controle, os métodos anteriores do Luna. Não requer iniciar o jogo.
 

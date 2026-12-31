@@ -94,12 +94,24 @@ namespace LmpClient.Nsp
                 LockSystem.LockQuery.GetUpdateLockOwner(v.id) == w.Owner;
         }
 
+        // Losing a seat proof cannot make an uninitialized conic valid.
+        // A matching, still-remote physical object must continue tracking
+        // its actual center until Luna has applied a usable position.
+        private static Watch PendingOrbit(Vessel v)
+        {
+            if (v == null || !pending.TryGetValue(v,out var w) || w.Applied) return null;
+            if (Find(v) != null) return w;
+            return HighLogic.LoadedSceneIsFlight && v.loaded && !v.packed &&
+                v != FlightGlobals.ActiveVessel && v.id == w.Id &&
+                v.rootPart != null && v.rootPart.flightID == w.Root && !Mine(w.Id) ? w : null;
+        }
+
         internal static bool Physical(OrbitDriver driver,bool queued)
         {
             if (driver.updateMode != OrbitDriver.UpdateMode.TRACK_Phys) return false;
             var v = driver.vessel;
-            var w = Find(v);
-            if (w == null || w.Applied) return false;
+            var w = PendingOrbit(v);
+            if (w == null) return false;
             if (!w.Physical || (queued && !w.Queued))
             {
                 w.Physical = true;
@@ -133,8 +145,8 @@ namespace LmpClient.Nsp
         internal static bool Defer(OrbitDriver driver,CelestialBody body,double ut,bool queued)
         {
             if (driver.updateMode != OrbitDriver.UpdateMode.TRACK_Phys) return queued;
-            var w = Find(driver.vessel);
-            if (w == null || w.Applied) return queued;
+            var w = PendingOrbit(driver.vessel);
+            if (w == null) return queued;
             if (driver.vessel.rootPart.rb != null && body != null && Finite(ut) &&
                 Finite(driver.pos) && Finite(driver.vel) && Vector3d.Cross(driver.pos,driver.vel).sqrMagnitude > 0)
             {
@@ -157,8 +169,8 @@ namespace LmpClient.Nsp
         internal static bool Allow(Vessel v, VesselPositionUpdate target, CelestialBody body,
                                    Vector3d position,Vector3d velocity,double ut)
         {
-            var w = Find(v);
-            if (w == null || w.Applied) return true;
+            var w = PendingOrbit(v);
+            if (w == null) return true;
             if (body != null && target != null && target.VesselId == w.Id && target.Body == body &&
                 Finite(target.GameTimeStamp) && target.GameTimeStamp + .000001 >= w.Split &&
                 Finite(ut) && Finite(position) && Finite(velocity) && position.sqrMagnitude > 0 &&
@@ -180,13 +192,13 @@ namespace LmpClient.Nsp
         // Invoked only once the normal orbit and pose writes have succeeded.
         internal static void Applied(Vessel v,VesselPositionUpdate target)
         {
-            var w = Find(v);
-            if (w == null || w.Applied || target == null || target.VesselId != w.Id ||
+            var w = PendingOrbit(v);
+            if (w == null || target == null || target.VesselId != w.Id ||
                 !Finite(target.GameTimeStamp) || target.GameTimeStamp + .000001 < w.Split ||
                 v.orbit == null || v.orbit.referenceBody != target.Body ||
                 !Finite(v.orbit.pos) || !Finite(v.orbit.vel)) return;
             w.Applied=true;
-            Trace(w,$"applied source={target.GameTimeStamp:F6} queuedFirst={w.Queued}");
+            Trace(w,$"applied source={target.GameTimeStamp:F6} queuedFirst={w.Queued} lost={w.Lost}");
         }
     }
 }

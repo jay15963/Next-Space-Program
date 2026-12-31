@@ -45,9 +45,9 @@ public static class OrbitChecks
         // calculation does not seed a conic. The next caller reads NaN.
         var old=SplitChild(prior:true);
         old.TrackRigidbody(old.referenceBody,0);
-        Check(!old.orbit.Initialized,"72 leaves orbit uninitialized");
+        Check(!old.orbit.Initialized,"Luna leaves orbit uninitialized");
         old.Tick();
-        Check(old.Predicted==1 && old.InvalidSOI==1,"72 reproduces bad dominant-body input");
+        Check(old.Predicted==1 && old.InvalidSOI==1,"Luna reproduces bad dominant-body input");
 
         var d=SplitChild();
         var v=d.vessel;
@@ -139,6 +139,24 @@ public static class OrbitChecks
         Check(!SplitOrbit.Ready(v),"changed owner invalidates");
         LockSystem.LockQuery.Update="host";
         Check(!SplitOrbit.Ready(v),"reacquiring a lost context is not proof");
+        foreach(var expire in new Action[] {
+            ()=>ClockClient.Current.Session++,
+            ()=>LockSystem.LockQuery.Owner="handoff",
+            ()=>VesselCommon.IsSpectating=false
+        }){
+            d=SplitChild(); v=d.vessel;
+            expire();
+            Check(!SplitOrbit.Ready(v),"old authority never certifies");
+            d.TrackRigidbody(d.referenceBody,0);
+            d.RealBoundary=true;
+            d.Tick();
+            Check(d.InvalidSOI==0 && d.Crossings==1 && d.Predicted==0,
+                  "expired authority still requires a physical dominant-body check");
+            Pose(v,Packet(v));
+            Check(!SplitOrbit.Ready(v),"late packet never renews expired eligibility");
+            d.Tick();
+            Check(d.Predicted==1 && d.InvalidSOI==0,"valid applied orbit ends physical guard only");
+        }
         d=SplitChild(); v=d.vessel;
         d.updateMode=OrbitDriver.UpdateMode.UPDATE;
         Pose(v,Packet(v));d.Tick();

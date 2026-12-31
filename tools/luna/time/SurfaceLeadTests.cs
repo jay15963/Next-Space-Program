@@ -17,6 +17,20 @@ public static class SurfaceLeadTests
             !SurfaceLead.HoldFlight(14, 3, 1) || SurfaceLead.HoldFlight(2, 1, 1) ||
             SurfaceLead.HoldFlight(2, 2, 4) || SurfaceLead.HoldFlight(double.NaN, 2, 1))
             throw new Exception("Lost clock in atmospheric flight");
+        if (!SurfaceLead.CrossesPause(134.1298, 135.8247, 135.784657) ||
+            !SurfaceLead.CrossesPause(7, 8.9999999, 9) ||
+            SurfaceLead.CrossesPause(7, 8.999, 9) || SurfaceLead.CrossesPause(9, 9.02, 9) ||
+            SurfaceLead.CrossesPause(7, 10.501, 9) || SurfaceLead.CrossesPause(7, 9, double.NaN) ||
+            SurfaceLead.Resuming(9, 10) || SurfaceLead.Resuming(0, -1) ||
+            !SurfaceLead.Resuming(10.5, 9) || SurfaceLead.Resuming(10.501, 9))
+            throw new Exception("Emergency interpolation boundary");
+        if (!SurfaceLead.StartupVelocity(137.67465, 137.65465, 0, 312.5) ||
+            SurfaceLead.StartupVelocity(137.67465, 137.65465, 310, 312.5) ||
+            SurfaceLead.StartupVelocity(137.67465, 137.65465, 0, 1) ||
+            SurfaceLead.StartupVelocity(137.67465, 137.65465, 0, double.NaN) ||
+            SurfaceLead.StartupVelocity(137.85465, 137.65465, 0, 312.5) ||
+            SurfaceLead.StartupVelocity(137.63465, 137.65465, 0, 312.5))
+            throw new Exception("Packed vessel startup velocity");
         if (!SurfaceLead.AtPause(135.864400399994, 135.8644) ||
             SurfaceLead.AtPause(135.8444, 135.8644) || SurfaceLead.AtPause(135.8844, 135.8644) ||
             SurfaceLead.AtPause(0, double.NaN) || SurfaceLead.AtPause(-1, -1))

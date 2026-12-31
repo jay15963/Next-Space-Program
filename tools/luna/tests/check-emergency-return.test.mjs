@@ -41,6 +41,16 @@ test('two independent guest sessions with one frozen booster', () => {
   assert.equal(result.isolatedSeconds,5)
   assert.equal(result.cutSeconds,40)
 })
+test('ignore pre-pause overshoot even when UT overlaps the return', () => {
+  const args = fixture()
+  const view = ' M 22.2 12345678 FLYING peer=abcde012/FLYING/100/0/True'
+  args[2] = args[2].replace('14 HOLD','13.5'+view+'\n14 HOLD') + '\n64.3'+view
+  args[4] = args[4].replace('M 20','M 22.1')+' h=100\n64.4 M 22.3 abcde012 FLYING h=100'
+  const result = checkReturn(...args)
+  assert.equal(result.seenByHost.pairs,1)
+  assert.equal(result.seenByHost.max,0)
+})
+
 test('a transport stall requires uninterrupted Unity frames and unchanged geometry', () => {
   const args = fixture()
   const line = t => t+' UT=21.5 FLIGHT id=abcde012 fuel=140 scale=0'

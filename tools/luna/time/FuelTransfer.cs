@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LmpClient.Network;
 using LmpClient.Systems.Lock;
 using LmpClient.Systems.SettingsSys;
@@ -33,7 +34,9 @@ namespace LmpClient.Nsp
         private static long seq;
         private static FuelState pending;
         private static double next, previousUt;
-        private static long lastControl;
+        // Ownership events can arrive after the local player switched focus.
+        private static readonly Dictionary<Guid, long> lastControl = new Dictionary<Guid, long>();
+        private static long LastControl(Guid id) => lastControl.TryGetValue(id, out var ticks) ? ticks : 0;
         private static Guid sampled;
         private static bool burning;
         private static Vessel reconciled;
@@ -43,7 +46,8 @@ namespace LmpClient.Nsp
         {
             pending = null;
             sampled = Guid.Empty;
-            seq = lastControl = 0;
+            seq = 0;
+            lastControl.Clear();
             next = 0;
             reconciled = null;
         }
@@ -74,12 +78,13 @@ namespace LmpClient.Nsp
 
         internal static void Receive(ModMsgData msg)
         {
-            if (!ClockClient.HasClock || msg.Relay || !msg.Reliable) return;
+            if (msg.Relay || !msg.Reliable) return;
             var f = FuelState.Parse(msg.Data,msg.NumBytes,true);
             if (f == null || (pending != null && f.Session == pending.Session && f.Seq <= pending.Seq)) return;
-            if (f.Transfer < 0 && (ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
+            // Auth can deliver a freeze before Begin(). Only a matching active incident may apply it.
+            if (f.Transfer < 0 && (!ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
                 !VesselCommon.IsSpectating || FlightGlobals.ActiveVessel?.id != f.Vessel ||
-                !f.CanTake(lastControl,LunaNetworkTime.UtcNow.Ticks))) return;
+                !f.CanTake(LastControl(f.Vessel),LunaNetworkTime.UtcNow.Ticks))) return;
             pending = f;
             reconciled = null;
         }
@@ -93,16 +98,16 @@ namespace LmpClient.Nsp
             long now = LunaNetworkTime.UtcNow.Ticks;
             if (pending != null && pending.Vessel == id)
             {
-                if (own && (pending.Transfer > 0 || pending.CanTake(lastControl,now)))
+                if (own && (pending.Transfer > 0 || pending.CanTake(LastControl(id),now)))
                     Reconcile(FlightGlobals.FindVessel(id), true);
                 if (pending != null && pending.Transfer < 0) pending = null;
             }
-            if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel?.id == id)
-                lastControl = now;
+            lastControl[id] = now;
         }
 
         internal static bool Frozen(Guid id) => ClockClient.Paused && pending != null &&
-            pending.Transfer == ClockClient.Current?.Incident && pending.Vessel == id;
+            pending.Transfer > 0 && pending.Transfer == ClockClient.Current?.Incident &&
+            pending.Vessel == id && ClockClient.Current.Vessel == id;
 
         internal static void Tick(Wire.Frame frame)
         {
@@ -110,12 +115,14 @@ namespace LmpClient.Nsp
             {
                 if (pending.Transfer > 0 && frame.Incident != pending.Transfer &&
                     frame.Revision >= pending.Transfer || pending.Transfer < 0 &&
-                    (ClockClient.Paused || !pending.CanTake(lastControl,LunaNetworkTime.UtcNow.Ticks)))
+                    (ClockClient.Paused || !pending.CanTake(LastControl(pending.Vessel),LunaNetworkTime.UtcNow.Ticks)))
                 {
                     pending = null;
                     reconciled = null;
                 }
-                else if (pending.Transfer > 0 && HighLogic.LoadedSceneIsFlight) Reconcile(FlightGlobals.ActiveVessel, false);
+                // The surviving player may be piloting a different stage.
+                else if (HighLogic.LoadedSceneIsFlight && Frozen(pending.Vessel))
+                    Reconcile(FlightGlobals.FindVessel(pending.Vessel), false);
             }
             if (frame.Incident != 0 || frame.Rate > 4) return;
             var bytes = Sample(frame.Session, frame.Revision, false);
@@ -125,7 +132,8 @@ namespace LmpClient.Nsp
         private static void Reconcile(Vessel v, bool acquiring)
         {
             var f = pending;
-            if (v == null || f == null || v.id != f.Vessel || !v.loaded || !FlightGlobals.ready ||
+            if (v == null || f == null || v.id != f.Vessel || !v.loaded ||
+                (!FlightGlobals.ready && !(f.Transfer > 0 && v.packed && HighLogic.LoadedSceneIsFlight)) ||
                 (!acquiring && reconciled == v)) return;
             if (f.Transfer > 0 && !Frozen(v.id)) return;
             if (f.Transfer < 0 && (!acquiring || ClockClient.Paused)) return;
@@ -137,7 +145,7 @@ namespace LmpClient.Nsp
             for (int i = 0; exact && i < check.Length; ++i)
                 exact = check[i].Part == f.Tanks[i].Part && check[i].Name == f.Tanks[i].Name &&
                     check[i].Amount == f.Tanks[i].Amount;
-            LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R}"));
+            LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R} vessel={v.id:N} EC={f.Total("ElectricCharge"):R}"));
             if (f.Transfer < 0) pending = null;
         }
     }

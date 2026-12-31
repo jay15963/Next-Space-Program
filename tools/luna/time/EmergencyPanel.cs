@@ -166,7 +166,11 @@ namespace LmpClient.Nsp
         internal static void Release()
         {
             if (!Visible) return;
-            try { panel.PrepareArrival(); }
+            try
+            {
+                panel.PrepareArrival();
+                SurfaceReplica.RememberPause(panel.state.Vessel, panel.state.Ut);
+            }
             catch (Exception ex) { LunaLog.LogWarning("NSP arrival failed: " + ex.GetType().Name); }
             LunaLog.Log($"NSP resume #{panel.state.Incident}");
             panel.state = null;

@@ -22,6 +22,21 @@ namespace LmpClient.Nsp
         internal static bool AtPause(double time, double pause) =>
             pause >= 0 && time >= 0 && Math.Abs(time - pause) <= .000001;
 
+        // The clock can rewind slightly when the server stops it. Only
+        // bridge a confirmed pause once, within the normal horizon.
+        internal static bool Resuming(double now, double pause) =>
+            pause >= 0 && now >= pause && now - pause <= MaxSeconds;
+
+        internal static bool CrossesPause(double previous, double incoming, double pause) =>
+            previous >= 0 && previous < pause - .000001 &&
+            (AtPause(incoming, pause) || Resuming(incoming, pause));
+
+        // The first packet of a newly loaded KSP vessel can have a valid
+        // position but srf_velocity == 0 until its first physics update.
+        internal static bool StartupVelocity(double sample, double pause, double speed, double heldSpeed) =>
+            heldSpeed > 20 && heldSpeed < double.PositiveInfinity && speed == 0 &&
+            sample >= pause - .000001 && pause >= 0 && sample - pause <= .15;
+
         internal static bool Due(double now, double target) => target > 0 && target <= now;
 
         // A packet arriving just after its successor cannot start a new

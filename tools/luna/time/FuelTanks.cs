@@ -10,11 +10,11 @@ namespace LmpClient.Nsp
     {
         private static readonly HashSet<string> Stock = new HashSet<string>(StringComparer.Ordinal)
         {
-            "LiquidFuel", "Oxidizer", "MonoPropellant", "XenonGas", "SolidFuel"
+            "LiquidFuel", "Oxidizer", "MonoPropellant", "XenonGas", "SolidFuel", "ElectricCharge"
         };
 
-        // Only known stored propellants actually used by an installed engine
-        // or RCS unit. No electricity, air, life support or generic mod fields.
+        // Always include stock batteries. Optional fuels need an installed engine
+        // or RCS unit. Exclude air, life support and generic mod fields.
         private static readonly HashSet<string> Optional = new HashSet<string>(StringComparer.Ordinal)
         {
             "LqdHydrogen", "LqdMethane", "LqdOxygen", "LqdAmmonia", "ArgonGas",
@@ -24,7 +24,7 @@ namespace LmpClient.Nsp
         private static bool Valid(double amount, double capacity) =>
             capacity > 0 && capacity < double.PositiveInfinity && amount >= 0 && amount <= capacity;
 
-        private static bool Propellant(Vessel v, string name)
+        private static bool Supported(Vessel v, string name)
         {
             if (Stock.Contains(name)) return true;
             if (!Optional.Contains(name)) return false;
@@ -58,7 +58,7 @@ namespace LmpClient.Nsp
                 foreach (PartResource r in part.Resources)
                 {
                     if (r == null || string.IsNullOrEmpty(r.resourceName)) return null;
-                    if (!Propellant(v, r.resourceName)) continue;
+                    if (!Supported(v, r.resourceName)) continue;
                     var key = (part.flightID, r.resourceName);
                     if (!Valid(r.amount, r.maxAmount) || live.ContainsKey(key)) return null;
                     live.Add(key, r);
@@ -68,7 +68,7 @@ namespace LmpClient.Nsp
         }
 
         // null means the topology is not ready. An empty array is a valid
-        // inventory with no supported propellants.
+        // inventory with no supported resources.
         internal static Tank[] Capture(Vessel v)
         {
             var live = Inventory(v);
@@ -100,7 +100,7 @@ namespace LmpClient.Nsp
                 foreach (var r in part.resources)
                 {
                     if (r == null || string.IsNullOrEmpty(r.resourceName)) return false;
-                    if (!Propellant(v, r.resourceName)) continue;
+                    if (!Supported(v, r.resourceName)) continue;
                     var key = (part.flightID, r.resourceName);
                     if (saved.ContainsKey(key)) return false;
                     saved.Add(key, r);

@@ -58,7 +58,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $reject = "LmpClient.Nsp.SurfaceReplica.CollapsePause(queue, ref targetUpdate);`n                if (LmpClient.Nsp.SurfaceReplica.Late(Vessel, Target, targetUpdate))`n                {`n                    queue.Recycle(targetUpdate);`n                    Vessel.SetVesselPosition(this, Target, LerpPercentage);`n                    return;`n                }"
             $ready='if (InterpolationFinished && VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue'
             @{
-                $first = $reject + "`n                " + $first
+                $first = $reject + "`n                " + $first.Replace('Target == null','Target == null || LmpClient.Nsp.SurfaceReplica.Rebase(Vessel, Target, targetUpdate)')
                 $ready = 'if (InterpolationFinished && !LmpClient.Nsp.SurfaceReplica.WaitForPair(this, TimeSyncSystem.UniversalTime) && VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue'
             }
         }

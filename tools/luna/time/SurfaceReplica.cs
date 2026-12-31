@@ -13,6 +13,44 @@ namespace LmpClient.Nsp
         private static double splitAt, waitingAt;
         private static long session;
 
+        private static System.Guid held;
+        private static long heldSession;
+        private static double heldUt, latitude, longitude, altitude, clearance;
+        private static CelestialBody heldBody;
+        private static Vector3 heldVelocity;
+
+        // Reference for the short gap before the returning pilot transmits.
+        // Use the frozen root, never a previously extrapolated position.
+        internal static void RememberPause(System.Guid id, double ut)
+        {
+            held = System.Guid.Empty;
+            heldBody = null;
+            if (!ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight ||
+                !SurfaceLead.AtPause(ut, ClockClient.LastPauseUt)) return;
+            var v = FlightGlobals.FindVessel(id);
+            if (v == null || !v.loaded || v == FlightGlobals.ActiveVessel || !RemoteReplica(id) ||
+                v.mainBody == null || v.situation != Vessel.Situations.FLYING ||
+                !(v.altitude > 0 && v.heightFromTerrain > 1000)) return;
+            heldSession = ClockClient.Current.Session;
+            held = id;
+            heldUt = ut;
+            heldBody = v.mainBody;
+            latitude = v.latitude;
+            longitude = v.longitude;
+            altitude = v.altitude;
+            clearance = v.heightFromTerrain;
+            heldVelocity = Quaternion.Inverse(heldBody.bodyTransform.rotation) * (Vector3)v.srf_velocity;
+        }
+
+        internal static bool Rebase(Vessel v, VesselPositionUpdate last, VesselPositionUpdate next) =>
+            ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
+            v != null && v.loaded && v.situation == Vessel.Situations.FLYING &&
+            v.id == last.VesselId && v.id == next.VesselId && last.BodyIndex == next.BodyIndex &&
+            last.SubspaceId == 0 && next.SubspaceId == 0 && v.mainBody == next.Body &&
+            !last.Landed && !last.Splashed && !next.Landed && !next.Splashed &&
+            SurfaceLead.CrossesPause(last.GameTimeStamp, next.GameTimeStamp, ClockClient.LastPauseUt) &&
+            RemoteReplica(v.id);
+
         internal static void WatchSplit(Vessel upper, Vessel lower)
         {
             if (!ClockClient.HasClock || ClockClient.Paused || upper == null || lower == null ||
@@ -119,7 +157,9 @@ namespace LmpClient.Nsp
             // already at 1x. Its pending acknowledgement must not rewind a replica.
             if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
                 TimeWarp.fetch == null || TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1 ||
-                !HighLogic.LoadedSceneIsFlight || !vessel.loaded || vessel.packed ||
+                !HighLogic.LoadedSceneIsFlight || !vessel.loaded ||
+                (vessel.packed && (vessel == FlightGlobals.ActiveVessel || to.HeightFromTerrain <= 1000 ||
+                    !SurfaceLead.Resuming(now, ClockClient.LastPauseUt))) ||
                 vessel.situation != Vessel.Situations.FLYING || vessel.mainBody != body ||
                 ReferenceEquals(from, to) || from.BodyIndex != to.BodyIndex || from.SubspaceId != 0 || to.SubspaceId != 0 ||
                 from.Landed || from.Splashed || to.Landed || to.Splashed ||
@@ -135,11 +175,23 @@ namespace LmpClient.Nsp
                 (Vector3)Vector3d.Lerp(from.Velocity, to.Velocity, fraction));
             double seconds = SurfaceLead.Seconds(now, from.GameTimeStamp, to.GameTimeStamp, fraction,
                 System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain), velocity.magnitude);
-            if (seconds <= 0) return;
+            bool bridge = held == vessel.id && heldBody == body && heldSession == ClockClient.Current.Session &&
+                heldUt == ClockClient.LastPauseUt && SurfaceLead.Resuming(now, heldUt) &&
+                (SurfaceLead.CrossesPause(to.GameTimeStamp, now, heldUt) ||
+                 SurfaceLead.StartupVelocity(from.GameTimeStamp, heldUt, from.Velocity.magnitude, heldVelocity.magnitude) ||
+                 SurfaceLead.StartupVelocity(to.GameTimeStamp, heldUt, to.Velocity.magnitude, heldVelocity.magnitude));
+            if (bridge)
+            {
+                if (heldVelocity.magnitude > 20 && heldVelocity.magnitude < float.PositiveInfinity)
+                    velocity = (Vector3d)(body.bodyTransform.rotation * heldVelocity);
+                seconds = SurfaceLead.Seconds(now, heldUt, heldUt, 1, clearance, velocity.magnitude);
+            }
+            if (seconds <= 0 && !bridge) return;
 
-            var projected = position + velocity * seconds;
+            var origin = bridge ? body.GetWorldSurfacePosition(latitude, longitude, altitude) : position;
+            var projected = origin + velocity * seconds;
             var delta = to.Velocity - from.Velocity;
-            double factor = SurfaceLead.VelocityDeltaFactor(to.GameTimeStamp - from.GameTimeStamp,
+            double factor = bridge ? 0 : SurfaceLead.VelocityDeltaFactor(to.GameTimeStamp - from.GameTimeStamp,
                 fraction, seconds, System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain),
                 velocity.magnitude, delta.magnitude);
             if (factor != 0)
@@ -150,7 +202,8 @@ namespace LmpClient.Nsp
 
             // Keep the same terrain elevation as the target sample. The proto
             // snapshot copies this field, too, before the next local raycast.
-            double height = to.HeightFromTerrain + (alt - to.LatLonAlt[2]);
+            double height = bridge ? clearance + (alt - altitude) :
+                to.HeightFromTerrain + (alt - to.LatLonAlt[2]);
             if (!(height > 0 && height < float.MaxValue)) return;
             vessel.heightFromTerrain = (float)height;
             vessel.latitude = lat;

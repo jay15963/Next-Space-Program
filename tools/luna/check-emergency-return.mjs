@@ -96,7 +96,7 @@ export function compareAltitude(view, pilot, ut) {
     flat = Math.max(flat, s-since)
     const lo = pilot.findLast(x => x.next === remote[0] && +x.value > ut && +x.value <= s)
     const hi = pilot.find(x => x.next === remote[0] && +x.value > s && +x.value < ut+15)
-    if (!lo || !hi || hi.value-lo.value >= .45) continue
+    if (!lo || !hi || !(+hi.value > +lo.value) || hi.value-lo.value >= .45) continue
     const error = Math.abs(+lo.h + (hi.h-lo.h)*(s-lo.value)/(hi.value-lo.value) - height)
     assert(Number.isFinite(error))
     errors.push(error)
@@ -176,8 +176,11 @@ export function checkReturn(host, json, pilotA, firstB, returnB, player) {
   const local = isolated.slice(stopped)
   assert(local.every(r => r.id === short && near(r.fuel,mark.LF)), 'Changed flight or fuel during local freeze')
   const stalls = frozen(local,4,'isolated guest',old('NEAR'))
+  // Before the pause the local clock can overshoot the frozen UT.
+  const afterResume = r => r.t > resume && +r.value > ut + .0005
+  const A = a('M',afterResume), B = back('M',afterResume)
   return {incident,ut,stalls,cutSeconds:cut.end-start,hostSeconds:span(paused),
-    seenByGuest:compareAltitude(back('M'),a('M'),ut), seenByHost:compareAltitude(a('M'),back('M'),ut),
+    seenByGuest:compareAltitude(B,A,ut), seenByHost:compareAltitude(A,B,ut),
     orbitA:+home.orbit, orbitB:+guest.orbit, speedB:+guest.vel,
     cutAfterControl:start-before, hostDelay:hold[0].t-start, hostReads:paused.length,
     freezeDelay:local[0].t-start,isolatedSeconds:span(local), isolatedReads:local.length,

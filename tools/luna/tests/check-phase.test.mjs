@@ -117,3 +117,13 @@ test('extended release rejects an identity change or wrong authority in the fina
   assert.equal(late.samples,90)
   assert.deepEqual(late.times,[[14.2,15.88],[15.92,16]])
 })
+
+test('only one host acknowledgment for the measured pair may follow the window',()=>{
+  const b=trace('B',1,undefined,800),c=trace('C',1,undefined,800)
+  const ack='\n18.005 PAIR ACK role=B session=101001000000000001 serial=238 ut=116.000000 elapsed=16.000000 upper='+upper+' booster='+lower
+  assert.equal(firstRelease(b+ack,c).late.samples,91)
+  for(const bad of [ack+ack,ack.replace(lower,upper),ack.replace('116.','117.'),ack.replace('18.005','17.805')]){
+    assert.throws(()=>firstRelease(b+bad,c),/after END|acknowledgment/)
+  }
+  assert.throws(()=>firstRelease(b,c+ack),/acknowledgment/)
+})

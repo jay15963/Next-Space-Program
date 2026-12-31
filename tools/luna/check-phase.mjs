@@ -152,7 +152,17 @@ export function firstRelease(b,c){
     const ends=lines.flatMap((s,i)=>s.includes(' PAIR END ')?[i]:[])
     assert.equal(ends.length,1,'Expected one explicit end of paired observation')
     const end=ends[0]
-    assert(!lines.slice(end+1).some(s=>s.includes(' PAIR ')),'PAIR activity after END')
+    const more=lines.slice(end+1).filter(s=>s.includes(' PAIR '))
+    if(more.length){
+      // Only the host can attest the completed window in the double-cut lab.
+      // This acknowledgment is metadata. Reject any other later PAIR event.
+      assert(more.length===1 && /^\d+\.\d+ PAIR ACK role=B session=[1-9]\d* serial=[1-9]\d* ut=\d+\.\d{6} elapsed=\d+\.\d{6} upper=[a-f0-9]{32} booster=[a-f0-9]{32}$/.test(more[0]),'PAIR activity after END')
+      const f=fields(more[0]),start=fields(lines.slice(0,end).findLast(s=>s.includes(' PAIR START ')))
+      assert(start.role==='B' && f.session===start.session && f.upper===one(text,'GO').id &&
+        f.booster===start.booster && +f.elapsed>=16 && +f.elapsed<=17.2 &&
+        Math.abs(+f.ut-start.base-f.elapsed)<=.000002 &&
+        +more[0].split(' ')[0]>=+lines[end].split(' ')[0],'Mismatched PAIR acknowledgment')
+    }
     return lines.slice(0,end+1).join('\n')
   }
   const s=series(throughEnd(b),throughEnd(c),800)

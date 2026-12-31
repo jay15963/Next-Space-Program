@@ -131,7 +131,14 @@ function auditRestart({back,flights,ut,resume,after,pre,source,pose,short,contro
   const layouts = back('LAYOUT',r=>r.ut>=ut-.001 && r.raw.includes(short+'/True/'))
   const unpack = first(layouts.filter(r=>r.raw.includes(short+'/True/False[')))
   const statuses = back('UT=',r=>r.at>resume && r.next==='FLIGHT' && r.id===short)
-  const status = r => statuses.find(s=>near(s.at,r.at,.03) && near(s.ut,r.ut,.0006)) ?? {}
+  // The probe captures UT once, then writes M and UT= sequentially.
+  // An I/O stall between them changes wall time, never the sampled UT.
+  // Require a unique matching record before the next metrics sample.
+  const status = r => {
+    const next = flights[flights.indexOf(r)+1]?.at ?? Infinity
+    const rows = statuses.filter(s=>s.at>=r.at && s.at<next && near(s.ut,r.ut,.00055))
+    return rows.length===1 ? rows[0] : {}
+  }
   const initial = status(firstM)
   const powered = first(flights.filter(r=>+r.thrust>0))
   const through = flights.filter(r=>!powered.at || r.at<=powered.at)
@@ -184,7 +191,8 @@ function auditRestart({back,flights,ut,resume,after,pre,source,pose,short,contro
     first:describe(firstM),zeroSamples:coast.length,lastZero:coast.length?describe(last(coast)):null,
     unpack:{ut:unpack.ut,elapsedUT:unpack.ut-ut,wallSeconds:unpack.at-resume,
       sampledLosses:bracket?[loss(before),loss(free)]:null,
-      estimatedAltitudeLoss:bracket?loss(before)+fraction*(loss(free)-loss(before)):null},
+      estimatedAltitudeLoss:!Number.isFinite(handoffLoss) && bracket?
+        loss(before)+fraction*(loss(free)-loss(before)):null},
     pilotElapsedUT:after.ut-ut,firstUnpackedForce:+status(free).force,
     firstThrust:{...describe(powered),afterUnpackUT:powered.ut-unpack.ut,
       afterPilotUT:powered.ut-after.ut,confirmedForceUT:force.ut}}

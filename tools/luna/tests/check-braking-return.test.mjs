@@ -78,6 +78,15 @@ test('accepts a server sample before CUT and unloaded A, fuel burns again after 
   assert(hold.missionOK && !hold.ok && hold.failures.some(f=>f.includes('--hold-phase: PILOT')))
 })
 
+test('pair by unique sampled UT in order even if the second log write stalls',()=>{
+  const data=fixture()
+  data.newB=data.newB.replace('42.31 UT=12.3','42.46 UT=12.3')
+  assert(inspectBrakingReturn(data,{strictStart:true}).ok)
+  const line=data.newB.split(/\r?\n/).find(s=>s.startsWith('42.46 UT=12.3'))
+  data.newB=data.newB.replace(line,line+'\n'+line)
+  assert(!inspectBrakingReturn(data,{strictStart:true}).ok)
+})
+
 test('packed coast is counted from frozen UT, independent of successful landing',()=>{
   const data=fixture()
   const packed = split.replace('bbbbbbbb/True/False','bbbbbbbb/True/True')

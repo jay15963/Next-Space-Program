@@ -7,6 +7,39 @@ using System.Text;
 
 namespace Nsp.Time
 {
+    // Stored only in memory. A login is a new connection even when the
+    // returning pilot is still recovering the same vessel in a stopped world.
+    internal sealed class EmergencyPilot
+    {
+        internal readonly string Name;
+        internal readonly Guid Vessel;
+        private readonly string identifier;
+        private readonly long incident;
+
+        internal EmergencyPilot(long incident, string name, string identifier, Guid vessel)
+        {
+            this.incident = incident;
+            Name = name;
+            this.identifier = identifier;
+            Vessel = vessel;
+        }
+
+        internal bool Matches(string name, string id) =>
+            !string.IsNullOrEmpty(identifier) && !string.IsNullOrEmpty(Name) &&
+            identifier == id && Name == name;
+
+        internal bool SameLoss(long current, long joinedDuring, string name, string id,
+            bool controlledOther, IEnumerable<Guid> locks)
+        {
+            if (current <= 0 || current != incident || joinedDuring != incident ||
+                !Matches(name, id) || controlledOther) return false;
+            // The lock might be released before the disconnect callback, or
+            // the player may still be choosing a ship at the space center.
+            foreach (Guid held in locks) if (held != Vessel) return false;
+            return true;
+        }
+    }
+
     // Single writer. The host serializes calls under its own lock and supplies
     // monotonic seconds and an id scoped to one authenticated connection.
     public sealed class UniverseClock

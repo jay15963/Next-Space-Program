@@ -22,6 +22,9 @@ namespace Nsp.Time
         {
             internal long Session, Ack, LastPart, LastFuel, LastFx, LastFxOut;
             internal FuelState Fuel;
+            internal ClientStructure Connection;
+            internal long JoinedDuring;
+            internal bool ControlledOther;
             internal double FuelTime;
             internal double LastSeen;
             internal bool Ready, Leaving, Interrupted;
@@ -36,22 +39,28 @@ namespace Nsp.Time
         private readonly object gate = new object();
         private readonly Dictionary<ClientStructure, Seat> seats = new Dictionary<ClientStructure, Seat>();
         private UniverseClock clock;
-        private string missing;
-        private Guid vessel;
+        private EmergencyPilot missing;
+        private Guid vessel => missing?.Vessel ?? Guid.Empty;
 
         private void Interrupt(ClientStructure client, Seat seat, double now)
         {
             if (seat.Interrupted || seat.Leaving || seats.Count < 2) return;
             seat.Interrupted = true;
-            missing = client.PlayerName;
-            vessel = global::Server.System.LockSystem.LockQuery.GetAllControlLocks(missing)
-                .Select(l => l.VesselId).FirstOrDefault();
-            // The control lock can be released in a scene transition. Only
-            // fall back to a vessel the server still assigns to this client.
-            if (vessel == Guid.Empty && seat.ActiveVessel != Guid.Empty &&
-                global::Server.System.LockSystem.LockQuery.UpdateLockBelongsToPlayer(seat.ActiveVessel, missing))
-                vessel = seat.ActiveVessel;
+            var name = client.PlayerName;
+            var locks = global::Server.System.LockSystem.LockQuery.GetAllControlLocks(name)
+                .Select(l => l.VesselId).ToArray();
+            if (missing != null && missing.SameLoss(clock.EmergencyId, seat.JoinedDuring,
+                name, client.UniqueIdentifier, seat.ControlledOther, locks))
+            {
+                Log($"repeat disconnect during incident={clock.EmergencyId}, preserving checkpoint");
+                return;
+            }
+            var lost = locks.FirstOrDefault();
+            if (lost == Guid.Empty && seat.ActiveVessel != Guid.Empty &&
+                global::Server.System.LockSystem.LockQuery.UpdateLockBelongsToPlayer(seat.ActiveVessel, name))
+                lost = seat.ActiveVessel;
             clock.Emergency(now);
+            missing = new EmergencyPilot(clock.EmergencyId, name, client.UniqueIdentifier, lost);
             pendingParts.Clear();
             TransferFuel(client,seat,clock.EmergencyId);
             foreach (var p in seats.Values) p.Input.Clear();
@@ -69,6 +78,7 @@ namespace Nsp.Time
             {
                 seats.Clear();
                 frozen = null;
+                missing = null;
                 pendingParts.Clear();
                 keyFloor = keySerial = 0;
                 nextKeys = 0;
@@ -104,12 +114,14 @@ namespace Nsp.Time
             lock (gate)
             {
                 if (clock == null || seats.ContainsKey(client)) return;
-                var seat = new Seat { Session = ++session, LastSeen = Now };
                 CheckTimeout(Now);
+                var seat = new Seat { Session = ++session, LastSeen = Now,
+                    Connection = client, JoinedDuring = clock.EmergencyId };
                 seats.Add(client, seat);
                 clock.Join(seat.Key, Now);
                 Publish(Now);
-                if (clock.Paused && frozen != null) Deliver(client,FuelState.Channel,frozen.Encode());
+                if (clock.Paused && frozen != null && frozen.Transfer == clock.EmergencyId &&
+                    frozen.Vessel == vessel) Deliver(client,FuelState.Channel,frozen.Encode());
             }
         }
 
@@ -117,12 +129,16 @@ namespace Nsp.Time
         {
             lock (gate)
             {
-                if (clock == null || !seats.TryGetValue(client, out var seat)) return;
+                // Luna compares connections by endpoint. A late departure
+                // must not evict the replacement connection at that endpoint.
+                if (clock == null || !seats.TryGetValue(client, out var seat) ||
+                    !ReferenceEquals(seat.Connection, client)) return;
                 CheckTimeout(Now);
                 Interrupt(client, seat, Now);
                 seats.Remove(client);
                 PublishKeys(Now, true);
                 clock.Leave(seat.Key, Now);
+                if (!clock.Paused) { frozen = null; missing = null; }
                 Publish(Now);
             }
         }
@@ -203,6 +219,10 @@ namespace Nsp.Time
                     seat.Input.Clear();
                     PublishKeys(now, true);
                 }
+                if (clock.Paused && seat.JoinedDuring == clock.EmergencyId &&
+                    c.Vessel != Guid.Empty && c.Vessel != vessel &&
+                    global::Server.System.LockSystem.LockQuery.ControlLockBelongsToPlayer(c.Vessel,client.PlayerName))
+                    seat.ControlledOther = true;
                 if (seat.Ready && !clock.Paused && c.Reason != Wire.Leaving)
                 {
                     if (seat.ActiveVessel != c.Vessel) seat.Fuel = null;
@@ -223,6 +243,7 @@ namespace Nsp.Time
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
                     {
                         frozen = null;
+                        missing = null;
                         foreach (var peer in seats.Values) peer.Fuel = null;
                         keyFloor = clock.Revision;
                         Log($"resumed incident={c.Revision} ut={clock.Ut:F6}");
@@ -250,7 +271,7 @@ namespace Nsp.Time
             sent = clock.Revision;
             next = now + (clock.Rate > 1 ? 0.05 : 0.25);
             serial++;
-            bool back = clock.Paused && seats.Any(p => p.Key.PlayerName == missing &&
+            bool back = clock.Paused && missing != null && seats.Any(p => missing.Matches(p.Key.PlayerName,p.Key.UniqueIdentifier) &&
                 !p.Value.Leaving && p.Value.Ready && now - p.Value.LastSeen < 2);
             foreach (var pair in seats)
             {
@@ -258,7 +279,7 @@ namespace Nsp.Time
                     Session = pair.Value.Session, Serial = serial, Revision = sent, Ack = pair.Value.Ack,
                     Ticks = ticks, Ut = clock.Ut, Alarm = clock.NextAlarmUt, LastStop = clock.LastStopUt,
                     Rate = clock.Rate, Players = clock.Count, Incident = clock.EmergencyId,
-                    Vessel = clock.Paused ? vessel : Guid.Empty, Missing = clock.Paused ? missing : null, Returned = back
+                    Vessel = clock.Paused ? vessel : Guid.Empty, Missing = clock.Paused ? missing?.Name : null, Returned = back
                 };
                 var data = ServerContext.ServerMessageFactory.CreateNewMessageData<ModMsgData>();
                 data.ModName = Wire.Channel;

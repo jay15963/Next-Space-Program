@@ -2,6 +2,10 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+Nos [voos de retomada e frenagem](tests/p2-frenagem.md), o maior passo vertical de B na transição caiu de 11,51 para 2,72 m. A diferença entre o centro informado e o calculado pelas peças deixou de aparecer na janela medida. No voo 35, B voltou após um corte de 61,47 s a 299,77 m do terreno e pousou a 0,82 m/s enquanto A manteve a órbita. A física demorou 1 s para voltar. Nesse intervalo o booster preservou a altitude com uma diferença de 18 cm. O teste de empuxo imediato ainda falha. Quedas repetidas do mesmo jogador passaram no teste isolado de eventos. T11 e T12 seguem parciais.
+
+T04 tem um [registro experimental de composição e persistência](tools/luna/lab/README.md). Dez cenários passaram com entradas sintéticas, inclusive 5+12 peças, operações concorrentes e interrupções. O registro ainda não está ligado ao Luna.
+
 Nos [testes de retorno ao booster](tests/p2-retorno.md), os voos 30 e 31 passaram nas verificações de continuidade, órbita e pouso com 17 peças. Ambos os clientes aplicaram a mesma carga por bateria e preservaram os propelentes na troca. Com velocidade zero forçada nas duas primeiras mensagens do voo 31, o maior passo de separação vertical no host caiu de 490,78 m no voo 28 para 2,57 m no primeiro segundo. O erro máximo de altitude em 15 s foi de 7,25 m no host e 7,20 m no convidado. Ainda houve uma variação de 11,51 m na separação vista pelo convidado a 1,04 s. T11 e T12 seguem parciais em um único PC.
 
 Na [nova rodada com Waterfall e interrupção de rede](tests/p2-waterfall.md), o voo 23 passou nas quatro verificações. A espera coordenada das posições reduziu o salto no convidado de 4,94 para 0,46 m na retomada de um corte de 1,2 s. A primeira tentativa revelou uma posição adiantada que invertia os estágios. O último voo preservou a ordem e as 17 peças, com órbita e pouso. A chama do Swivel apareceu nas 479 leituras de subida e na captura durante a perda de seis mensagens de efeito. T11 continua parcial em um PC.
@@ -32,8 +36,8 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Repetir T02, T03 e T12 em dois PCs com latência, alarmes ativos, retorno real à SOI e consumo de vida e logística do Homestead. Medir a perda de atualizações de recursos em quedas com naves maiores. Validar quedas simultâneas de dois pilotos. Repetir T11 com dois PCs, variando a ordem de chegada e o adiantamento da primeira posição do booster. Repetir o corte prolongado em dois PCs, medir a transição do convidado para a física local após 1 s e testar a perda durante a frenagem, inclusive sem velocidade válida no host. Testar a perda perto do solo, a interrupção curta depois da troca de piloto e uma nova entrada após o pouso. Medir o estágio em rede, validar o bloqueio do FMRS e testar outros menus de peças e controles em simetria.
+Antes de integrar o Homestead Lite, repetir a segunda queda do mesmo piloto durante a pausa em jogo, reentrar após o pouso e testar quedas simultâneas de pilotos diferentes. Instrumentar a passagem do controle para a física local. No voo 34 a diferença de deslocamento vertical chegou a 1,13 m em 20 ms. Medir as raízes, os corpos rígidos e o modo cinemático antes e depois de aplicar a posição, junto dos avisos de velocidade da réplica. Testar frenagem com mais de um motor, atitude variável e perda dos dados de velocidade. Repetir T02, T03, T11 e T12 em dois PCs com atraso, alarmes, SOI e ordens de chegada diferentes.
 
-Para T04, substituir o cadastro de seis peças por grupos dinâmicos com uma versão por operação confirmada no host. Testar falhas durante o carregamento do segundo veículo, troca de piloto, atraso de rede e tripulação.
+Para T04, ligar o registro versionado ao host e aplicar as duas saídas como uma única operação no receptor. Importar uma cópia validada do cadastro antigo sem sobrescrever o original. Verificar troca de piloto, recursos, interrupções e tripulação. Manter o bloqueio de entradas durante a recuperação do FMRS na fila, junto dos menus restantes e da simetria.
 
 A campanha e a instalação de uso diário ficam fora dos ensaios. A restauração global e as janelas próprias de mods continuam pendentes.

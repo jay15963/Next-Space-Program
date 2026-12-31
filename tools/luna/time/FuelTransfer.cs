@@ -82,7 +82,20 @@ namespace LmpClient.Nsp
             if (msg.Relay || !msg.Reliable) return;
             var f = FuelState.Parse(msg.Data,msg.NumBytes,true);
             if (f == null || (pending != null && f.Session == pending.Session && f.Seq <= pending.Seq)) return;
-            // Auth can deliver a freeze before Begin(). Only a matching active incident may apply it.
+            // Emergency IDs increase across pilots. Never evict a newer
+            // checkpoint because a late delivery came from another session.
+            var clock = ClockClient.Current;
+            if (f.Transfer > 0)
+            {
+                if (clock != null && f.Transfer <= clock.Revision &&
+                    (f.Transfer != clock.Incident || f.Vessel != clock.Vessel)) return;
+                if (pending != null && pending.Transfer >= f.Transfer) return;
+            }
+            // A freeze can arrive before its matching clock frame. A delayed
+            // voluntary exit in that window must not replace it.
+            else if (pending != null && pending.Transfer > 0 &&
+                (clock == null || pending.Transfer > clock.Revision || pending.Transfer == clock.Incident)) return;
+            // Auth can deliver a freeze before Start(). Only a matching active incident may apply it.
             if (f.Transfer < 0 && (!ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
                 !VesselCommon.IsSpectating || FlightGlobals.ActiveVessel?.id != f.Vessel ||
                 !f.CanTake(LastControl(f.Vessel),LunaNetworkTime.UtcNow.Ticks))) return;

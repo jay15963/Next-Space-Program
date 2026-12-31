@@ -403,6 +403,47 @@ public static class ClockTests
         Near(c.Ut, 102);
     }
 
+    private static void RepeatedLossDuringRecovery(string dir)
+    {
+        var c = Pair(dir);
+        c.Emergency(1);
+        long first = c.EmergencyId;
+        Guid ship = Guid.NewGuid(), other = Guid.NewGuid();
+        var missing = new EmergencyPilot(first, "B", "id-b", ship);
+        c.Leave("B", 2);
+        var none = Array.Empty<Guid>();
+        Check(!missing.SameLoss(first, first, "C", "id-c", false, none), "A different pilot was ignored");
+        Check(!missing.SameLoss(first, first, "B", "id-c", false, none), "Matched by name only");
+        Check(!missing.SameLoss(first, first, "C", "id-b", false, none), "Matched by identifier only");
+        Check(!missing.SameLoss(first, 0, "B", "id-b", false, none), "Existing connection treated as a rejoin");
+        Check(!missing.SameLoss(first, first, "B", "id-b", true, none), "Forgot control of another ship");
+        Check(!missing.SameLoss(first, first, "B", "id-b", false, new[] { ship, other }), "Ignored another lock");
+        Check(!new EmergencyPilot(first,"B",null,ship).SameLoss(first,first,"B",null,false,none),
+            "Missing identity is not proof of the same pilot");
+        // One retry fails at the space center, one after reclaiming the booster.
+        for (int i = 0; i < 2; ++i)
+        {
+            string key = "B-" + i;
+            long joined = c.EmergencyId;
+            c.Join(key, 3 + 2*i);
+            Check(missing.SameLoss(c.EmergencyId, joined, "B", "id-b", false,
+                i == 0 ? none : new[] { ship }), "Another emergency would replace the checkpoint");
+            c.Leave(key, 4 + 2*i);
+            Check(c.Paused && c.EmergencyId == first && c.Revision > first, "Retry changed incident");
+            Check(!c.Resume(key, 1, first, 4 + 2*i), "Departed connection resumed the game");
+            Near(c.Ut, 101);
+        }
+        c.Join("C", 7);
+        c.Emergency(8);
+        long second = c.EmergencyId;
+        Check(second > first && !missing.SameLoss(second,first,"B","id-b",false,none),
+            "A stale return suppressed a different loss");
+        Check(!c.Resume("A",1,first,9), "A stale button resumed another emergency");
+        Check(c.Resume("A",2,second,10), "Current incident did not resume");
+        Check(!missing.SameLoss(c.EmergencyId,first,"B","id-b",false,none), "Repeat after resume");
+        Near(c.Ut,101);
+    }
+
     private static void ConcurrentResume(string dir)
     {
         // The plugin serializes commands. Test both arrival orders at the same instant.
@@ -499,7 +540,7 @@ public static class ClockTests
                                                          Alarms, EqualAndLateAlarms, SafeUpdates, Corrupt, SafetyStop,
                                                          SafetyAndLimits, ReductionAndIncrease, CommandAtDeadline,
                                                          MembershipAtWarp, AutomaticRamp, DropDuringWarp,
-                                                         RejoinWhilePaused, EmergencyToIdle, ConcurrentResume,
+                                                         RejoinWhilePaused, EmergencyToIdle, RepeatedLossDuringRecovery, ConcurrentResume,
                                                          AlarmsWhilePaused, AtmosphericFlight })
             {
                 test(Path.Combine(root, test.Method.Name));

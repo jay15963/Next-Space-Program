@@ -1,0 +1,197 @@
+// Standalone read-only callback harness. Compile against ClockPlugin, UniverseClock,
+// Wire, FlightWire, KeySample and FlightHost with the in-memory doubles below.
+// No game, Luna runtime or network resources are started.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using LmpCommon.Message.Data;
+using LmpCommon.Message.Interface;
+using Server.Client;
+using Server.Context;
+using Server.System;
+
+namespace Nsp.Time
+{
+    public sealed partial class ClockPlugin
+    {
+        private long keyFloor, keySerial;
+        private double nextKeys;
+        private void ReceiveKeys(ClientStructure c, ModMsgData m) { }
+        private void PublishKeys(double now, bool force) { }
+        private void RouteFx(ClientStructure c, ModMsgData m) { }
+
+        private static void Require(bool pass, string why)
+        {
+            if (!pass) throw new InvalidOperationException(why);
+        }
+
+        private static ClientStructure Pilot(string name) => new ClientStructure {
+            Endpoint = name, PlayerName = name, UniqueIdentifier = "identity-" + name
+        };
+
+        private void Send(ClientStructure client, long seq, long revision, int reason, Guid vesselId)
+        {
+            var cmd = new Wire.Command { Session=seats[client].Session, Seq=seq, Rate=1, Revision=revision,
+                Alarm=double.PositiveInfinity, Reason=reason, Vessel=vesselId };
+            OnMessageReceived(client,new TestMessage(Wire.Channel,cmd.Encode()));
+        }
+
+        public static int Main(string[] args)
+        {
+            var h = new ClockPlugin { clock = new UniverseClock(args[0],100,Now) };
+            var a = Pilot("A");
+            var b = Pilot("B");
+            var c = Pilot("C");
+            Guid vesselId = Guid.NewGuid(), other = Guid.NewGuid();
+            h.OnClientAuthenticated(a);
+            h.OnClientAuthenticated(b);
+            h.OnClientAuthenticated(c);
+            LockSystem.LockQuery.Owners[vesselId] = "B";
+            LockSystem.LockQuery.Owners[other] = "C";
+            h.Send(b,1,h.clock.Revision,0,vesselId);
+            var source = new FuelState {
+                Session=h.seats[b].Session, Seq=42, Ut=h.clock.Ut, Revision=h.clock.Revision,
+                Vessel=vesselId, Tanks=new[] {
+                    new FuelState.Tank{ Part=42, Name="ElectricCharge", Capacity=10, Amount=9.9123 }
+                },
+                Landing=new LandingState { Body=1, EnginePart=10, Ignited=true, Throttle=.58,
+                    Alt=578, ComAlt=572, Hagl=513, Velocity=new[] { 0d,-129d,0d },
+                    Rotation=new[] {0d,0d,0d,1d}, Angular=new double[3] }
+            };
+            h.OnMessageReceived(b,new TestMessage(FuelState.Channel,source.Encode()));
+            h.OnClientDisconnect(b);
+            var checkpoint = h.frozen;
+            long first = h.clock.EmergencyId;
+            double stop=h.clock.Ut;
+            Require(first>0 && checkpoint?.Transfer==first, "no checkpoint");
+            LockSystem.LockQuery.Owners.Remove(vesselId);
+            for(int i=0; i<2; ++i)
+            {
+                var current = Pilot("B");
+                h.OnClientAuthenticated(current);
+                var got=current.Received.Single(x=>x.ModName==FuelState.Channel);
+                Require(got.Data.SequenceEqual(checkpoint.Encode()),"checkpoint bytes changed");
+                h.OnClientDisconnect(b); // late callback, same endpoint, previous client
+                Require(h.seats.Count==3 && h.clock.EmergencyId==first,"stale client evicted replacement");
+                if(i==1) LockSystem.LockQuery.Owners[vesselId]="B";
+                h.OnClientDisconnect(current);
+                Require(h.clock.Ut==stop && h.clock.EmergencyId==first && h.frozen==checkpoint,
+                    "same pilot dropped again, lost pause");
+                b=current;
+            }
+            h.OnClientDisconnect(c);
+            long second=h.clock.EmergencyId;
+            Require(second>first && h.vessel==other && h.frozen==null, "wrong vessel retained");
+            h.Send(a,1,first,Wire.Resume,Guid.Empty);
+            Require(h.clock.EmergencyId==second,"old resume cleared new incident");
+            h.Send(a,2,second,Wire.Resume,Guid.Empty);
+            Require(!h.clock.Paused,"current resume failed");
+            Console.WriteLine("PASS actual plugin callbacks with fake transports, checkpoint bytes, lock release, repeated loss, new loss and old resume");
+            return 0;
+        }
+    }
+    internal static class FxSample { internal const string Channel = "Fx"; }
+}
+
+namespace LmpCommon.Message.Data
+{
+    public class ModMsgData
+    {
+        public string ModName;
+        public bool Reliable, Relay;
+        public byte[] Data;
+        public int NumBytes;
+    }
+}
+namespace LmpCommon.Message.Data.Warp
+{
+    public class WarpNewSubspaceMsgData {}
+    public class WarpChangeSubspaceMsgData { public int Subspace; }
+}
+namespace LmpCommon.Message.Interface
+{
+    public interface IClientMessageBase
+    {
+        object Data {get;}
+        bool VersionMismatch {get;}
+        bool Handled {get;set;}
+    }
+    public sealed class TestMessage : IClientMessageBase
+    {
+        public object Data {get;}
+        public bool VersionMismatch => false;
+        public bool Handled {get;set;}
+        public TestMessage(string channel, byte[] data)
+        {
+            Data = new ModMsgData { ModName=channel, Reliable=true, Data=data, NumBytes=data.Length };
+        }
+    }
+}
+namespace LmpCommon.Message.Server { public sealed class ModSrvMsg {} }
+namespace LmpCommon.Time { public static class LunaNetworkTime { public static DateTime UtcNow=>DateTime.UtcNow; } }
+namespace Server.Client
+{
+    public sealed class ClientStructure
+    {
+        public string Endpoint, PlayerName, UniqueIdentifier;
+        public bool Authenticated=>true;
+        public List<ModMsgData> Received=new List<ModMsgData>();
+        public override bool Equals(object value)=>Endpoint==(value as ClientStructure)?.Endpoint;
+        public override int GetHashCode()=>Endpoint.GetHashCode();
+    }
+    public static class ClientRetriever
+    {
+        public static ClientStructure[] GetAuthenticatedClients()=>Array.Empty<ClientStructure>();
+    }
+}
+namespace Server.Plugin
+{
+    public abstract class LmpPlugin
+    {
+        public virtual void OnServerStart(){}
+        public virtual void OnServerStop(){}
+        public virtual void OnUpdate(){}
+        public virtual void OnClientAuthenticated(ClientStructure c){}
+        public virtual void OnClientDisconnect(ClientStructure c){}
+        public virtual void OnMessageReceived(ClientStructure c,IClientMessageBase m){}
+    }
+}
+namespace Server.Context
+{
+    public sealed class Factory { public T CreateNewMessageData<T>() where T:new()=>new T(); }
+    public static class ServerContext
+    {
+        public static string UniverseDirectory=>throw new InvalidOperationException();
+        public static Factory ServerMessageFactory=new Factory();
+        public static void Shutdown(string reason)=>throw new InvalidOperationException();
+    }
+    public sealed class Subspace { public double Time; public Subspace(int n){} }
+    public static class WarpContext
+    {
+        public static Dictionary<int,Subspace> Subspaces=new Dictionary<int,Subspace>{{0,new Subspace(0)}};
+        public static int NextSubspaceId;
+    }
+    public static class TimeContext {public static DateTime StartTime=DateTime.UtcNow;}
+}
+namespace Server.Server
+{
+    public static class MessageQueuer
+    {
+        public static void SendToClient<T>(ClientStructure c, ModMsgData data)=>c.Received.Add(data);
+    }
+}
+namespace Server.System
+{
+    public sealed class TestLock { public Guid VesselId; }
+    public sealed class LockSystem
+    {
+        public static LockSystem LockQuery=new LockSystem();
+        public Dictionary<Guid,string> Owners=new Dictionary<Guid,string>();
+        public bool ControlLockBelongsToPlayer(Guid id,string name)=>GetControlLockOwner(id)==name;
+        public bool UpdateLockBelongsToPlayer(Guid id,string name)=>GetControlLockOwner(id)==name;
+        public string GetControlLockOwner(Guid id)=>Owners.TryGetValue(id,out var name)?name:null;
+        public bool SpectatorLockExists(string name)=>false;
+        public IEnumerable<TestLock> GetAllControlLocks(string name)=>
+            Owners.Where(kv=>kv.Value==name).Select(kv=>new TestLock { VesselId=kv.Key });
+    }
+}

@@ -146,6 +146,59 @@ public static class FuelTests
         Check(battery.amount == 945, "legitimate new delivery blocked");
     }
 
+    private static void DelayedCheckpoint()
+    {
+        Reset();
+        var id = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        ModMsgData Frozen(long transfer, long session, Guid vessel) => Packet(new FuelState {
+            Session = session, Seq = 3, Vessel = vessel, Ut = 133.969794, Revision = transfer - 1,
+            Transfer = transfer, Released = LunaNetworkTime.UtcNow.Ticks,
+            Tanks = FuelTanks.Capture(Ship(vessel, 945)),
+            Landing = new LandingState {
+                Body = 1, EnginePart = 2, Ignited = true, Throttle = .58,
+                Alt = 578, Hagl = 513, ComAlt = 572, Rotation = new[] { 0d, 0d, 0d, 1d },
+                Velocity = new[] { 0d, -129d, 0d }, Angular = new double[3]
+            }
+        });
+        var current = Frozen(9, 30, id);
+        var delayed = Frozen(7, 10, other);
+        FuelTransfer.Receive(current);
+        FuelTransfer.Receive(delayed);
+        var saved = FuelTransfer.Checkpoint(id, 9);
+        Check(saved != null && saved.Session == 30, "old incident replaced checkpoint before handshake");
+        var frame = ClockClient.Current = new Wire.Frame {
+            Session = 40, Revision = 8, Incident = 0, Vessel = Guid.Empty, Rate = 1
+        };
+        var v = FlightGlobals.ActiveVessel = FlightGlobals.Vessels[id] = Ship(id, 910);
+        VesselCommon.IsSpectating = true;
+        FuelTransfer.Receive(Departure(id, 12));
+        Check(FuelTransfer.Checkpoint(id, 9) == saved, "late exit before pause frame displaced checkpoint");
+        VesselCommon.IsSpectating = false;
+        frame.Revision = 12; frame.Incident = 9; frame.Vessel = id; frame.Rate = 0;
+        FuelTransfer.Receive(Frozen(9, 20, other));
+        FuelTransfer.Receive(delayed);
+        FuelTransfer.Tick(frame);
+        Check(FuelTransfer.Checkpoint(id, 9) == saved && v.parts[1].Resources[1].amount == 945,
+            "wrong vehicle or delayed receipt displaced recovery");
+        FuelTransfer.Receive(Frozen(9, 11, id));
+        Check(FuelTransfer.Checkpoint(id, 9) == saved, "duplicate replay replaced checkpoint");
+        // An upcoming new incident can arrive before its new clock frame.
+        FuelTransfer.Receive(Frozen(13, 41, other));
+        FuelTransfer.Receive(current);
+        frame.Incident = frame.Revision = 13;
+        frame.Vessel = other;
+        FuelTransfer.Tick(frame);
+        Check(FuelTransfer.Checkpoint(other, 13) != null && FuelTransfer.Checkpoint(id, 9) == null,
+            "next incident lost or attributed to previous vessel");
+        frame.Incident = 0; frame.Revision = 14; frame.Vessel = Guid.Empty; frame.Rate = 1;
+        VesselCommon.IsSpectating = true;
+        FuelTransfer.Tick(frame);
+        FuelTransfer.Receive(current);
+        Check(FuelTransfer.Checkpoint(id, 9) == null, "retired incident resurrected after resume");
+        Console.WriteLine("PASS ordered checkpoints, old sessions, duplicates and delayed delivery");
+    }
+
     private static void IndependentVessels()
     {
         Reset();
@@ -172,6 +225,7 @@ public static class FuelTests
             Voluntary(true, true);
             Voluntary(true, false);
             IndependentVessels();
+            DelayedCheckpoint();
             Console.WriteLine("PASS frozen batteries, atomicity, voluntary replay, focus changes and independent vessels");
             return 0;
         }

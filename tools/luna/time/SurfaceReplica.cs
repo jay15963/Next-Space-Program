@@ -386,11 +386,13 @@ namespace LmpClient.Nsp
         private sealed class ReleasePair
         {
             internal Vessel Pilot, Peer;
+            internal System.Guid PilotId, PeerId;
+            internal Part PilotRoot, PeerRoot;
             internal CelestialBody Body;
             internal string Owner;
             internal long Session;
-            internal double Pause;
-            internal bool Armed, SeenLoaded;
+            internal double Pause, LastStep;
+            internal bool Armed, SeenLoaded, Moving;
         }
         private static ReleasePair release;
 
@@ -398,9 +400,33 @@ namespace LmpClient.Nsp
         {
             if (!LocalPilot(pilot) || peer == null || peer == pilot || peer.mainBody == null ||
                 owner == null || owner != RemoteOwner(peer.id) || pilot.mainBody != peer.mainBody) return;
-            release = new ReleasePair { Pilot = pilot, Peer = peer, Body = peer.mainBody,
-                Owner = owner, Session = ClockClient.Current.Session, Pause = ut, SeenLoaded = peer.loaded };
+            release = new ReleasePair { Pilot = pilot, Peer = peer, PilotId = pilot.id, PeerId = peer.id,
+                Body = peer.mainBody, Owner = owner, Session = ClockClient.Current.Session,
+                Pause = ut, LastStep = ut, SeenLoaded = peer.loaded };
         }
+
+        // Recheck at placement and at Update. An unloaded peer can stop
+        // generating Align calls entirely. Do not revive an old association
+        // if a reloaded vessel or reacquired lock happens to use the same id.
+        private static void ValidateRelease(double now)
+        {
+            var r = release;
+            if (r == null) return;
+            if (!ClockClient.HasClock || r.Session != ClockClient.Current.Session ||
+                r.Pause != ClockClient.LastPauseUt || !SurfaceLead.Recent(now,r.LastStep) ||
+                !LocalPilot(r.Pilot) || r.Peer == null || r.Pilot.id != r.PilotId || r.Peer.id != r.PeerId ||
+                (r.SeenLoaded && !r.Peer.loaded) || r.Owner != RemoteOwner(r.PeerId) ||
+                r.Pilot.mainBody != r.Body || r.Peer.mainBody != r.Body ||
+                (r.Moving && (!HighLogic.LoadedSceneIsFlight || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
+                    TimeWarp.fetch == null || TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1 ||
+                    !DynamicRoot(r.Pilot,r.PilotRoot) || !DynamicRoot(r.Peer,r.PeerRoot))))
+                release = null;
+        }
+
+        private static bool DynamicRoot(Vessel v, Part root) =>
+            !v.packed && !v.LandedOrSplashed && v.situation == Vessel.Situations.FLYING &&
+            root != null && root.vessel == v && ReferenceEquals(v.rootPart,root) &&
+            root.rb != null && !root.rb.isKinematic;
 
         private static bool DynamicPlacement(Vessel peer, Vector3d target, double terrain,
             double now, out Vector3d beforeStep)
@@ -429,6 +455,7 @@ namespace LmpClient.Nsp
                 if (companion != System.Guid.Empty ||
                     !SurfaceLead.DistantRelease(age,gap,clearance,opening,speed)) return false;
                 release.Armed = true;
+                release.LastStep = now;
                 LunaLog.Log("NSP distant release paired");
             }
             if (!ReferenceEquals(release.Peer,peer) || !ReferenceEquals(release.Pilot,pilot) ||
@@ -440,7 +467,18 @@ namespace LmpClient.Nsp
             {
                 double seconds = SurfaceLead.DynamicStep(UnityEngine.Time.fixedDeltaTime,age,
                     gap,clearance,opening,speed);
-                if (seconds > 0) beforeStep = target - velocity * seconds;
+                if (!(seconds > 0))
+                {
+                    // A changed trajectory is not a new release. Stay out
+                    // even if the two vessels later start opening again.
+                    release = null;
+                    return false;
+                }
+                release.Moving = true;
+                release.LastStep = now;
+                release.PeerRoot = peer.rootPart;
+                release.PilotRoot = pilot.rootPart;
+                beforeStep = target - velocity * seconds;
             }
             return true;
         }
@@ -486,13 +524,8 @@ namespace LmpClient.Nsp
             if (vessel == null || from == null || to == null || body == null) return false;
             // Retire the old source before any early return for an unowned
             // vessel or a handoff. Reacquiring a lock cannot revive old data.
-            if (release != null && (!ClockClient.HasClock ||
-                release.Session != ClockClient.Current.Session || release.Pause != ClockClient.LastPauseUt ||
-                now < release.Pause || now - release.Pause >= 20 || !LocalPilot(release.Pilot) ||
-                release.Peer == null || (release.SeenLoaded && !release.Peer.loaded) ||
-                release.Owner != RemoteOwner(release.Peer.id) ||
-                release.Pilot.mainBody != release.Body || release.Peer.mainBody != release.Body ||
-                (vessel.id == release.Peer.id && !ReferenceEquals(vessel,release.Peer))))
+            ValidateRelease(now);
+            if (release != null && vessel.id == release.PeerId && !ReferenceEquals(vessel,release.Peer))
                 release = null;
             // The verified upper stage on rejoin may still be a proto for
             // the first two ticks. Never rebind it after an actual unload.
@@ -599,6 +632,9 @@ namespace LmpClient.Nsp
             }
             double terrain = System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain);
             var beforeStep = projected;
+            if (release != null && ReferenceEquals(release.Peer,vessel) && !bridge && !future &&
+                !SurfaceLead.Recent(now,from.GameTimeStamp + fraction * (to.GameTimeStamp-from.GameTimeStamp)))
+                release = null;
             bool distant = !future && DynamicPlacement(vessel,projected,terrain,now,out beforeStep);
             if (exact && !distant) return false;
             if (!distant && vessel.packed && !bridge)
@@ -658,6 +694,7 @@ namespace LmpClient.Nsp
             new System.Collections.Generic.List<System.Guid>();
         internal static void RefreshCenters()
         {
+            if (release != null && release.Moving) ValidateRelease(Planetarium.GetUniversalTime());
             if (outgoing.Count != 0)
             {
                 double now = Planetarium.GetUniversalTime();

@@ -214,6 +214,7 @@ public static class SurfaceTests
         Time.fixedDeltaTime=.04;
         Place(101.14,0);
         Time.fixedDeltaTime=.02;
+        for(int i=102;i<=109;++i) Place(i,2.2);
         Planetarium.ut=110;
         SurfaceReplica.RefreshCenters();
         Place(110,2.2);
@@ -224,6 +225,90 @@ public static class SurfaceTests
         SurfaceReplica.BeginPause();
         Place(101.06,0);
         Planetarium.ut=100.2;
+    }
+
+    static void LateRelease(bool host,string end)
+    {
+        SurfaceReplica.BeginPause();
+        double sign=host?-1:1;
+        var pilot=Ship("Local",40000,host?390:280);
+        var peer=Ship("Other",40000,host?280:390);
+        FlightGlobals.ActiveVessel=pilot;
+        pilot.rootPart.transform.position=(Vector3)new Vector3d(640000);
+        if(host)Capture(peer);
+        else{
+            SurfaceReplica.ConfirmedRotation(pilot,peer.id,100,1,0);
+            Capture(pilot);
+        }
+        peer.packed=pilot.packed=peer.rootPart.isKinematic=pilot.rootPart.isKinematic=false;
+        void Test(double age,double gap,double speed,bool active,double side=0)
+        {
+            var now=100+age;
+            Planetarium.ut=now;
+            pilot.srf_velocity=new Vector3d(host?speed+80:80);
+            peer.srf_velocity=pilot.srf_velocity + new Vector3d(sign*speed,side);
+            var target=new Vector3d(640000+sign*gap);
+            var pos=target-peer.srf_velocity*.25;
+            var x=Packet(peer,now-.25,0);var y=Packet(peer,now-.25,0);
+            x.Velocity=y.Velocity=peer.srf_velocity;
+            Check(SurfaceReplica.Align(peer,x,y,body,1,now,ref pos),"late placement "+end);
+            var result=pos+(peer.srf_velocity-pilot.srf_velocity)*(active?.02:0);
+            Close((result-target).magnitude,0,"late post-physics "+age+" "+end);
+            Close(peer.altitude,40000+sign*gap,"late altitude "+age);
+            Close(((Vector3d)pilot.rootPart.transform.position).x,640000,"late pilot");
+            SurfaceReplica.RefreshCenters();
+        }
+        Test(1.04,1121,110,true);
+        for(int age=2;age<=37;++age){
+            double gap=age<15?1121+300*(age-1):5993+650*(age-15);
+            Test(age,gap,age<15?110+25*age:506+17*(age-15),true);
+        }
+        Test(37.42,22382,879.43,true,174);
+        if(end=="turn")Test(37.44,22380,-45,false);
+        if(end=="stale")Test(39.2,22385,920,false);
+        if(end=="old packet")Align(peer,135,100,137.44);
+        if(end=="pack")peer.packed=true;
+        if(end=="kinematic")pilot.rootPart.isKinematic=true;
+        if(end=="unload")peer.loaded=false;
+        if(end=="owner")Own(peer,"Third");
+        if(end=="warp")TimeWarp.fetch.tgt_rate=4;
+        if(end=="ground")pilot.LandedOrSplashed=true;
+        if(end=="focus")FlightGlobals.ActiveVessel=Ship("Local");
+        if(end=="clock")ClockClient.HasClock=false;
+        if(end=="root")peer.parts[0]=new Part{vessel=peer,isKinematic=false};
+        if(end=="body")peer.mainBody=new CelestialBody();
+        SurfaceReplica.RefreshCenters();
+        Check(Field("release")==null,"retired "+end);
+        peer.loaded=true; peer.packed=false; pilot.rootPart.isKinematic=false;
+        pilot.LandedOrSplashed=false;peer.mainBody=body;Own(peer,"Other");
+        TimeWarp.fetch.tgt_rate=1;ClockClient.HasClock=true;FlightGlobals.ActiveVessel=pilot;
+        Test(end=="stale"?39.22:37.48,22420,900,false);
+        Planetarium.ut=100.2;
+    }
+
+    // B received the same pre-pause endpoint for 18 ticks. The first
+    // placement uses the verified pause anchor instead of the stale packet.
+    static void AnchoredRelease()
+    {
+        SurfaceReplica.BeginPause();
+        var pilot=Ship("Local",26000,380);
+        var peer=Ship("Other",25000,270);
+        FlightGlobals.ActiveVessel=pilot;
+        pilot.rootPart.transform.position=(Vector3)new Vector3d(626121);
+        Capture(peer);
+        pilot.packed=peer.packed=pilot.rootPart.isKinematic=peer.rootPart.isKinematic=false;
+        for(int k=1;k<=18;k++){
+            double age=k*.02;
+            var pos=new Vector3d(624520);
+            Check(SurfaceReplica.Align(peer,Packet(peer,98.17,270),Packet(peer,98.21,270),body,1,
+                100+age,ref pos),"anchored old input");
+            Close(pos.x,625000+age*270+2.2,"use verified current anchor");
+        }
+        var root=new Vector3d(625035);
+        Check(SurfaceReplica.Align(peer,Packet(peer,100.08,270),Packet(peer,100.10,270),body,1,
+            100.38,ref root),"live endpoint");
+        Close(root.x,625035+.28*270+2.2,"continuous pair after stale input");
+        SurfaceReplica.BeginPause();
     }
 
     static void Transfer(string scenario)
@@ -398,9 +483,14 @@ public static class SurfaceTests
             "sustained"})Transfer(mode);
         DoubleLoss(false,false); DoubleLoss(true,false);
         DoubleLoss(false,true); DoubleLoss(true,true);
+        AnchoredRelease();
         Release(false,"proto");
         foreach(var scenario in new[]{"switch","before","owner","ambiguous","exact","normal"}){
             Release(true,scenario); Release(false,scenario);
+        }
+        foreach(var end in new[]{"turn","stale","old packet","pack","kinematic","unload","owner",
+            "warp","ground","focus","clock","root","body"}){
+            LateRelease(true,end);LateRelease(false,end);
         }
         foreach(var kind in new[]{"other","none","mixed","local","prior session","other UT","new object","active"}) Invalid(kind);
         foreach(var kind in new[]{"normal","active","unpacked","dynamic","dynamic child","detached","new owner","mixed","free","local"})Center(kind);

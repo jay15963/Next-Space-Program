@@ -43,8 +43,10 @@ namespace LmpClient.Nsp
 
         // The clock can rewind slightly when the server stops it. Only
         // bridge a confirmed pause once, within the normal horizon.
-        internal static bool Resuming(double now, double pause) =>
-            pause >= 0 && now >= pause && now - pause <= MaxSeconds;
+        internal static bool Resuming(double now, double pause) => Recent(now, pause);
+
+        internal static bool Recent(double now, double sample) =>
+            sample >= 0 && now >= sample && now - sample <= MaxSeconds;
 
         internal static bool CrossesPause(double previous, double incoming, double pause) =>
             previous >= 0 && previous < pause - .000001 &&
@@ -89,18 +91,22 @@ namespace LmpClient.Nsp
             clearance > 5000 && clearance < double.PositiveInfinity &&
             speed > 20 && speed < 200 && opening >= .9 * speed && opening <= speed + .0001;
 
-        // Initial position only. The network pose already describes the
-        // end of this tick. Never integrate a previous correction again.
+        // The network pose describes the end of this tick. An unpacked
+        // replica still integrates one relative step even 20 s after a pause.
+        // The live pair is validated separately on every placement. Keep
+        // the near/terrain/tangential fades and bound any displacement by
+        // both 20 m and 1% of the smaller clearance. A 20 ms step at the
+        // last observed loaded speed (~900 m/s) needs 18 m.
         internal static double DynamicStep(double dt, double age, double gap,
             double clearance, double opening, double speed)
         {
-            if (!(dt > 0 && dt <= .020001 && age >= 0 && age < 20 &&
-                gap > 300 && gap < 9000 && clearance > 1000 && clearance < double.PositiveInfinity &&
-                speed > 0 && speed < 700 && opening > 0 && opening <= speed + .0001)) return 0;
-            double w = Math.Min(1, Math.Min((20 - age) / 5, (clearance - 1000) / 2000));
-            w = Math.Min(w, Math.Min((gap - 300) / 200, (9000 - gap) / 3000));
-            w = Math.Min(w, Math.Min(opening / (.75 * speed), (700 - speed) / 200));
-            return Math.Min(dt, 10 / speed) * w;
+            if (!(dt > 0 && dt <= .020001 && age >= 0 && age < double.PositiveInfinity &&
+                gap > 300 && gap < double.PositiveInfinity && clearance > 1000 && clearance < double.PositiveInfinity &&
+                speed > 0 && speed < 1200 && opening > 0 && opening <= speed + .0001)) return 0;
+            double w = Math.Min(1, Math.Min((gap - 300) / 200, (clearance - 1000) / 2000));
+            w = Math.Min(w, Math.Min(opening / (.75 * speed), (1200 - speed) / 200));
+            double limit = Math.Min(20, .01 * Math.Min(gap, clearance));
+            return Math.Min(dt, limit / speed) * w;
         }
 
         internal static double StepWeight(double elapsed)

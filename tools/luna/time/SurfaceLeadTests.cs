@@ -69,8 +69,31 @@ public static class SurfaceLeadTests
         Check(0, SurfaceLead.DynamicStep(.02,1,1121,950,110,110.1));
         Check(0, SurfaceLead.DynamicStep(.02,1,1121,25000,-110,110.1));
         Check(0, SurfaceLead.DynamicStep(.04,1,1121,25000,110,110.1));
-        Check(0, SurfaceLead.DynamicStep(.02,20,1121,25000,110,110.1));
-        Check(.01, SurfaceLead.DynamicStep(.02,17.5,1121,25000,110,110.1));
+        Check(.02, SurfaceLead.DynamicStep(.02,20,1121,25000,110,110.1));
+        Check(.02, SurfaceLead.DynamicStep(.02,17.5,1121,25000,110,110.1));
+        // The 136 pair crossed the old time, speed and distance fades
+        // while both roots were still integrating a full dynamic step.
+        Check(.02, SurfaceLead.DynamicStep(.02,14.2,5595,31000,487,487.67));
+        Check(.02, SurfaceLead.DynamicStep(.02,15,5993,31000,506,506.14));
+        Check(.02, SurfaceLead.DynamicStep(.02,16,6511,31000,529,529.39));
+        Check(.02, SurfaceLead.DynamicStep(.02,20.36,9045,31000,630,630.66));
+        Check(.02, SurfaceLead.DynamicStep(.02,24.42,11818,31000,730,730.68));
+        Check(.02, SurfaceLead.DynamicStep(.02,37.42,22382,31000,879.43,896.49));
+        Check(.01, SurfaceLead.DynamicStep(.02,21,400,31000,50,50));
+        Check(.01, SurfaceLead.DynamicStep(.02,21,8800,2000,500,500));
+        Check(.01, SurfaceLead.DynamicStep(.02,21,8800,31000,225,600));
+        Check(.01, SurfaceLead.DynamicStep(.02,21,600,31000,600,600));
+        Check(0, SurfaceLead.DynamicStep(.02,21,8800,31000,0,600));
+        Check(0, SurfaceLead.DynamicStep(.02,21,8800,31000,601,600));
+        Check(0, SurfaceLead.DynamicStep(.02,21,8800,31000,1200,1200));
+        Check(0, SurfaceLead.DynamicStep(.02,-.1,8800,31000,500,500));
+        Check(.01, SurfaceLead.DynamicStep(.01,37,21800,31000,850,890));
+        for (int v=10; v<=1300; v+=10)
+        {
+            double applied = v * SurfaceLead.DynamicStep(.02,38,22000,31000,v,v);
+            if (!(applied >= 0 && applied <= 20.000001 && applied <= v * .020001))
+                throw new Exception("Excessive pre-physics displacement");
+        }
         Check(0, SurfaceLead.StepWeight(-.02));
         Check(0, SurfaceLead.StepWeight(0));
         Check(.5, SurfaceLead.StepWeight(.25));
@@ -190,6 +213,10 @@ public static class SurfaceLeadTests
             Check(0, SurfaceLead.StepWeight(invalid));
             Check(0, SurfaceLead.DynamicStep(.02,1,1121,27000,110,invalid));
             Check(0, SurfaceLead.DynamicStep(.02,1,1121,invalid,110,110.1));
+            Check(0, SurfaceLead.DynamicStep(.02,invalid,1121,25000,110,110.1));
+            Check(0, SurfaceLead.DynamicStep(.02,1,invalid,25000,110,110.1));
+            Check(0, SurfaceLead.DynamicStep(.02,1,1121,25000,invalid,110.1));
+            Check(0, SurfaceLead.DynamicStep(invalid,1,1121,25000,110,110.1));
             Check(0, SurfaceLead.DistantRelease(1,1121,27000,invalid,110)?1:0);
             Check(0, SurfaceLead.Seconds(invalid, 9, 9, .5, 5000, speed));
             Check(0, SurfaceLead.Seconds(10, 9, 9, invalid, 5000, speed));

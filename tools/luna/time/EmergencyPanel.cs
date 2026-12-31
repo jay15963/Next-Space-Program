@@ -18,16 +18,23 @@ namespace LmpClient.Nsp
         internal static bool Active => owner != null;
         private float previous, started;
 
-        internal static void Freeze()
+        internal static void Freeze() => Lock(false);
+
+        // Only the server pause may hand over an already stopped flight.
+        // A normal short outage must never steal the game's own pause.
+        internal static void InheritEmergency() => Lock(true);
+
+        private static void Lock(bool emergency)
         {
             if (!Active)
             {
-                if (UnityEngine.Time.timeScale <= 0) return;
+                if (!emergency && UnityEngine.Time.timeScale <= 0) return;
                 owner = new GameObject("NSP Link Hold").AddComponent<LinkHold>();
-                owner.previous = UnityEngine.Time.timeScale;
+                owner.previous = emergency ? 1f : UnityEngine.Time.timeScale;
                 owner.started = UnityEngine.Time.realtimeSinceStartup;
                 InputLockManager.SetControlLock(ControlTypes.All, Block);
-                LunaLog.LogWarning("NSP link hold: waiting for server clock");
+                LunaLog.LogWarning(emergency ? "NSP link hold: disconnected during emergency" :
+                    "NSP link hold: waiting for server clock");
             }
             UnityEngine.Time.timeScale = 0;
         }
@@ -42,7 +49,8 @@ namespace LmpClient.Nsp
             if (owner != this) return;
             owner = null;
             InputLockManager.RemoveControlLock(Block);
-            if (UnityEngine.Time.timeScale == 0) UnityEngine.Time.timeScale = previous;
+            if (!EmergencyPanel.Visible && UnityEngine.Time.timeScale == 0)
+                UnityEngine.Time.timeScale = previous;
         }
 
         private void OnDestroy() => Unlock();
@@ -182,7 +190,7 @@ namespace LmpClient.Nsp
             if (resume) LunaLog.Log($"NSP resume #{panel.state.Incident}");
             panel.state = null;
             InputLockManager.RemoveControlLock(Block);
-            UnityEngine.Time.timeScale = 1;
+            if (!LinkHold.Active) UnityEngine.Time.timeScale = 1;
             Destroy(panel.gameObject);
             panel = null;
         }

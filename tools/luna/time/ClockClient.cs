@@ -65,7 +65,9 @@ namespace LmpClient.Nsp
 
         internal static void Start()
         {
-            LinkHold.Release();
+            // Restarting the transport is not permission to simulate a stranded
+            // flight. Tick hands it to the server pause or a fresh running frame.
+            if (!HighLogic.LoadedSceneIsFlight) LinkHold.Release();
             LastPauseUt = double.NaN;
             active = true;
             loadingUntil = 0;
@@ -83,6 +85,11 @@ namespace LmpClient.Nsp
 
         internal static void End()
         {
+            // A second timeout can arrive while the returning pilot is still
+            // packed and the server pause owns timeScale=0. Transfer the lock
+            // before disposing the persistent panel, even between Receive/Tick.
+            if (HighLogic.LoadedSceneIsFlight && (Emergency || EmergencyPanel.Visible))
+                LinkHold.InheritEmergency();
             EmergencyPanel.Release(false);
             AlarmBridge.Deactivate();
             FlightKeys.Reset(true);
@@ -94,6 +101,7 @@ namespace LmpClient.Nsp
             RemoteExhaust.Clear(true);
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
+            if (LinkHold.Active) LinkHold.Freeze();
             active = false;
             frame = null;
             seq = pending = 0;
@@ -298,7 +306,6 @@ namespace LmpClient.Nsp
             if (Emergency)
             {
                 LastPauseUt = frame.Ut;
-                LinkHold.Release();
                 if (!EmergencyPanel.Visible || Rate() != 1)
                 {
                     if (TimeWarp.fetch != null) Apply(1);
@@ -308,6 +315,7 @@ namespace LmpClient.Nsp
                 FlightKeys.Reset();
                 FuelTransfer.Tick(frame);
                 EmergencyPanel.Show(frame);
+                LinkHold.Release();
                 LandingRecovery.Hold(FuelTransfer.Checkpoint(frame.Vessel,frame.Incident), frame.Ut);
                 if (now >= reportAt) Send(0, 0, announced);
                 return;

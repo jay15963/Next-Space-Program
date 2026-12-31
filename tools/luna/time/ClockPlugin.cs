@@ -27,7 +27,7 @@ namespace Nsp.Time
             internal bool ControlledOther;
             internal double FuelTime;
             internal double LastSeen;
-            internal bool Ready, Leaving, Interrupted;
+            internal bool Ready, Leaving, Interrupted, ReportedFlightDuringPause;
             internal Guid ActiveVessel;
             internal readonly Contribution Input = new Contribution();
             // Loading a flight from KSC blocks the main thread. Keep the
@@ -219,6 +219,8 @@ namespace Nsp.Time
                     seat.Input.Clear();
                     PublishKeys(now, true);
                 }
+                if (clock.Paused && seat.JoinedDuring == clock.EmergencyId && c.Vessel != Guid.Empty)
+                    seat.ReportedFlightDuringPause = true;
                 if (clock.Paused && seat.JoinedDuring == clock.EmergencyId &&
                     c.Vessel != Guid.Empty && c.Vessel != vessel &&
                     global::Server.System.LockSystem.LockQuery.ControlLockBelongsToPlayer(c.Vessel,client.PlayerName))
@@ -261,6 +263,19 @@ namespace Nsp.Time
             }
         }
 
+        // Only the emergency banner uses transport liveness during the KSC to
+        // flight scene load. It never renews a clock command, lock or deadline.
+        private static bool Present(Seat seat, long incident, double now)
+        {
+            if (seat.Leaving || !seat.Ready || !seat.Connection.Authenticated) return false;
+            if (now - seat.LastSeen < 2) return true;
+            if (seat.JoinedDuring != incident || seat.Interrupted || seat.ReportedFlightDuringPause ||
+                seat.ActiveVessel != Guid.Empty || now >= seat.Deadline) return false;
+            long received = seat.Connection.LastReceiveTime;
+            long elapsed = ServerContext.ServerClock.ElapsedMilliseconds - received;
+            return received > 0 && elapsed >= 0 && elapsed < 2000;
+        }
+
         private void Publish(double now)
         {
             long ticks = LunaNetworkTime.UtcNow.Ticks - (long)((Now - now) * 10000000d);
@@ -272,7 +287,7 @@ namespace Nsp.Time
             next = now + (clock.Rate > 1 ? 0.05 : 0.25);
             serial++;
             bool back = clock.Paused && missing != null && seats.Any(p => missing.Matches(p.Key.PlayerName,p.Key.UniqueIdentifier) &&
-                !p.Value.Leaving && p.Value.Ready && now - p.Value.LastSeen < 2);
+                Present(p.Value, clock.EmergencyId, now));
             foreach (var pair in seats)
             {
                 var f = new Wire.Frame {

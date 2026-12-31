@@ -36,6 +36,36 @@ namespace Nsp.Time
             OnMessageReceived(client,new TestMessage(Wire.Channel,cmd.Encode()));
         }
 
+        private void CheckPresence(ClientStructure viewer, ClientStructure pilot, long incident)
+        {
+            var seat = seats[pilot];
+            var start = seat.LastSeen;
+            bool Banner(double dt)
+            {
+                Publish(start+dt);
+                var msg = viewer.Received.Last(m => m.ModName == Wire.Channel);
+                return Wire.Frame.Parse(msg.Data,msg.NumBytes).Returned;
+            }
+            pilot.LastReceiveTime = ServerContext.ServerClock.ElapsedMilliseconds;
+            Require(!Banner(0), "transport alone admitted a new guest");
+            Send(pilot,1,incident,0,Guid.Empty);
+            start=seat.LastSeen;
+            Require(Banner(0), "first clock heartbeat not visible");
+            Require(Banner(2.5) && !Ready(start+2.5), "scene load confused presence and readiness");
+            Require(seat.LastSeen==start && seat.Deadline==start+8, "presence moved the deadline");
+            Require(!Banner(8), "transport alone kept a stalled guest alive");
+            pilot.LastReceiveTime -= 2000;
+            Require(!Banner(2.5), "stale transport shown as present");
+            pilot.LastReceiveTime = ServerContext.ServerClock.ElapsedMilliseconds;
+            Send(pilot,2,incident,0,vessel);
+            start=seat.LastSeen;
+            Require(Banner(.25) && !Banner(2.5) && seat.ActiveVessel==Guid.Empty,
+                "extra grace or live flight change after a paused vessel report");
+            seat.Leaving=true;
+            Require(!Banner(.25), "leaving guest still shown as present");
+            seat.Leaving=false;
+        }
+
         public static int Main(string[] args)
         {
             var h = new ClockPlugin { clock = new UniverseClock(args[0],100,Now) };
@@ -69,6 +99,7 @@ namespace Nsp.Time
             {
                 var current = Pilot("B");
                 h.OnClientAuthenticated(current);
+                if (i==0) h.CheckPresence(a,current,first);
                 var got=current.Received.Single(x=>x.ModName==FuelState.Channel);
                 Require(got.Data.SequenceEqual(checkpoint.Encode()),"checkpoint bytes changed");
                 h.OnClientDisconnect(b); // late callback, same endpoint, previous client
@@ -134,6 +165,7 @@ namespace Server.Client
     public sealed class ClientStructure
     {
         public string Endpoint, PlayerName, UniqueIdentifier;
+        public long LastReceiveTime;
         public bool Authenticated=>true;
         public List<ModMsgData> Received=new List<ModMsgData>();
         public override bool Equals(object value)=>Endpoint==(value as ClientStructure)?.Endpoint;
@@ -161,6 +193,8 @@ namespace Server.Context
     public sealed class Factory { public T CreateNewMessageData<T>() where T:new()=>new T(); }
     public static class ServerContext
     {
+        public static readonly TestClock ServerClock=new TestClock();
+        public sealed class TestClock { public long ElapsedMilliseconds => 9000; }
         public static string UniverseDirectory=>throw new InvalidOperationException();
         public static Factory ServerMessageFactory=new Factory();
         public static void Shutdown(string reason)=>throw new InvalidOperationException();

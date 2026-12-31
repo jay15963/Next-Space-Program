@@ -12,11 +12,17 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $start='base.OnEnabled();'
             $end='base.OnDisabled();'
             $set='if (_currentSubspace != value)'
+            # During a join CurrentSubspace may still be int.MinValue. The
+            # server uptime offset of subspace 0 is not an orbital time gap.
+            $past='public bool SubspaceIsInThePast(int subspaceId)'+"`n        {"
+            $gap='public double GetTimeDifferenceWithGivenSubspace(int subspaceId)'+"`n        {"
             $get='return Subspaces.ContainsKey(subspace) ? TimeSyncSystem.ServerClockSec + Subspaces[subspace] : 0d;'
             @{
                 $mark = "$mark`n            if ($c.Active) return true;"
                 $start = "$start`n            $c.Start();`n            SetupRoutine(new RoutineDefinition(0, RoutineExecution.Update, $c.Tick));"
                 $end = "$c.End();`n            $end"
+                $past = "$past`n            if ($c.Active && subspaceId == 0) return false;"
+                $gap = "$gap`n            if ($c.Active && subspaceId == 0) return 0;"
                 $set = "if ($c.Active) value = 0;`n                $set"
                 $get = "if ($c.HasClock) return $c.Target;`n            $get"
             }
@@ -37,13 +43,19 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $mark='if (!driver.CheckDominantBody(driver.vessel.CoMD))'
             @{ $mark = 'if (!LmpClient.Nsp.SoiBoundary.Check(driver, driver.vessel.CoMD))' }
         }
+        'VesselProtoEvents.cs' {
+            # During takeover the universe already has this craft. The packed
+            # placeholder must not trigger a forced reload on other players.
+            $mark='System.MessageSender.SendVesselMessage(FlightGlobals.ActiveVessel, true, BuildFlightReadyReason());'
+            @{ $mark = "if ($c.Paused && $c.Current?.Vessel == FlightGlobals.ActiveVessel.id) return;`n            $mark" }
+        }
         'VesselPositionMessageSender.cs' {
             $mark='if (!OrbitParametersAreOk(vessel)) return null;'
-            @{ $mark = 'if (!OrbitParametersAreOk(vessel) || LmpClient.Nsp.SoiBoundary.DeferPosition(vessel)) return null;' }
+            @{ $mark = 'if (!OrbitParametersAreOk(vessel) || LmpClient.Nsp.LinkHold.Active || (LmpClient.Nsp.ClockClient.Paused && !FlightGlobals.ready && vessel == FlightGlobals.ActiveVessel) || LmpClient.Nsp.SoiBoundary.DeferPosition(vessel)) return null;' }
         }
         'VesselPositionUpdate.cs' {
             $first = "if (Target == null)`n                {"
-            $reject = "if (LmpClient.Nsp.SurfaceReplica.Late(Vessel, Target, targetUpdate))`n                {`n                    queue.Recycle(targetUpdate);`n                    Vessel.SetVesselPosition(this, Target, LerpPercentage);`n                    return;`n                }"
+            $reject = "LmpClient.Nsp.SurfaceReplica.CollapsePause(queue, ref targetUpdate);`n                if (LmpClient.Nsp.SurfaceReplica.Late(Vessel, Target, targetUpdate))`n                {`n                    queue.Recycle(targetUpdate);`n                    Vessel.SetVesselPosition(this, Target, LerpPercentage);`n                    return;`n                }"
             $ready='if (InterpolationFinished && VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue'
             @{
                 $first = $reject + "`n                " + $first

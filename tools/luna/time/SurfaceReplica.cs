@@ -66,6 +66,27 @@ namespace LmpClient.Nsp
             return true;
         }
 
+        // Luna sends in LateUpdate but consumes at most one queued target
+        // per physics tick. A stopped clock can leave hundreds of updates
+        // for the same instant. The main thread is the only consumer here.
+        internal static void CollapsePause(PositionUpdateQueue queue, ref VesselPositionUpdate target)
+        {
+            double pause = ClockClient.LastPauseUt;
+            if (!ClockClient.HasClock || target.SubspaceId != 0 ||
+                !SurfaceLead.AtPause(target.GameTimeStamp, pause)) return;
+            int skipped = 0, limit = queue.Count;
+            while (skipped < limit && queue.TryPeek(out var next) &&
+                next.VesselId == target.VesselId && next.BodyIndex == target.BodyIndex &&
+                next.SubspaceId == 0 && next.Landed == target.Landed && next.Splashed == target.Splashed &&
+                SurfaceLead.AtPause(next.GameTimeStamp, pause) && queue.TryDequeue(out var replacement))
+            {
+                queue.Recycle(target);
+                target = replacement;
+                skipped++;
+            }
+            if (skipped > 0) LunaLog.Log($"NSP paused positions merged={skipped} UT={pause:F6}");
+        }
+
         private static VesselPositionUpdate Pending(System.Guid id) =>
             VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(id, out var q) && q.TryPeek(out var value)
                 ? value : null;

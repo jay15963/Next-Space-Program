@@ -53,6 +53,7 @@ $clockSources = @(
     'Systems\VesselLockSys\VesselLockSystem.cs'
     'Systems\VesselPartSyncFieldSys\VesselPartSyncField.cs'
     'Systems\VesselPositionSys\ExtensionMethods\VesselPositioner.cs'
+    'Systems\VesselProtoSys\VesselProtoEvents.cs'
     'Systems\VesselPositionSys\VesselPositionMessageSender.cs'
     'Systems\VesselPositionSys\VesselPositionUpdate.cs'
     'Systems\VesselResourceSys\VesselResourceSystem.cs'

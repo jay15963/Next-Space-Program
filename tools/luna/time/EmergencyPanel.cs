@@ -8,6 +8,87 @@ using Wire = global::Nsp.Time.Wire;
 
 namespace LmpClient.Nsp
 {
+    // Scene-local. A client with a dead link cannot receive the server's
+    // emergency frame. Keep Update (including the transport) running, and do
+    // not let a timed-out Luna session keep simulating in its offline flight.
+    internal sealed class LinkHold : MonoBehaviour
+    {
+        private const string Block = "NSP.LinkHold";
+        private static LinkHold owner;
+        internal static bool Active => owner != null;
+        private float previous, started;
+
+        internal static void Freeze()
+        {
+            if (!Active)
+            {
+                if (UnityEngine.Time.timeScale <= 0) return;
+                owner = new GameObject("NSP Link Hold").AddComponent<LinkHold>();
+                owner.previous = UnityEngine.Time.timeScale;
+                owner.started = UnityEngine.Time.realtimeSinceStartup;
+                InputLockManager.SetControlLock(ControlTypes.All, Block);
+                LunaLog.LogWarning("NSP link hold: waiting for server clock");
+            }
+            UnityEngine.Time.timeScale = 0;
+        }
+
+        private void LateUpdate()
+        {
+            if (owner == this) UnityEngine.Time.timeScale = 0;
+        }
+
+        private void Unlock()
+        {
+            if (owner != this) return;
+            owner = null;
+            InputLockManager.RemoveControlLock(Block);
+            if (UnityEngine.Time.timeScale == 0) UnityEngine.Time.timeScale = previous;
+        }
+
+        private void OnDestroy() => Unlock();
+
+        internal static void Release()
+        {
+            if (!Active) return;
+            var old = owner;
+            old.Unlock();
+            Destroy(old.gameObject);
+            LunaLog.Log("NSP link hold released");
+        }
+
+        private void OnGUI()
+        {
+            if (owner != this) return;
+            bool offline = MainSystem.NetworkState == LmpCommon.Enums.ClientState.Disconnected;
+            bool mayLeave = offline || UnityEngine.Time.realtimeSinceStartup - started >= 8;
+            float width = Mathf.Min(620, Screen.width - 20), x = (Screen.width - width) / 2;
+            float y = Mathf.Max(92, Screen.height * .20f);
+            var area = new Rect(x, y, width, mayLeave ? 132 : 87);
+            var color = GUI.color;
+            bool enabled = GUI.enabled;
+            GUI.enabled = true;
+            GUI.color = new Color(.04f, .07f, .11f, .98f);
+            GUI.DrawTexture(area, Texture2D.whiteTexture);
+            GUI.color = new Color(1, .69f, .25f);
+            GUI.DrawTexture(new Rect(x, y, width, 4), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter,
+                wordWrap = true, fontSize = width < 490 ? 14 : 18 };
+            style.normal.textColor = Color.white;
+            GUI.Label(new Rect(x + 8, y + 5, width - 16, 75), offline ?
+                "Conexão perdida. Voo local congelado.\nEntre novamente no servidor para retomar." :
+                "Aguardando o servidor. Física local congelada.\nA pausa da partida ainda não foi confirmada.", style);
+            if (mayLeave && GUI.Button(new Rect(x + (width - 240) / 2, y + 80, 240, 38),
+                offline ? "Voltar ao menu" : "Desconectar e voltar ao menu"))
+            {
+                if (!offline) LmpClient.Network.NetworkConnection.Disconnect("Leaving stalled flight");
+                MainSystem.Singleton.ForceQuit = true;
+            }
+            GUI.enabled = enabled;
+            GUI.color = color;
+        }
+    }
+
     // Lives across scene changes. Input, networking and the warning must
     // still run when the physics clock (and therefore FixedUpdate) stops.
     internal sealed class EmergencyPanel : MonoBehaviour
@@ -16,7 +97,7 @@ namespace LmpClient.Nsp
         private static EmergencyPanel panel;
         private Wire.Frame state;
         private string action, status;
-        private bool switching, claimed;
+        private bool switching, claimed, enteredFlight;
         private float retry, started;
         internal static bool Visible => panel != null && panel.state != null;
 
@@ -31,7 +112,7 @@ namespace LmpClient.Nsp
             if (panel.state == null || frame.Incident != panel.state.Incident)
             {
                 panel.action = panel.status = null;
-                panel.claimed = panel.switching = false;
+                panel.enteredFlight = panel.claimed = panel.switching = false;
                 LunaLog.Log($"NSP pause #{frame.Incident} UT={frame.Ut:F6}");
             }
             panel.state = frame;
@@ -48,9 +129,45 @@ namespace LmpClient.Nsp
                 Planetarium.SetUniversalTime(panel.state.Ut);
         }
 
+        // A packed vessel loaded during the pause has not run a physics
+        // step yet. Its displayed altitude can be valid while the transform
+        // still belongs to the previous floating origin. Use the stock orbit
+        // at the frozen UT. Never adjust a flying pilot's live rigid body.
+        private static readonly System.Reflection.MethodInfo RestartHold =
+            typeof(Vessel).GetMethod("RestartPhysicsHold", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, Type.EmptyTypes, null);
+
+        private void PrepareArrival()
+        {
+            if (!enteredFlight || !HighLogic.LoadedSceneIsFlight) return;
+            var v = FlightGlobals.ActiveVessel;
+            if (v == null || v.id != state.Vessel || !v.loaded || !v.packed || v.LandedOrSplashed ||
+                v.situation != Vessel.Situations.FLYING || v.mainBody == null || v.orbitDriver == null ||
+                v.orbit == null || v.orbit.referenceBody != v.mainBody || v.vesselTransform == null) return;
+            var body = v.mainBody;
+            var relative = v.orbit.getRelativePositionAtUT(state.Ut);
+            double predicted = relative.magnitude - body.Radius;
+            double before = ((Vector3d)v.vesselTransform.position - body.position).magnitude - body.Radius;
+            // Reject a bad orbit rather than moving the vessel into the terrain.
+            if (!(predicted > 0 && Math.Abs(predicted - v.altitude) < 1000))
+            {
+                LunaLog.LogWarning($"NSP arrival mismatch: saved={v.altitude:F2} orbit={predicted:F2} root={before:F2}");
+                return;
+            }
+            v.orbitDriver.updateFromParameters();
+            // KSP counts rendered frames even at timeScale=0. Give this newly
+            // loaded ship its normal one-time startup window on the first step.
+            RestartHold?.Invoke(v, null);
+            double after = ((Vector3d)v.vesselTransform.position - body.position).magnitude - body.Radius;
+            LunaLog.Log($"NSP arrival UT={state.Ut:F6} orbit={predicted:F2} root={before:F2}->{after:F2} startup={RestartHold != null}");
+        }
+
         internal static void Release()
         {
             if (!Visible) return;
+            try { panel.PrepareArrival(); }
+            catch (Exception ex) { LunaLog.LogWarning("NSP arrival failed: " + ex.GetType().Name); }
             LunaLog.Log($"NSP resume #{panel.state.Incident}");
             panel.state = null;
             InputLockManager.RemoveControlLock(Block);
@@ -118,6 +235,15 @@ namespace LmpClient.Nsp
                 Failed("Volte ao centro espacial ou à estação de rastreio para assumir.");
                 return;
             }
+            // A bad phase can place a packed craft underground on its first
+            // physics step, even while its stored altitude looks plausible.
+            if (v.situation == Vessel.Situations.FLYING && v.altitude > 0 && v.mainBody != null &&
+                (v.orbit == null || v.orbit.referenceBody != v.mainBody ||
+                !(v.orbit.getRelativePositionAtUT(state.Ut).magnitude > v.mainBody.Radius)))
+            {
+                Failed("Trajetória ainda incompatível com a altitude. A partida continua pausada.");
+                return;
+            }
             var game = HighLogic.CurrentGame.Updated();
             var ships = game.flightState.protoVessels;
             int index = ships.FindIndex(p => p != null && p.vesselID == id);
@@ -126,6 +252,8 @@ namespace LmpClient.Nsp
                 Failed("Não foi possível identificar a nave com segurança.");
                 return;
             }
+            game.flightState.universalTime = state.Ut;
+            enteredFlight = true;
             FlightDriver.StartAndFocusVessel(game, index);
         }
 

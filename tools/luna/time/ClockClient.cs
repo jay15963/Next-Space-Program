@@ -44,7 +44,9 @@ namespace LmpClient.Nsp
         internal static bool Active => active;
         internal static bool Warping => active && (Paused || applied > 1 || pending != 0 || (frame != null && frame.Rate > 1));
         private static double loadingUntil;
-        internal static bool Paused => frame != null && frame.Incident != 0;
+        internal static double LastPauseUt { get; private set; } = double.NaN;
+        private static bool Emergency => frame != null && frame.Incident != 0;
+        internal static bool Paused => Emergency || LinkHold.Active;
         internal static Wire.Frame Current => frame;
         internal static double SecondsSinceFrame => Math.Max(0, Now - received);
         internal static bool HasClock => active && frame != null;
@@ -63,6 +65,8 @@ namespace LmpClient.Nsp
 
         internal static void Start()
         {
+            LinkHold.Release();
+            LastPauseUt = double.NaN;
             active = true;
             loadingUntil = 0;
             lastReported = Guid.Empty;
@@ -193,7 +197,8 @@ namespace LmpClient.Nsp
         internal static void OnRate()
         {
             if (!active || applying || !Playable) return;
-            if (Paused) { Apply(1); EmergencyPanel.Hold(); return; }
+            if (LinkHold.Active) { LinkHold.Freeze(); return; }
+            if (Emergency) { Apply(1); EmergencyPanel.Hold(); return; }
             ResetMeter();
             int rate = Rate();
             if (!HasClock || lost || !Wire.Rate(rate))
@@ -280,7 +285,7 @@ namespace LmpClient.Nsp
 
         internal static void Resume(long incident)
         {
-            if (!Paused || incident != frame.Incident || !HasClock) return;
+            if (!HasClock || !Emergency || incident != frame.Incident) return;
             Send(1, Wire.Resume, announced);
         }
 
@@ -289,8 +294,10 @@ namespace LmpClient.Nsp
             RemoteExhaust.Tick();
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
             double now = Now;
-            if (Paused)
+            if (Emergency)
             {
+                LastPauseUt = frame.Ut;
+                LinkHold.Release();
                 if (!EmergencyPanel.Visible || Rate() != 1)
                 {
                     if (TimeWarp.fetch != null) Apply(1);
@@ -309,12 +316,32 @@ namespace LmpClient.Nsp
                 pending = 0;
                 dirty = true;
             }
+            if (LinkHold.Active)
+            {
+                // Ignore old reliable frames draining from the network queue.
+                if (now - received >= .5 || LunaNetworkTime.UtcNow.Ticks - frame.Ticks > TimeSpan.TicksPerSecond)
+                {
+                    LinkHold.Freeze();
+                    return;
+                }
+                LinkHold.Release();
+                dirty = true;
+                reportAt = 0;
+            }
             if (!Playable)
             {
                 FlightKeys.Reset();
                 ResetMeter();
                 if (!unavailable) { unavailable = true; Send(1, 5, announced); }
                 return;
+            }
+            if (SurfaceLead.HoldFlight(now - received, frame.Players, frame.Rate) &&
+                Rate() == 1 && AtmosphericFlight() && !FlightGlobals.ActiveVessel.packed &&
+                !LmpClient.VesselUtilities.VesselCommon.IsSpectating)
+            {
+                FlightKeys.Reset();
+                LinkHold.Freeze();
+                if (LinkHold.Active) return;
             }
             if (!lastMode.HasValue) lastMode = TimeWarp.WarpMode;
             if (unavailable) { unavailable = false; reportAt = 0; dirty = true; }

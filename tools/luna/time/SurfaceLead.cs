@@ -9,10 +9,18 @@ namespace LmpClient.Nsp
         private const double NormalSeconds = 0.5;
         private const double MaxSeconds = 1.5;
 
+        // Four missed 250 ms server heartbeats leave a margin for packet
+        // latency and render scheduling before a fast replica stops moving.
+        internal static bool HoldFlight(double silence, int players, int rate) =>
+            players > 1 && rate == 1 && silence >= MaxSeconds - .5;
+
         // Wait at most nine fixed steps, never beyond the projection horizon.
         internal static bool WaitForPeer(double age, double wait, double clearance, double speed, bool future) =>
             age >= 0 && (age >= .55 || future) && age < MaxSeconds && wait >= 0 && wait < .18 &&
             speed > 0 && clearance > 3 + 16 * MaxSeconds * speed;
+
+        internal static bool AtPause(double time, double pause) =>
+            pause >= 0 && time >= 0 && Math.Abs(time - pause) <= .000001;
 
         internal static bool Due(double now, double target) => target > 0 && target <= now;
 

@@ -1,6 +1,8 @@
 // T11. One local guest uses 18801, the local host goes directly to 8800.
 // Run from a fresh lab round directory. Create guest-link.stop there to drain.
 // With --outage, create guest-link.cut once to drop both directions for 1.2 s.
+// With --disconnect, create guest-link.cut, wait for the old guest to leave,
+// create guest-link.restore and restart B with a different local source port.
 import {createSocket} from 'node:dgram'
 import {existsSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
@@ -8,6 +10,7 @@ import {pathToFileURL} from 'node:url'
 const loopback = '127.0.0.1', listen = 18801, host = 8800
 const stopFile = 'guest-link.stop'
 const cutFile = 'guest-link.cut'
+const restoreFile = 'guest-link.restore'
 const seeds = {up: 17311, down: 90427}
 const mono = () => Number(process.hrtime.bigint()) / 1e9
 const emit = row => console.log(JSON.stringify(row))
@@ -28,14 +31,30 @@ export function schedule(seed) {
   }
 }
 
-export function routes() {
-  let guest
-  return ({address, port}) => {
-    if (address !== loopback || port === listen || port < 1024) return
+export function routes(report = () => {}) {
+  let guest, retired, rejectedOld = 0
+  function route({address, port}) {
+    if (address !== loopback || !Number.isInteger(port) || port === listen || port < 1024 || port > 65535) return
     if (port === host) return guest && {dir:'down', port:guest}
-    guest ??= port
+    if (port === retired) {
+      if (++rejectedOld === 1) report({event:'old-guest-rejected', at:mono()})
+      return
+    }
+    if (guest === undefined) {
+      guest = port
+      if (retired !== undefined) report({event:'guest-rebound', at:mono()})
+    }
     if (port === guest) return {dir:'up', port:host}
   }
+  // A server packet cannot open a new session. Reject the old endpoint
+  // both before and after the new guest binds, even on delayed delivery.
+  route.retire = () => {
+    if (guest === undefined || retired !== undefined) throw Error('Expected a single connected guest')
+    retired = guest
+    guest = undefined
+  }
+  route.summary = () => ({rebound:retired !== undefined && guest !== undefined, rejectedOld})
+  return route
 }
 
 function bucket() {
@@ -51,7 +70,7 @@ export function stats({ms, loss}) {
 
 // Only queued messages can still be cancelled. A datagram already submitted
 // to the OS has left the link. No old traffic is held for release on recovery.
-export function outage(report) {
+export function outage(report, onRestore) {
   const queued = new Map(), lost = {up:0, down:0}
   let start, end, finished = false
   function summary() {
@@ -59,7 +78,7 @@ export function outage(report) {
   }
   function active(now) {
     if (start === undefined || finished) return false
-    if (now < end) return true
+    if (end === undefined || now < end) return true
     finished = true
     report({event:'outage-end', ...summary(), observed:now})
     return false
@@ -68,13 +87,19 @@ export function outage(report) {
     trigger(now) {
       if (start !== undefined) return
       start = now
-      end = start + 1.2
+      if (!onRestore) end = start + 1.2
       for (const [cancel, dir] of queued) {
         lost[dir]++
         cancel(now)
       }
       queued.clear()
       report({event:'outage-start', ...summary()})
+    },
+    restore(now) {
+      if (!onRestore || start === undefined || finished || now < start) return
+      onRestore()
+      end = now
+      active(now)
     },
     drop(dir, now) {
       if (!active(now)) return false
@@ -88,10 +113,13 @@ export function outage(report) {
 }
 
 function run() {
-  const cut = process.argv.includes('--outage') ? outage(emit) : null
-  if (existsSync(stopFile) || (cut && existsSync(cutFile))) throw Error('Use a fresh lab directory')
+  const timed = process.argv.includes('--outage'), disconnect = process.argv.includes('--disconnect')
+  if (timed && disconnect) throw Error('Choose either --outage or --disconnect')
+  const route = routes(emit), plan = {up:schedule(seeds.up), down:schedule(seeds.down)}
+  const cut = disconnect ? outage(emit, route.retire) : timed ? outage(emit) : null
+  if (existsSync(stopFile) || (cut && existsSync(cutFile)) ||
+      (disconnect && existsSync(restoreFile))) throw Error('Use a fresh lab directory')
   const socket = createSocket('udp4')
-  const route = routes(), plan = {up:schedule(seeds.up), down:schedule(seeds.down)}
   const total = bucket(), seconds = new Map()
   let origin, cursor = 0, stopping = false, timer, watcher
   function window(index) {
@@ -108,10 +136,11 @@ function run() {
         lostUp:b.up.loss, lostDown:b.down.loss, ignored:b.ignored})
       seconds.delete(cursor++)
     }
-    if (stopping && !total.pending && !cut?.active(now)) {
+    if (stopping && !total.pending && (disconnect || !cut?.active(now))) {
       clearInterval(timer)
       clearInterval(watcher)
       socket.close(() => emit({event:'final', start:origin, end:mono(),
+        ...(disconnect && {disconnect:route.summary(), stoppedDuringCut:cut.active(now)}),
         ...(cut && {outage:cut.summary()}),
         up:stats(total.up), down:stats(total.down), ignored:total.ignored}))
     }
@@ -160,10 +189,17 @@ function run() {
     timer = setInterval(tick, 100)
     if (cut) watcher = setInterval(() => {
       if (cut.summary().start === undefined) {
+        if (disconnect && existsSync(restoreFile)) throw Error('Restore must follow outage-start')
         if (!stopping && existsSync(cutFile)) cut.trigger(mono())
+      } else if (disconnect) {
+        if (!stopping && existsSync(restoreFile)) {
+          cut.restore(mono())
+          clearInterval(watcher)
+        }
       } else if (!cut.active(mono())) clearInterval(watcher)
     }, 8)
-    emit({event:'ready', start:origin, seeds, delayMs:40, jitterMs:10, loss:.01})
+    emit({event:'ready', start:origin, seeds, delayMs:40, jitterMs:10, loss:.01,
+      ...(disconnect && {disconnect:true})})
   })
 }
 

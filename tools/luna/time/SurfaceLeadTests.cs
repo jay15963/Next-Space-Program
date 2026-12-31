@@ -11,6 +11,16 @@ public static class SurfaceLeadTests
 
     public static int Main()
     {
+        // Before the 1.5 s ceiling, a client with its own physics and no
+        // clock must stop advancing. A fresh clock, solo or warp is different.
+        if (SurfaceLead.HoldFlight(.99, 2, 1) || !SurfaceLead.HoldFlight(1, 2, 1) ||
+            !SurfaceLead.HoldFlight(14, 3, 1) || SurfaceLead.HoldFlight(2, 1, 1) ||
+            SurfaceLead.HoldFlight(2, 2, 4) || SurfaceLead.HoldFlight(double.NaN, 2, 1))
+            throw new Exception("Lost clock in atmospheric flight");
+        if (!SurfaceLead.AtPause(135.864400399994, 135.8644) ||
+            SurfaceLead.AtPause(135.8444, 135.8644) || SurfaceLead.AtPause(135.8844, 135.8644) ||
+            SurfaceLead.AtPause(0, double.NaN) || SurfaceLead.AtPause(-1, -1))
+            throw new Exception("Pause timestamp boundary");
         // Two vehicles flying side by side. Each client sees its own vessel
         // now and the other pilot's 280 ms old surface coordinates.
         const double speed = 340, gap = 10, age = .28;

@@ -135,8 +135,8 @@ export function checkFlight(a, b, saved) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [a, b, dir] = process.argv.slice(2)
-  assert(a && b && dir, 'Usage: node check-powered-flight.mjs A.log B.log Universe/Vessels')
+  const [a, b, dir, reconnected] = process.argv.slice(2)
+  assert(a && b && dir, 'Usage: node check-powered-flight.mjs A.log B.log Universe/Vessels [B-return.log]')
   const saved = {}
   const first = readFileSync(a,'utf8')
   const ids = new Set(frames(first).layouts[0][0].ids)
@@ -145,5 +145,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const overlaps = [...text.matchAll(/^\s*uid = (\d+)/gm)].some(m => ids.has(m[1]))
     if (overlaps || /^name = NSP Tandem Lab/m.test(text)) saved[file] = text
   }
-  console.log(checkFlight(first, readFileSync(b, 'utf8'), saved))
+  // Check both full sessions, including any layout changes on the isolated
+  // client. check-emergency-return separately verifies the pause and handoff.
+  const guest = [b, reconnected].filter(Boolean).map(file => readFileSync(file, 'utf8')).join('\n')
+  console.log(checkFlight(first, guest, saved))
 }

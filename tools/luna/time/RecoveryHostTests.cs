@@ -53,20 +53,20 @@ namespace Nsp.Time
             return p;
         }
 
-        private TestMessage Pulse(ClientStructure p,Guid vessel,long ready=0,long? notice=null)
+        private TestMessage Pulse(ClientStructure p,Guid vessel,long ready=0,long? notice=null,bool air=false)
         {
             var s=seats[p];
             var packet=new Wire.Command{Session=s.Session,Seq=s.Ack+1,Rate=0,Reason=0,
                 Revision=clock.Revision,Alarm=double.PositiveInfinity,Vessel=vessel,
-                Warning=notice??warning,ReadyTransfer=ready};
+                Warning=notice??warning,ReadyTransfer=ready,InAtmosphere=air};
             return new TestMessage(Wire.Channel,packet.Encode());
         }
 
-        private TestMessage Click(ClientStructure p,long incident,long notice,Guid focus=default(Guid))
+        private TestMessage Click(ClientStructure p,long incident,long notice,Guid focus=default(Guid),bool air=false)
         {
             var s=seats[p];
             var packet=new Wire.Command{Session=s.Session,Seq=s.Ack+1,Rate=1,Reason=Wire.Resume,
-                Revision=incident,Alarm=double.PositiveInfinity,Warning=notice,Vessel=focus};
+                Revision=incident,Alarm=double.PositiveInfinity,Warning=notice,Vessel=focus,InAtmosphere=air};
             return new TestMessage(Wire.Channel,packet.Encode());
         }
 
@@ -375,8 +375,123 @@ namespace Nsp.Time
             Console.WriteLine("PASS same-session timeout "+mode);
         }
 
+        private static void PairCase(string dir,string mode)
+        {
+            var h=StartHarness(dir,"pair-"+mode);
+            var upper=Guid.NewGuid(); var booster=Guid.NewGuid();
+            var a=h.Connect("A",upper);
+            var b=h.Connect("B",booster);
+            var peer=h.seats[a]; var source=h.seats[b];
+            if(mode=="shared-device") b.UniqueIdentifier=a.UniqueIdentifier;
+            if(mode=="extra-player") h.Connect("D",Guid.Empty);
+            if(mode=="multiple-losses") LockSystem.LockQuery.Owners[Guid.NewGuid()]="B";
+            if(mode=="unowned") LockSystem.LockQuery.NoUpdate.Add(upper);
+            var state=Feed(h,b,booster,30,41);
+            if(mode!="landing"){
+                state.Landing=null; state.Seq++;
+                h.OnMessageReceived(b,new TestMessage(FuelState.Channel,state.Encode()));
+            }
+            source.LastSeen=Now-2.1;
+            h.OnUpdate();
+            var incident=h.clock.EmergencyId;
+            var stop=h.clock.Ut;
+            var transfer=Latest(a).Find(booster).Transfer;
+            Require(h.clock.Paused && source.Interrupted && transfer>0,"pair fixture "+mode);
+            if(mode=="unowned") LockSystem.LockQuery.NoUpdate.Remove(upper);
+            if(mode=="rejoin"){
+                h.OnClientDisconnect(b);
+                b=h.Connect("B",booster);
+            }
+            if(mode!="presence-only")
+                h.OnMessageReceived(a,h.Pulse(a,upper,air:mode!="other-space"));
+            h.OnMessageReceived(b,h.Pulse(b,booster,mode=="risk"?0:transfer,air:mode!="source-space"));
+            h.Publish(Now);
+            var notice=h.warning;
+            var beforeA=Latest(a); var beforeB=Latest(b);
+            if(mode=="update-lost") LockSystem.LockQuery.NoUpdate.Add(upper);
+            if(mode=="control-lost") LockSystem.LockQuery.Owners.Remove(upper);
+            if(mode=="replaced-control") LockSystem.LockQuery.ControlVersion=new object();
+            if(mode=="replaced-update") LockSystem.LockQuery.UpdateVersion=new object();
+            if(mode=="identity")a.UniqueIdentifier="changed";
+            if(mode=="old-heartbeat")peer.Pair.Until=Now-.001;
+            if(mode=="source-heartbeat")source.Pair.Until=Now-.001;
+            if(mode=="stale-source")source.LastSeen=Now-2.1;
+            if(mode=="stale-peer")peer.LastSeen=Now-2.1;
+            if(mode=="moved"){
+                h.OnMessageReceived(a,h.Pulse(a,Guid.Empty,air:true));
+                h.OnMessageReceived(a,h.Pulse(a,upper,air:true));
+            }
+            if(mode=="generation") peer.Pair.Incident--;
+            if(mode=="changed-clock") peer.Pair.Revision--;
+            if(mode=="wrong-manifest") peer.Pair.Manifest.Serial--;
+            if(mode=="old-warning") peer.Pair.Warning--;
+            if(mode=="lost-receipt") peer.Delivered.Clear();
+            if(mode=="not-linked") peer.Linked=false;
+            if(mode=="changed-source") source.Pair.Session++;
+            if(mode=="grant-expired") source.ReadyUntil=Now-.001;
+            var clicker=mode=="pilot" || mode=="stale-peer" || mode=="not-linked"?b:a;
+            var target=mode=="bad-click"?booster:clicker==b?booster:upper;
+            var click=h.Click(clicker,incident,notice,target,mode!="click-space");
+            var spoof=new TestMessage(Wire.PairNotice.Channel,new byte[112]);
+            var relay=new TestMessage(Wire.PairNotice.Channel,new byte[112]);
+            ((LmpCommon.Message.Data.ModMsgData)relay.Data).Relay=true;
+            h.OnMessageReceived(a,spoof); h.OnMessageReceived(b,relay);
+            Require(spoof.Handled && relay.Handled && h.clock.Paused,"pair channel accepted client input");
+            h.OnMessageReceived(clicker,click);
+            if(mode=="grant-expired"){
+                Require(h.clock.Paused && h.warning>notice,"stale click ignored");
+                h.OnMessageReceived(a,h.Click(a,incident,h.warning,upper,true));
+            }
+            bool expected=mode=="peer" || mode=="pilot" || mode=="shared-device" || mode=="twice";
+            Require(!h.clock.Paused && h.clock.Rate==1 && h.clock.Ut==stop,"pair altered normal resume "+mode);
+            foreach(var p in new[]{a,b}){
+                var messages=p.Received.Where(m=>m.ModName==Wire.PairNotice.Channel).ToArray();
+                Require(messages.Length==(expected?1:0),"unexpected pair count "+mode);
+                Require(h.seats[p].Pair==null,"retained witness "+mode);
+                if(!expected)continue;
+                var m=messages.Single();
+                var token=Wire.PairNotice.Parse(m.Data,m.NumBytes);
+                var paused=p==a?beforeA:beforeB;
+                var running=Latest(p);
+                var at=p.Received.IndexOf(m);
+                Require(at>0 && at+1<p.Received.Count && p.Received[at+1].ModName==Wire.Channel &&
+                    m.Reliable && !m.Relay && token!=null && token.Permits(paused,running) &&
+                    token.Session==h.seats[p].Session && token.SourceSession==source.Session &&
+                    token.OtherSession==peer.Session && token.Vessel==booster && token.Other==upper &&
+                    token.Transfer==transfer && token.SourceSeq==42 && token.Warning==notice &&
+                    token.Serial==h.serial && token.Revision==h.clock.Revision && token.Ut==stop,
+                    "incorrect destination, order or clock "+mode);
+            }
+            if(mode=="twice"){
+                h.OnMessageReceived(a,click);
+                state.Seq++; state.Revision=h.clock.Revision; state.Ut=h.clock.Ut;
+                h.OnMessageReceived(b,new TestMessage(FuelState.Channel,state.Encode()));
+                source.LastSeen=Now-2.1;
+                h.OnUpdate();
+                long second=h.clock.EmergencyId;
+                Require(second>incident && h.warning>notice,"second incident not distinct");
+                h.OnMessageReceived(b,h.Pulse(b,booster,second,air:true));
+                h.OnMessageReceived(a,h.Click(a,second,h.warning,upper,true));
+                Require(!h.clock.Paused && new[]{a,b}.All(p=>p.Received.Count(
+                    m=>m.ModName==Wire.PairNotice.Channel)==1),"old pulse or duplicate click reused");
+            }
+        }
+
+        public static void CheckPairNotices(string dir)
+        {
+            var cases=new[]{"peer","pilot","shared-device","twice","other-space","source-space",
+                "click-space","extra-player","multiple-losses","unowned","landing","rejoin",
+                "presence-only","risk","control-lost","update-lost","replaced-control","replaced-update",
+                "identity","old-heartbeat","source-heartbeat","stale-source","stale-peer","moved",
+                "generation","changed-clock","wrong-manifest","old-warning","lost-receipt",
+                "not-linked","changed-source","grant-expired","bad-click"};
+            foreach(var mode in cases) PairCase(dir,mode);
+            Console.WriteLine("PASS "+cases.Length+" pair notice cases, authenticated control and update, resume unaffected");
+        }
+
         public static void CheckHostRecovery(string dir)
         {
+            CheckPairNotices(dir);
             foreach(var mode in new[]{"empty","update","control","identity","delivery","focus","notice",
                 "wrong-transfer","old-proof","source","pilot","peer","revoke","repeat","repeat-unready","warning"})SameSession(dir,mode);
             Distribution(dir);

@@ -258,6 +258,7 @@ namespace LmpClient.Nsp
         internal static void BeginPause(){++resets;pilot=peer=Guid.Empty;}
         internal static void ConfirmedRotation(Vessel v,Guid id,double ut,double c,double s){pilot=v.id;peer=id;}
         internal static void RememberPause(Guid id,double ut){seen.Add(id);}
+        internal static void ResumePair(Wire.Frame paused,bool entered){}
     }
     internal static class FuelTransfer
     {

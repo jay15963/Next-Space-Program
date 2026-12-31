@@ -69,6 +69,22 @@ namespace Nsp.Time
             bool held = c.Vessel != Guid.Empty &&
                 Locks.LockQuery.ControlLockBelongsToPlayer(c.Vessel,s.Connection.PlayerName);
             s.PauseVessel = held ? c.Vessel : Guid.Empty;
+            // A resume click refreshes LastSeen. It cannot double as the
+            // heartbeat confirming the continuing pilot's frozen focus.
+            if (s.Pair != null)
+            {
+                var p = s.Pair;
+                p.Until = 0;
+                if (c.Reason == 0 && c.Rate == 0 && c.InAtmosphere &&
+                    c.Warning == warning && s.Notice == warning && c.Revision == clock.Revision &&
+                    s.PauseVessel == p.Identity.Vessel)
+                {
+                    p.Warning = warning;
+                    p.Revision = c.Revision;
+                    p.Until = now + 2;
+                }
+                else if (c.Warning == warning && s.PauseVessel != p.Identity.Vessel) s.Pair = null;
+            }
             if (held && s.JoinedDuring > 0 && !KnownLoss(s,new[] { c.Vessel }))
                 s.ControlledOther = true;
             bool proven = c.Reason == 0 && c.Rate == 0 && c.Warning == warning &&
@@ -120,6 +136,115 @@ namespace Nsp.Time
                 var bytes = new Wire.Recovery { Session = s.Session, State = f }.Encode();
                 Deliver(s.Connection,Wire.Recovery.Channel,bytes);
                 s.Delivered.Add(item.Transfer);
+            }
+        }
+
+        // Optional, server-only witness for a running pair that never rejoined.
+        // Physics, clearance, parts and the dynamic step remain local checks.
+        private sealed class PairPilot
+        {
+            internal EmergencyPilot Identity;
+            internal object Control, Update;
+            internal long Session, Incident, Warning, Revision;
+            internal double Until;
+            internal Wire.Frame Manifest;
+        }
+
+        private static bool BothLocks(Guid id, string name) =>
+            id != Guid.Empty && Locks.LockQuery.ControlLockBelongsToPlayer(id,name) &&
+            Locks.LockQuery.UpdateLockBelongsToPlayer(id,name) &&
+            Locks.LockQuery.GetAllControlLocks(name).Count() == 1;
+
+        private void PinPair()
+        {
+            foreach (var seat in seats.Values) seat.Pair = null;
+            if (seats.Count != 2 || clock.Count != 2 || pausedLosses.Count != 1 ||
+                !pausedLosses.TryGetValue(clock.EmergencyId,out var loss) ||
+                !loss.HasSample || loss.HasLanding) return;
+            try
+            {
+                foreach (var s in seats.Values)
+                {
+                    var c = s.Connection;
+                    var id = s.ActiveVessel;
+                    if (s.JoinedDuring != 0 || s.Leaving || !s.Ready || !s.Linked ||
+                        !c.Authenticated || !BothLocks(id,c.PlayerName)) return;
+                    s.Pair = new PairPilot {
+                        Session=s.Session, Incident=clock.EmergencyId,
+                        Identity=new EmergencyPilot(clock.EmergencyId,c.PlayerName,c.UniqueIdentifier,id),
+                        Control=Locks.LockQuery.GetControlLock(id), Update=Locks.LockQuery.GetUpdateLock(id)
+                    };
+                }
+            }
+            catch (Exception)
+            {
+                // A lock can disappear between query and indexer. Never delay a pause.
+                foreach (var seat in seats.Values) seat.Pair = null;
+            }
+        }
+
+        private bool SamePilot(Seat s, long incident, double now)
+        {
+            var p=s.Pair;
+            var c=s.Connection;
+            var id=s.ActiveVessel;
+            return p != null && p.Incident == incident && p.Session == s.Session &&
+                p.Warning == warning && p.Revision == clock.Revision-1 && now < p.Until &&
+                s.Linked && s.Ready && !s.Leaving && s.JoinedDuring == 0 && !s.ControlledOther &&
+                s.Notice == warning && s.Delivered.Contains(incident) &&
+                s.LastSeen <= now && now-s.LastSeen < 2 && c.Authenticated &&
+                s.PauseVessel == id && id == p.Identity.Vessel &&
+                p.Identity.Matches(c.PlayerName,c.UniqueIdentifier) && BothLocks(id,c.PlayerName) &&
+                p.Control != null && p.Update != null &&
+                ReferenceEquals(p.Control,Locks.LockQuery.GetControlLock(id)) &&
+                ReferenceEquals(p.Update,Locks.LockQuery.GetUpdateLock(id));
+        }
+
+        // Called under gate only after a successful Resume, before clearing
+        // the frozen manifest. Deliver on the same ordered path as Publish.
+        private void SendResumePair(Seat clicker, Wire.Command click, double now)
+        {
+            try
+            {
+                long incident=click.Revision;
+                if (clock.Paused || clock.Rate != 1 || clock.Count != 2 || seats.Count != 2 ||
+                    pausedLosses.Count != 1 || !pausedLosses.TryGetValue(incident,out var loss) ||
+                    loss.Claimed != incident || !loss.HasSample || loss.HasLanding ||
+                    click.Warning != warning || click.Session != clicker.Session ||
+                    click.Vessel != clicker.PauseVessel || !click.InAtmosphere || click.Rate != 1 ||
+                    sent != clock.Revision-1 || serial <= 0 || serial == long.MaxValue) return;
+                var source = seats.Values.SingleOrDefault(s=>s.Session==loss.SourceSession);
+                if (source == null || !source.Interrupted || source.ActiveVessel != loss.Pilot.Vessel ||
+                    source.ReadyTransfer != incident || source.ReadyWarning != warning ||
+                    !(now < source.ReadyUntil) || !Authorized(source,incident)) return;
+                var other=seats.Values.Single(s=>s!=source);
+                // A local lab can share SystemInfo.deviceUniqueIdentifier.
+                // Validate each pinned identity, not one device per seat.
+                if (other.Interrupted || other.ReadyTransfer != 0 ||
+                    other.Connection.PlayerName == source.Connection.PlayerName ||
+                    !SamePilot(source,incident,now) || !SamePilot(other,incident,now)) return;
+
+                var notice=new Wire.PairNotice {
+                    SourceSession=source.Session, OtherSession=other.Session, Incident=incident,
+                    Warning=warning, Transfer=incident, SourceSeq=loss.SourceSeq,
+                    Serial=serial+1, Revision=clock.Revision, Ut=clock.Ut,
+                    Vessel=source.ActiveVessel, Other=other.ActiveVessel, Session=source.Session
+                };
+                if (!notice.Matches(source.Pair.Manifest)) return;
+                var first=notice.Encode();
+                notice.Session=other.Session;
+                if (!notice.Matches(other.Pair.Manifest)) return;
+                var second=notice.Encode();
+                Deliver(source.Connection,Wire.PairNotice.Channel,first);
+                Deliver(other.Connection,Wire.PairNotice.Channel,second);
+            }
+            catch (Exception)
+            {
+                // An absent notice is a fallback, not a failed resume.
+            }
+            finally
+            {
+                foreach (var s in seats.Values) s.Pair=null;
             }
         }
     }

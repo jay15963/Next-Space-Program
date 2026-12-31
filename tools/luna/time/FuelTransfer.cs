@@ -237,6 +237,14 @@ namespace LmpClient.Nsp
         internal static bool Received(Guid id, long transfer) =>
             transfer > 0 && Find(id,ClockClient.Current)?.Delivery.State.Transfer == transfer;
 
+        internal static bool ReconciledAtRelease(Vessel v, long transfer, Wire.Frame paused)
+        {
+            if (v == null || !v.loaded || !ReferenceEquals(paused,lastPause)) return false;
+            var slot = Find(v.id,paused);
+            return slot != null && slot.Applied == v && slot.Delivery.State.Transfer == transfer &&
+                Exact(v,slot.Delivery.State);
+        }
+
         internal static bool Reconciled(Vessel v, long transfer)
         {
             if (v == null || !v.loaded) return false;

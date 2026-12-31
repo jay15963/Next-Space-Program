@@ -70,7 +70,7 @@ namespace OrphanFixture {
     }
  }
  class LunaLog {public static void Log(string s){} public static void LogWarning(string s){}}
- class SurfaceReplica {public static int remembered,begun; public static void BeginPause(){++begun;} public static void RememberPause(Guid v,double ut){++remembered;}}
+ class SurfaceReplica {public static int remembered,begun; public static void BeginPause(){++begun;} public static void RememberPause(Guid v,double ut){++remembered;} public static void ResumePair(Wire.Frame paused,bool entered){}}
  class RemoteExhaust {public static void Tick(){} public static void Clear(bool b){}}
  class AlarmBridge {public static void Activate(Action<string> cb){} public static void Deactivate(){}}
  class FlightKeys {public static void Reset(bool force=false){}}

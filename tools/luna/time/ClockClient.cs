@@ -176,6 +176,12 @@ namespace LmpClient.Nsp
 
         internal static bool Receive(ModMsgData data)
         {
+            if (data.ModName == Wire.PairNotice.Channel)
+            {
+                if (active && !data.Relay && data.Reliable && Emergency)
+                    frame.OfferPair(Wire.PairNotice.Parse(data.Data,data.NumBytes));
+                return true;
+            }
             if (data.ModName == Wire.Recovery.Channel)
             {
                 if (active && !data.Relay && data.Reliable) FuelTransfer.ReceiveRecovery(data);

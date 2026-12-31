@@ -309,6 +309,71 @@ public static class WireTests
         Reject(d.Encode,"voluntary transfer on recovery channel");
     }
 
+    private static void PairNotices()
+    {
+        var p = Pause(1);
+        var lost = p.Losses[0];
+        lost.Transfer = p.Incident;
+        lost.Ready = true;
+        var r = Frame();
+        r.Serial = p.Serial + 1; r.Revision = p.Revision + 1; r.Rate = 1;
+        var notice = new Wire.PairNotice {
+            Session = p.Session, SourceSession = lost.SourceSession, OtherSession = p.Session,
+            Incident = p.Incident, Warning = p.Warning, Transfer = lost.Transfer, SourceSeq = lost.SourceSeq,
+            Serial = r.Serial, Revision = r.Revision, Vessel = lost.Vessel, Other = Guid.NewGuid(), Ut = p.Ut
+        };
+        var raw = notice.Encode();
+        Lengths<Wire.PairNotice>(raw,112,Wire.PairNotice.Parse,x => x.Permits(p,r) &&
+            x.OtherSession == p.Session && x.Other == notice.Other);
+        foreach (var i in new[]{0,8,16,24,32,40,48,56,64,72,80,96})
+        {
+            var bad = (byte[])raw.Clone();
+            Array.Clear(bad,i,i>=80 ? 16 : 8);
+            Check(Wire.PairNotice.Parse(bad,bad.Length)==null,"zero pair field "+i);
+        }
+        foreach (var n in new[]{double.NaN,double.PositiveInfinity,double.NegativeInfinity,-1d})
+        {
+            var bad = (byte[])raw.Clone();
+            BitConverter.GetBytes(n).CopyTo(bad,72);
+            Check(Wire.PairNotice.Parse(bad,bad.Length)==null,"invalid pair UT");
+        }
+        var pausedBytes = p.Encode();
+        Wire.Frame Copy(Wire.Frame x) { var bytes=x.Encode(); return Wire.Frame.Parse(bytes,bytes.Length); }
+        foreach (var change in new Action<Wire.Frame>[] {
+            x=>x.Session++, x=>x.Warning++, x=>x.Serial--, x=>x.Revision=r.Revision, x=>x.Ut+=.02,
+            x=>x.Players++, x=>x.Total++, x=>x.Losses[0].Vessel=notice.Other,
+            x=>x.Losses[0].HasLanding=true, x=>x.Losses[0].HasSample=false,
+            x=>x.Losses[0].SourceSession++, x=>x.Losses[0].SourceSeq++, x=>x.Losses[0].Transfer--,
+            x=>x.Losses[0].Ready=false, x=>x.Losses[0].Returned=false })
+        {
+            var x=Copy(p);change(x);
+            Check(!notice.Permits(x,r),"stale paused pair");
+        }
+        foreach(var change in new Action<Wire.Frame>[] {
+            x=>x.Session++,x=>x.Serial++,x=>x.Revision++,x=>x.Ut+=.02,x=>x.Rate=2,
+            x=>x.Players=3,x=>x.Incident++,x=>x.Warning++,x=>x.Total++ })
+        {
+            var x=Copy(r);change(x);var held=Copy(p);
+            held.OfferPair(notice);
+            Check(held.TakePair(x)==null && held.TakePair(r)==null,"late or replayed resume pair");
+        }
+        var duplicate=Copy(p);
+        duplicate.OfferPair(notice);duplicate.OfferPair(notice);
+        Check(duplicate.TakePair(r)==null,"conflicting offers");
+        p.OfferPair(notice);
+        Check(Convert.ToBase64String(p.Encode())==Convert.ToBase64String(pausedBytes) &&
+            Copy(p).TakePair(r)==null,"pair entered clock channel");
+        Check(p.TakePair(r)==notice && p.TakePair(r)==null,"host pair once");
+        p.OfferPair(notice);
+        Check(p.TakePair(r)==null,"repeated offer");
+        var guest=Copy(p);guest.Session=r.Session=notice.Session=notice.SourceSession;
+        guest.OfferPair(notice);
+        Check(guest.TakePair(r)==notice,"guest pair once");
+        notice.Other=notice.Vessel;Reject(notice.Encode,"duplicate ships");
+        notice.Other=Guid.NewGuid();notice.OtherSession=notice.SourceSession;
+        Reject(notice.Encode,"duplicate sessions");
+    }
+
     private static void MaximumDelivery()
     {
         var d=Delivery(Pause());
@@ -332,7 +397,7 @@ public static class WireTests
     public static int Main()
     {
         RoundTrip(); IntegerLimits(); Times(); EmergencyCommands(); EmergencyFrames();
-        Deliveries(); MaximumDelivery();
+        Deliveries(); MaximumDelivery(); PairNotices();
         Console.WriteLine("PASS clock v3, loss roster, warnings, recovery binding and 65536-byte source");
         return 0;
     }

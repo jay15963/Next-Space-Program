@@ -8,7 +8,7 @@ public sealed class KSPAddon:Attribute {
 namespace UnityEngine {
     public class MonoBehaviour {}
     public class DefaultExecutionOrder:Attribute {public DefaultExecutionOrder(int n){}}
-    public static class Time { public static double fixedDeltaTime=.02; public static bool inFixedTimeStep=true; }
+    public static class Time { public static double fixedDeltaTime=.02; public static bool inFixedTimeStep=true; public static float timeScale=1; }
     public struct Vector3 {
         internal Vector3d v;
         public static explicit operator Vector3(Vector3d p)=>new Vector3{v=p};
@@ -121,10 +121,17 @@ namespace LmpClient.Systems.VesselPositionSys {
 }
 namespace LmpClient.Nsp {
     public static class LunaLog { public static void Log(string s){} }
-    public class Frame { public long Session=1000,Revision=1;public int Rate=1; }
+    internal static class EmergencyPanel {
+        internal static bool claimed=true;
+        internal static bool OwnsRecovery(Guid id,long transfer)=>claimed;
+    }
+    internal static class FuelTransfer {
+        internal static bool reconciled=true;
+        internal static bool ReconciledAtRelease(Vessel v,long t,global::Nsp.Time.Wire.Frame f)=>reconciled;
+    }
     public static class ClockClient {
         public static bool HasClock=true, Paused;
-        public static Frame Current=new Frame();
+        internal static global::Nsp.Time.Wire.Frame Current=new global::Nsp.Time.Wire.Frame {Session=1000,Revision=1,Rate=1};
         public static double LastPauseUt=100;
     }
     public static class SplitSeat {

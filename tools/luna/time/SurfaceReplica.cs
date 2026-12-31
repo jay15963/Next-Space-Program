@@ -393,8 +393,110 @@ namespace LmpClient.Nsp
             internal long Session;
             internal double Pause, LastStep;
             internal bool Armed, SeenLoaded, Moving;
+            internal VesselPositionUpdate Stream;
+            internal PositionUpdateQueue Queue;
+            internal long Revision;
+            internal object PilotBody, PeerBody;
+            internal double LastTarget, LastTerrain;
+            internal Vector3d LastCoordinates, LastVelocity;
         }
         private static ReleasePair release;
+
+        // Intact transport, two still-dynamic ships. Never borrow a pair
+        // from an earlier emergency, the display name or the nearest vessel.
+        internal static void ResumePair(global::Nsp.Time.Wire.Frame paused, bool entered)
+        {
+            var live = ClockClient.Current;
+            var pair = paused?.TakePair(live);
+            if (pair == null || entered || !ClockClient.HasClock || ClockClient.Paused ||
+                !HighLogic.LoadedSceneIsFlight || UnityEngine.Time.timeScale != 0 ||
+                ClockClient.LastPauseUt != pair.Ut || TimeWarp.fetch == null ||
+                TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1) return;
+            bool recovering = pair.Session == pair.SourceSession;
+            var pilot = FlightGlobals.ActiveVessel;
+            if (!LocalPilot(pilot) || pilot.id != (recovering ? pair.Vessel : pair.Other) ||
+                !DynamicRoot(pilot,pilot.rootPart) ||
+                (recovering && (!EmergencyPanel.OwnsRecovery(pair.Vessel,pair.Transfer) ||
+                    !FuelTransfer.ReconciledAtRelease(pilot,pair.Transfer,paused)))) return;
+            var id = recovering ? pair.Other : pair.Vessel;
+            var peer = FlightGlobals.FindVessel(id);
+            var owner = RemoteOwner(id);
+            if (owner == null || peer == null || !peer.loaded || peer.id != id ||
+                !DynamicRoot(peer,peer.rootPart) || peer.mainBody == null || peer.mainBody != pilot.mainBody ||
+                !HighClearance(pilot.heightFromTerrain) || !HighClearance(peer.heightFromTerrain) ||
+                !VesselPositionSystem.CurrentVesselUpdate.TryGetValue(id,out var stream) ||
+                stream == null || stream.VesselId != id ||
+                !VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(id,out var queue) || queue == null)
+                return;
+            BindRelease(pilot,peer,owner,pair.Ut);
+            if (release == null || release.Pilot != pilot || release.Peer != peer) return;
+            release.Stream = stream;
+            release.Queue = queue;
+            release.PilotBody = pilot.rootPart.rb;
+            release.PeerBody = peer.rootPart.rb;
+            release.Revision = live.Revision;
+            release.PilotRoot = pilot.rootPart;
+            release.PeerRoot = peer.rootPart;
+            release.Moving = true;
+            LunaLog.Log("NSP live pair witnessed");
+        }
+
+        private static bool SameStream(ReleasePair r) =>
+            ClockClient.Current.Players == 2 && ClockClient.Current.Revision == r.Revision &&
+            ReferenceEquals(FlightGlobals.FindVessel(r.PilotId),r.Pilot) &&
+            ReferenceEquals(FlightGlobals.FindVessel(r.PeerId),r.Peer) &&
+            r.PilotRoot != null && r.PeerRoot != null &&
+            ReferenceEquals(r.PilotRoot.rb,r.PilotBody) && ReferenceEquals(r.PeerRoot.rb,r.PeerBody) &&
+            VesselPositionSystem.CurrentVesselUpdate.TryGetValue(r.PeerId,out var stream) &&
+            ReferenceEquals(stream,r.Stream) &&
+            VesselPositionSystem.TargetVesselUpdateQueue.TryGetValue(r.PeerId,out var queue) &&
+            ReferenceEquals(queue,r.Queue);
+
+        // The first targets can both be copies of the frozen pose for
+        // several ticks. They must agree, or wait for a new coherent span.
+        // The notice never supplies position data or authorizes a teleport.
+        private static bool LiveSamples(ReleasePair r, VesselPositionUpdate a,
+            VesselPositionUpdate b, float fraction, double now)
+        {
+            if (!ReferenceEquals(a,r.Stream) || !ReferenceEquals(a.Target,b) ||
+                a.VesselId != r.PeerId || b.VesselId != r.PeerId || ReferenceEquals(a,b) ||
+                a.BodyIndex != b.BodyIndex || a.SubspaceId != 0 || b.SubspaceId != 0 ||
+                a.Landed || a.Splashed || b.Landed || b.Splashed ||
+                !(fraction >= 0 && fraction <= 1) || a.HackingGravity || b.HackingGravity ||
+                a.Body != r.Body || b.Body != r.Body ||
+                !HighClearance(a.HeightFromTerrain) || !HighClearance(b.HeightFromTerrain) ||
+                !(a.GameTimeStamp >= r.Pause - .000001 && b.GameTimeStamp <= now + .000001 &&
+                    now - a.GameTimeStamp <= .6 && b.GameTimeStamp >= r.LastTarget) ||
+                !(a.Velocity.magnitude < 1500 && b.Velocity.magnitude < 1500)) return false;
+            double dt = b.GameTimeStamp - a.GameTimeStamp;
+            bool held = SurfaceLead.AtPause(a.GameTimeStamp,r.Pause) &&
+                SurfaceLead.AtPause(b.GameTimeStamp,r.Pause);
+            if (held ? now - r.Pause > .6 : !(dt >= .005 && dt <= .5)) return false;
+            if (!((b.Velocity-a.Velocity).magnitude <= .1 + 40 * dt)) return false;
+            var x = a.LatLonAlt; var y = b.LatLonAlt;
+            if (!Coordinates(x) || !Coordinates(y)) return false;
+            var first = r.Body.GetWorldSurfacePosition(x[0],x[1],x[2]);
+            var last = r.Body.GetWorldSurfacePosition(y[0],y[1],y[2]);
+            var mean = (Vector3d)(r.Body.bodyTransform.rotation * (Vector3)((a.Velocity+b.Velocity)*.5));
+            if (!((last-first-mean*dt).magnitude <= (held ? .25 : 1.5))) return false;
+            // Copy values. Luna mutates both endpoint objects in place.
+            var coordinates = new Vector3d(y[0],y[1],y[2]);
+            if (b.GameTimeStamp == r.LastTarget &&
+                ((coordinates-r.LastCoordinates).sqrMagnitude != 0 ||
+                 (b.Velocity-r.LastVelocity).sqrMagnitude != 0 || b.HeightFromTerrain != r.LastTerrain))
+                return false;
+            r.LastCoordinates = coordinates;
+            r.LastVelocity = b.Velocity;
+            r.LastTerrain = b.HeightFromTerrain;
+            r.LastTarget = b.GameTimeStamp;
+            return true;
+        }
+
+        private static bool HighClearance(double height) => height > 5000 && height < double.PositiveInfinity;
+
+        private static bool Coordinates(double[] v) => v != null && v.Length == 3 &&
+            System.Math.Abs(v[0]) <= 90 && System.Math.Abs(v[1]) <= 360 && v[2] > 0 && v[2] < double.PositiveInfinity;
+
 
         private static void BindRelease(Vessel pilot, Vessel peer, string owner, double ut)
         {
@@ -414,6 +516,7 @@ namespace LmpClient.Nsp
             if (r == null) return;
             if (!ClockClient.HasClock || r.Session != ClockClient.Current.Session ||
                 r.Pause != ClockClient.LastPauseUt || !SurfaceLead.Recent(now,r.LastStep) ||
+                (r.Stream != null && !SameStream(r)) ||
                 !LocalPilot(r.Pilot) || r.Peer == null || r.Pilot.id != r.PilotId || r.Peer.id != r.PeerId ||
                 (r.SeenLoaded && !r.Peer.loaded) || r.Owner != RemoteOwner(r.PeerId) ||
                 r.Pilot.mainBody != r.Body || r.Peer.mainBody != r.Body ||
@@ -452,8 +555,14 @@ namespace LmpClient.Nsp
             double clearance = System.Math.Min(terrain,pilot.heightFromTerrain);
             if (!release.Armed)
             {
-                if (companion != System.Guid.Empty ||
-                    !SurfaceLead.DistantRelease(age,gap,clearance,opening,speed)) return false;
+                if (companion != System.Guid.Empty) return false;
+                if (release.Stream != null)
+                {
+                    if (!(age >= 0 && age <= 1.5 && gap >= 5000 && gap <= 15000 &&
+                        clearance > 5000 && speed > 300 && speed < 900 &&
+                        opening >= .9 * speed && opening <= speed + .0001)) return false;
+                }
+                else if (!SurfaceLead.DistantRelease(age,gap,clearance,opening,speed)) return false;
                 release.Armed = true;
                 release.LastStep = now;
                 LunaLog.Log("NSP distant release paired");
@@ -521,7 +630,11 @@ namespace LmpClient.Nsp
         internal static bool Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
             CelestialBody body, float fraction, double now, ref Vector3d position)
         {
-            if (vessel == null || from == null || to == null || body == null) return false;
+            if (vessel == null || from == null || to == null || body == null)
+            {
+                if (release?.Stream != null && ReferenceEquals(vessel,release.Peer)) release = null;
+                return false;
+            }
             // Retire the old source before any early return for an unowned
             // vessel or a handoff. Reacquiring a lock cannot revive old data.
             ValidateRelease(now);
@@ -530,6 +643,10 @@ namespace LmpClient.Nsp
             // The verified upper stage on rejoin may still be a proto for
             // the first two ticks. Never rebind it after an actual unload.
             if (release != null && release.Peer.loaded) release.SeenLoaded = true;
+            bool livePair = release?.Stream != null && ReferenceEquals(release.Peer,vessel);
+            bool usable = !livePair || (body == release.Body && LiveSamples(release,from,to,fraction,now));
+            // Expire before the normal interpolation can return early.
+            if (!usable && release.Armed) release = null;
             bool haveAnchor = anchors.TryGetValue(vessel.id,out var anchor);
             if (haveAnchor && (!ClockClient.HasClock ||
                 !ReferenceEquals(anchor.Ship,vessel) || anchor.Body != body ||
@@ -635,7 +752,12 @@ namespace LmpClient.Nsp
             if (release != null && ReferenceEquals(release.Peer,vessel) && !bridge && !future &&
                 !SurfaceLead.Recent(now,from.GameTimeStamp + fraction * (to.GameTimeStamp-from.GameTimeStamp)))
                 release = null;
-            bool distant = !future && DynamicPlacement(vessel,projected,terrain,now,out beforeStep);
+            if (livePair && (future || bridge))
+            {
+                usable = false;
+                if (release != null && release.Armed) release = null;
+            }
+            bool distant = usable && !future && DynamicPlacement(vessel,projected,terrain,now,out beforeStep);
             if (exact && !distant) return false;
             if (!distant && vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,terrain);

@@ -16,6 +16,73 @@ namespace Nsp.Time
             rate == 10 || rate == 50 || rate == 100 || rate == 1000 ||
             rate == 10000 || rate == 100000 || rate == 1000000;
 
+        // Optional server-only hint sent immediately before the running frame.
+        // This identifies an existing two-pilot pair for interpolation only.
+        // It cannot resume the clock, transfer control or restore resources.
+        internal sealed class PairNotice
+        {
+            internal const string Channel = "NSP.ResumePair.1";
+            internal const int Size = 112;
+            internal long Session, SourceSession, OtherSession, Incident, Warning, Transfer, SourceSeq, Serial, Revision;
+            internal Guid Vessel, Other;
+            internal double Ut;
+
+            private bool Valid() =>
+                SourceSession > 0 && OtherSession > 0 && SourceSession != OtherSession &&
+                (Session == SourceSession || Session == OtherSession) &&
+                Incident > 0 && Transfer == Incident && Warning > 0 && SourceSeq > 0 &&
+                Revision > Incident && Serial > 1 && Ut > 0 && Ut < double.PositiveInfinity &&
+                Vessel != Guid.Empty && Other != Guid.Empty && Vessel != Other;
+
+            internal bool Matches(Frame paused)
+            {
+                if (!Valid() || paused == null || paused.Session != Session ||
+                    paused.Incident != Incident || paused.Warning != Warning ||
+                    paused.Revision >= Revision || paused.Serial != Serial - 1 ||
+                    paused.Ut != Ut || paused.Rate != 0 || paused.Players != 2 ||
+                    paused.Total != 1 || paused.Losses?.Length != 1) return false;
+                var loss = paused.Losses[0];
+                return loss != null && loss.Transfer == Transfer && loss.Vessel == Vessel &&
+                    loss.SourceSession == SourceSession && loss.SourceSeq == SourceSeq &&
+                    loss.Ready && loss.Returned && loss.HasSample && !loss.HasLanding;
+            }
+
+            internal bool Permits(Frame paused, Frame running) =>
+                Matches(paused) && running != null && running.Session == Session &&
+                running.Serial == Serial && running.Revision == Revision && running.Ut == Ut &&
+                running.Rate == 1 && running.Players == 2 && running.Incident == 0 &&
+                running.Warning == 0 && running.Total == 0 && running.Losses?.Length == 0;
+
+            internal byte[] Encode()
+            {
+                if (!Valid()) throw new InvalidDataException("Invalid resume pair");
+                using (var stream = new MemoryStream(Size))
+                using (var w = new BinaryWriter(stream))
+                {
+                    w.Write(Session); w.Write(SourceSession); w.Write(OtherSession);
+                    w.Write(Incident); w.Write(Warning); w.Write(Transfer); w.Write(SourceSeq);
+                    w.Write(Serial); w.Write(Revision); w.Write(Ut);
+                    w.Write(Vessel.ToByteArray()); w.Write(Other.ToByteArray());
+                    return stream.ToArray();
+                }
+            }
+
+            internal static PairNotice Parse(byte[] bytes, int n)
+            {
+                if (n != Size || bytes == null || bytes.Length < Size) return null;
+                using (var r = new BinaryReader(new MemoryStream(bytes,0,n,false)))
+                {
+                    var x = new PairNotice {
+                        Session = r.ReadInt64(), SourceSession = r.ReadInt64(), OtherSession = r.ReadInt64(),
+                        Incident = r.ReadInt64(), Warning = r.ReadInt64(), Transfer = r.ReadInt64(),
+                        SourceSeq = r.ReadInt64(), Serial = r.ReadInt64(), Revision = r.ReadInt64(),
+                        Ut = r.ReadDouble(), Vessel = new Guid(r.ReadBytes(16)), Other = new Guid(r.ReadBytes(16))
+                    };
+                    return x.Valid() ? x : null;
+                }
+            }
+        }
+
         internal sealed class Command
         {
             internal long Session, Seq, Revision, Warning, ReadyTransfer;
@@ -115,6 +182,23 @@ namespace Nsp.Time
             internal double Ut, Alarm, LastStop;
             internal int Rate, Players, Total;
             internal Loss[] Losses = Array.Empty<Loss>();
+
+            // Local receipt only. This field never enters the ordinary clock frame.
+            private PairNotice pair;
+            private bool pairSeen;
+            internal void OfferPair(PairNotice offer)
+            {
+                pair = !pairSeen && offer != null && offer.Matches(this) ? offer : null;
+                pairSeen = true;
+            }
+
+            internal PairNotice TakePair(Frame running)
+            {
+                var value = pair;
+                pair = null;
+                pairSeen = true;
+                return value != null && value.Permits(this,running) ? value : null;
+            }
 
             internal Loss Find(Guid id)
             {

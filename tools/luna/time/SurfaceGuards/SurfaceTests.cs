@@ -1,4 +1,5 @@
 using System;
+using Wire=Nsp.Time.Wire;
 using System.Collections;
 using System.Reflection;
 using UnityEngine;
@@ -473,8 +474,132 @@ public static class SurfaceTests
         Check(!Skip(Copy()),"no owner");
     }
 
+    static void Live(bool guest, string scenario)
+    {
+        var prev=ClockClient.Current;
+        double sign=guest?1:-1;
+        double own=guest?88:681,remote=guest?681:88;
+        var pilot=Ship("Local",40000,own);
+        var peer=Ship("Other",40000+sign*8384,remote);
+        pilot.packed=peer.packed=pilot.rootPart.isKinematic=peer.rootPart.isKinematic=false;
+        pilot.rootPart.transform.position=(Vector3)new Vector3d(640000);
+        FlightGlobals.ActiveVessel=pilot;
+        var lost=guest?pilot.id:peer.id;
+        var other=guest?peer.id:pilot.id;
+        long local=guest?202:101;
+        var p=new Wire.Frame {Session=local,Revision=12,Serial=1197,Incident=12,Warning=3,Players=2,
+            Total=1,Rate=0,Ut=100,Losses=new[]{new Wire.Loss {Transfer=12,Vessel=lost,Returned=true,
+                SourceSession=202,SourceSeq=42,HasSample=true,Ready=true}}};
+        var offer=new Wire.PairNotice {Session=local,SourceSession=202,OtherSession=101,SourceSeq=42,
+            Vessel=lost,Other=other,Incident=12,Warning=3,Serial=1198,Revision=13,Transfer=12,Ut=100};
+        if(scenario=="wrong peer")offer.Other=Guid.NewGuid();
+        if(scenario=="wrong transfer")offer.SourceSeq++;
+        if(scenario!="no witness")p.OfferPair(offer);
+        ClockClient.Current=new Wire.Frame {Session=local,Revision=13,Serial=1198,Players=2,Rate=1,Ut=100};
+        if(scenario=="late")ClockClient.Current.Serial++;
+        if(scenario=="bad running")ClockClient.Current.Players++;
+        if(scenario=="replay")p.TakePair(ClockClient.Current);
+        var a=Packet(peer,100,remote);var b=Packet(peer,100,remote);
+        a.Target=b;
+        var streams=VesselPositionSystem.CurrentVesselUpdate;
+        var queues=VesselPositionSystem.TargetVesselUpdateQueue;
+        streams[peer.id]=a;
+        queues[peer.id]=new PositionUpdateQueue();
+        EmergencyPanel.claimed=scenario!="not claimed";
+        FuelTransfer.reconciled=scenario!="not reconciled";
+        Time.timeScale=scenario=="running"?1:0;
+        if(scenario=="wrong crew")Locks.updates[peer.id]="Third";
+        if(scenario=="packed")peer.packed=true;
+        if(scenario=="low")pilot.heightFromTerrain=4999;
+        SurfaceReplica.BeginPause(); Capture(lost==pilot.id?pilot:peer);
+        SurfaceReplica.ResumePair(p,scenario=="entered");
+        Time.timeScale=1;
+        EmergencyPanel.claimed=FuelTransfer.reconciled=true;
+        Own(peer,"Other");peer.packed=false;pilot.heightFromTerrain=40000;
+        bool bound=scenario=="pair"||scenario=="new"||scenario.StartsWith("retire ");
+        void Step(double time,bool allowed,bool bad)
+        {
+            double now=100+time;
+            double h=40000+sign*8384;
+            a.GameTimeStamp=time<.25?100:now-.16;
+            b.GameTimeStamp=time<.25?100:now-.12;
+            a.LatLonAlt[2]=h+(a.GameTimeStamp-100)*remote;
+            b.LatLonAlt[2]=h+(b.GameTimeStamp-100)*remote;
+            if(bad){
+                if(scenario=="different target")a.Target=Packet(peer,100,remote);
+                if(scenario=="motion")b.LatLonAlt[2]+=5;
+                if(scenario=="gravity")a.HackingGravity=true;
+                if(scenario=="speed")a.Velocity=new Vector3d(1200);
+                if(scenario=="bad altitude")a.LatLonAlt[2]=double.NaN;
+                if(scenario=="wrong body")a.Body=new CelestialBody();
+            }
+            var position=new Vector3d(600000+h+(b.GameTimeStamp-100)*remote);
+            pilot.rootPart.transform.position=(Vector3)new Vector3d(640000+time*own);
+            Planetarium.ut=now;
+            Check(SurfaceReplica.Align(peer,a,b,body,1,now,ref position),"align "+scenario);
+            Close(position.x+(allowed?sign*11.86:0),600000+h+time*remote,"dynamic pair "+scenario);
+            Close(peer.altitude,h+time*remote,"target UT "+scenario);
+            Close(((Vector3d)pilot.rootPart.transform.position).x,640000+time*own,"pilot position");
+            Close(pilot.srf_velocity.x,own,"pilot velocity");
+            Close(peer.srf_velocity.x,remote,"peer velocity");
+        }
+        if(scenario!="new")Step(.02,bound,true);
+        if(scenario.StartsWith("retire ")){
+            if(scenario.StartsWith("retire packet")){
+                float fraction=1;
+                if(scenario=="retire packet fraction")fraction=float.NaN;
+                if(scenario=="retire packet time")b.GameTimeStamp=double.NaN;
+                if(scenario=="retire packet velocity")a.Velocity=new Vector3d(double.NaN);
+                if(scenario=="retire packet id")b.VesselId=Guid.NewGuid();
+                if(scenario=="retire packet subspace")b.SubspaceId=2;
+                if(scenario=="retire packet ground")a.Landed=true;
+                if(scenario=="retire packet infinite")a.HeightFromTerrain=double.PositiveInfinity;
+                if(scenario=="retire packet target")b.GameTimeStamp=100.1;
+                if(scenario=="retire packet coordinates")a.LatLonAlt[2]+=4;
+                var pos=new Vector3d(640000+sign*8384);
+                SurfaceReplica.Align(peer,a,b,body,fraction,100.04,ref pos);
+                a.Velocity=new Vector3d(remote);b.VesselId=peer.id;b.SubspaceId=0;a.Landed=false;a.HeightFromTerrain=25000;
+            }
+            if(scenario=="retire registry")FlightGlobals.fleet[peer.id]=new Vessel{id=peer.id};
+            if(scenario=="retire changed"){
+                a.LatLonAlt[2]+=2;b.LatLonAlt[2]+=2;
+                var pos=new Vector3d(640002+sign*8384);
+                SurfaceReplica.Align(peer,a,b,body,1,100.04,ref pos);
+            }
+            if(scenario=="retire stream")streams[peer.id]=Packet(peer,100,remote);
+            if(scenario=="retire queue")queues[peer.id]=new PositionUpdateQueue();
+            if(scenario=="retire revision")ClockClient.Current.Revision++;
+            if(scenario=="retire roster")ClockClient.Current.Players++;
+            if(scenario=="retire owner")Own(peer,"Third");
+            if(scenario=="retire pause")ClockClient.Paused=true;
+            SurfaceReplica.RefreshCenters();
+            Check(Field("release")==null,"permanent "+scenario);
+            streams[peer.id]=a;Own(peer,"Other");ClockClient.Paused=false;
+            Step(.34,false,false);
+        }
+        if(scenario=="pair" || scenario=="new"){
+            if(scenario=="pair")Step(.22,true,false);
+            Step(.34,true,false);
+            Step(.36,true,false);
+            Step(.58,true,false);
+            Step(1,true,false);
+            Step(2,true,false);
+        }
+        ClockClient.Current=prev;
+        Planetarium.ut=100.2;
+        SurfaceReplica.BeginPause();
+    }
+
     public static void Main()
     {
+        foreach(var side in new[]{false,true})
+            foreach(var mode in new[]{"pair","new","wrong peer","wrong transfer","no witness","late","bad running",
+                "replay","running","wrong crew","packed","low","entered","different target","motion","gravity",
+                "speed","bad altitude","wrong body","retire stream","retire queue","retire revision",
+                "retire roster","retire owner","retire pause","retire packet fraction","retire packet time",
+                "retire packet velocity","retire packet id","retire packet subspace","retire packet ground",
+                "retire packet infinite","retire packet target","retire packet coordinates","retire registry","retire changed"}) Live(side,mode);
+        Live(true,"not claimed"); Live(true,"not reconciled");
         Both(false);Both(true);
         Retransmit();
         foreach(var mode in new[]{"pair","owner","body","other","focus","idle","late","sweep",

@@ -34,6 +34,7 @@ namespace Nsp.Time
             internal double LastSeen;
             internal bool Ready, Leaving, Interrupted, ReportedFlightDuringPause;
             internal Guid ActiveVessel, PauseVessel;
+            internal PairPilot Pair;
             internal readonly Contribution Input = new Contribution();
             // Loading a flight from KSC blocks the main thread. Keep the
             // short watchdog for a pilot already flying. A real disconnect
@@ -83,6 +84,7 @@ namespace Nsp.Time
             if (first) CapturePauseSamples(Now);
             pendingParts.Clear();
             FreezeLosses(client,seat,locks,now);
+            if (first) PinPair();
             Warn();
             foreach (var p in seats.Values) p.Input.Clear();
             Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
@@ -225,7 +227,8 @@ namespace Nsp.Time
                 return;
             }
             if (!(message.Data is ModMsgData data)) return;
-            if (data.ModName == Wire.Recovery.Channel || data.ModName == "NSP.Clock.2")
+            if (data.ModName == Wire.Recovery.Channel || data.ModName == Wire.PairNotice.Channel ||
+                data.ModName == "NSP.Clock.2")
             {
                 message.Handled = true;
                 return;
@@ -311,6 +314,7 @@ namespace Nsp.Time
                 {
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
                     {
+                        SendResumePair(seat,c,now);
                         ClearEmergency();
                         keyFloor = clock.Revision;
                         Log($"resumed incident={c.Revision} ut={clock.Ut:F6}");
@@ -367,6 +371,7 @@ namespace Nsp.Time
                     Rate = clock.Rate, Players = clock.Count, Incident = clock.EmergencyId,
                     Warning = warning, Total = pausedLosses.Count, Losses = list
                 };
+                if (pair.Value.Pair != null && f.Incident != 0) pair.Value.Pair.Manifest = f;
                 var data = ServerContext.ServerMessageFactory.CreateNewMessageData<ModMsgData>();
                 data.ModName = Wire.Channel;
                 data.Relay = false; data.Reliable = true;

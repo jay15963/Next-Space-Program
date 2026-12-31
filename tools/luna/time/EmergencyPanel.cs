@@ -398,6 +398,7 @@ namespace LmpClient.Nsp
                     panel.PrepareArrival();
                     foreach (var loss in panel.state.Losses)
                         if (loss.Vessel != Guid.Empty) SurfaceReplica.RememberPause(loss.Vessel,panel.state.Ut);
+                    SurfaceReplica.ResumePair(panel.state,panel.enteredFlight);
                 }
             }
             catch (Exception ex) { LunaLog.LogWarning("NSP arrival failed: " + ex.GetType().Name); }

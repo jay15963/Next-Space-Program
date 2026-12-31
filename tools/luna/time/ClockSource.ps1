@@ -80,10 +80,12 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $guard='if (LmpClient.Nsp.SoiBoundary.StaleFrame(vessel, target.KspOrbit, target.GameTimeStamp)) return;'
             $swap='if (update.Body != target.Body) { update = target; percentage = 1; }'
             $apply='SetVesselPositionAndRotation(vessel, position, rotation);'
+            $surface='vessel.Splashed = percentage < 0.5 ? update.Splashed : target.Splashed;'
             $align='LmpClient.Nsp.SurfaceReplica.Align(vessel, update, target, lerpedBody, percentage, TimeSyncSystem.UniversalTime, ref position);'
             @{
                 $mark = "$guard`n            $swap`n            $mark"
                 'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
+                $surface = "$surface`n            LmpClient.Nsp.FarSurface.Position(vessel, percentage < 0.5 ? update : target);"
                 $apply = "var aligned = $align`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
             }
         }

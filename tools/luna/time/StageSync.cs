@@ -10,7 +10,11 @@ namespace LmpClient.Nsp
     internal static class StageSync
     {
         private static readonly StageGate Gate = new StageGate();
-        internal static void Reset() => Gate.Reset();
+        internal static void Reset()
+        {
+            Gate.Reset();
+            FarSurface.Reset();
+        }
 
         // Only the selected vessel needs a low-latency queue. The regular
         // sweep still covers all other vessels at the original cadence.
@@ -50,7 +54,11 @@ namespace LmpClient.Nsp
                 if (!queue.TryDequeue(out var update)) break;
                 try
                 {
-                    if (Gate.Accept(update.VesselId, update.GameTime)) update.ProcessVesselUpdate();
+                    if (Gate.Accept(update.VesselId, update.GameTime))
+                    {
+                        FarSurface.Protect(update);
+                        update.ProcessVesselUpdate();
+                    }
                 }
                 finally { queue.Recycle(update); }
             }

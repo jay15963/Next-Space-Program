@@ -124,6 +124,7 @@ if ($ObserverPrototype) {
 }
 if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
+    $files+=Join-Path $PSScriptRoot 'time\FarSurface.cs'
     foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }

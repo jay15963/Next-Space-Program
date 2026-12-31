@@ -23,6 +23,12 @@ $velocitySources = foreach ($name in 'ReplicaVelocity','ReplicaVelocityTests') {
 }
 Add-Type -TypeDefinition ($velocitySources -join "`n")
 [VelocityFixture.ReplicaVelocityTests]::Run()
+$farSources = foreach ($name in 'FarSurface','FarSurfaceTests') {
+    $code = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$name.cs"))
+    "namespace FarFixture {`n$code`n}"
+}
+Add-Type -TypeDefinition ($farSources -join "`n")
+[FarFixture.FarSurfaceTests]::Run()
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
 Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"

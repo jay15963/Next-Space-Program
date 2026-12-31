@@ -80,7 +80,8 @@ internal static class HighLogic
 
 internal static class LunaLog
 {
-    public static void Log(string msg) => Console.WriteLine(msg);
+    public static string Last;
+    public static void Log(string msg) { Last=msg; Console.WriteLine(msg); }
 }
 
 namespace LmpClient.Nsp

@@ -145,7 +145,7 @@ public static partial class SpentTests
 
         internal void Intact()
         {
-            Check(!dec.isDecoupled && menu.active,"side effect before full proof");
+            Check(!dec.isDecoupled && menu.active && dec.stagingEnabled,"side effect before full proof");
             Check(!secondary.isDecoupled && secondary.Events[0].active && !motor.ignited,"other modules changed");
             Check(b.currentStage==2 && b.ctrlState.mainThrottle==1,"unexpected stage or throttle change");
         }
@@ -391,6 +391,25 @@ public static partial class SpentTests
 
     public static int Main()
     {
+        foreach(var stage in new[]{new[]{"True"},new[]{"False"},new[]{"False","False"},
+            new[]{"bad"},Array.Empty<string>()})
+        {
+            var split=new Flight();
+            split.Split();
+            split.lower.protoPartSnapshots[0].modules[0].moduleValues.staging=stage;
+            split.Pair();
+            bool known=stage.Length==1 && bool.TryParse(stage[0],out _);
+            Check(SpentDecoupler.TryApply(split.b,split.original) && !split.menu.active &&
+                split.dec.isDecoupled && split.dec.stagingEnabled!=known,"stock staging witness");
+            Check(split.b.currentStage==2 && !split.motor.ignited && split.motor.stagingEnabled &&
+                split.secondary.stagingEnabled && !split.secondary.isDecoupled,"collateral stage change");
+        }
+        var partial=new Flight();
+        partial.Split();partial.Pair();
+        partial.dec.isDecoupled=true;
+        partial.menu.active=false;
+        Check(SpentDecoupler.TryApply(partial.b,partial.original) && !partial.dec.stagingEnabled,
+            "spent menu with live staging");
         Success(5,12);
         Success(3,8);
         Success(2,2);

@@ -22,6 +22,7 @@ namespace LmpClient.Nsp
         private Vessel parent, child;
         private Part root;
         private ModuleDecouple module;
+        private bool stageWitness;
         private string owner;
         private double splitTime, childTime = -1, parentTime = -1;
         private long session, revision;
@@ -297,6 +298,13 @@ namespace LmpClient.Nsp
                     if (flags == null || flags.Length != 1 || !bool.TryParse(flags[0],out spent))
                         return "module.flag-invalid";
                     if (!spent) return "module.flag-false";
+                    // The stock module sets isDecoupled immediately, then
+                    // clears stagingEnabled on its next LateUpdate. The
+                    // validated child packet can describe either frame.
+                    var stage = m.moduleValues.GetValues("stagingEnabled");
+                    stageWitness = stage != null && stage.Length == 1 &&
+                        bool.TryParse(stage[0], out _);
+                    Trace("wire staging=" + (stageWitness ? stage[0] : "unknown"));
                 }
             }
             if (spent != isChild) return "module.missing";
@@ -383,9 +391,11 @@ namespace LmpClient.Nsp
                 }
             }
             if (menu == null) { Reject("module.menu"); return false; }
-            if (w.module.isDecoupled && !menu.active) return false;
-            // Stock OnStart disables this same entry when the module is already spent.
-            // These two bool fields have no setter. No action, input or stage refresh.
+            bool disable = w.stageWitness && w.module.stagingEnabled;
+            if (w.module.isDecoupled && !menu.active && !disable) return false;
+            // The replica did not run OnDecouple. Mirror only the stock
+            // spent flags, never fire an action or rebuild stage groups.
+            if (disable) w.module.stagingEnabled = false;
             w.module.isDecoupled = true;
             menu.active = false;
             Trace($"applied part={w.root.flightID}");

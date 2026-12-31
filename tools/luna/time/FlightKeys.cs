@@ -16,6 +16,7 @@ namespace LmpClient.Nsp
     internal static class FlightKeys
     {
         private static readonly JointKeyboard Board = new JointKeyboard();
+        private static readonly global::Nsp.Time.KeyReentry Return = new global::Nsp.Time.KeyReentry();
         private static double Now => Watch.GetTimestamp() / (double)Watch.Frequency;
         private static long sequence, focus, lastReply;
         private static Guid ship;
@@ -32,6 +33,7 @@ namespace LmpClient.Nsp
             ship = Guid.Empty;
             simulator = false;
             FlightBindings.Disarm();
+            Return.Reset();
             Board.Reset();
             releasing = 0;
             Crew = 0;
@@ -53,6 +55,7 @@ namespace LmpClient.Nsp
             msg.Relay = false; msg.Reliable = true;
             msg.Data = s.Encode(); msg.NumBytes = msg.Data.Length;
             NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(msg));
+            if (simulator && Crew < 2) Return.Remember(keys);
             sent = keys;
             next = Now + 0.1;
         }
@@ -76,15 +79,19 @@ namespace LmpClient.Nsp
                 next = 0;
             }
             if (ship == Guid.Empty) return;
-            if (Crew != 0 && Now > validUntil)
-            {
-                if (Crew >= 2) releasing = Board.Held & ~sent;
-                Crew = 0;
-                Board.Reset();
-            }
+            Expire();
             if (simulator) EngineHandoff.Refresh(vessel, Crew, Now);
             ulong keys = FlightBindings.Read(copilot);
             if (keys != sent || Now >= next) Send(clock, keys);
+        }
+
+        private static void Expire()
+        {
+            if (Crew == 0 || Now <= validUntil) return;
+            if (Crew >= 2) releasing = Board.Held & ~sent;
+            Return.Timeout();
+            Crew = 0;
+            Board.Reset();
         }
 
         internal static void Receive(ModMsgData msg, Wire.Frame clock)
@@ -93,14 +100,33 @@ namespace LmpClient.Nsp
             var s = KeySample.Parse(msg.Data, msg.NumBytes, true);
             if (s == null || s.Session != clock.Session || s.Seq <= lastReply || s.Focus != focus ||
                 s.Vessel != ship || clock.Ticks - s.Stamp > TimeSpan.TicksPerSecond / 2) return;
+            // The last clock frame may itself be queued behind the outage.
+            long age = LmpCommon.Time.LunaNetworkTime.UtcNow.Ticks - s.Stamp;
+            if (age > TimeSpan.TicksPerSecond / 2 || age < -TimeSpan.TicksPerSecond) return;
+            Expire(); // Receive can run before Tick after a stalled frame.
             lastReply = s.Seq;
             validUntil = Now + KeySample.Lease;
             // Avoid a second rising edge for a key already held by a solo
             // pilot when the first copilot joins.
-            if (s.Crew < 2 && Crew >= 2) releasing = Board.Held & ~sent;
-            if (s.Crew >= 2) releasing = 0;
-            if (s.Crew < 2 || Crew < 2) Board.Reset(simulator ? sent : 0);
-            Board.Set(s.Keys);
+            if (s.Crew < 2 && Crew >= 2)
+            {
+                releasing = Board.Held & ~sent;
+                // A release may already be in the queue before the
+                // next rendered frame consumes it.
+                Return.Remember(Board.Held & Board.Received);
+            }
+            if (s.Crew < 2 || Crew < 2)
+            {
+                // A delayed reply can arrive before KSP consumes the solo
+                // release. Preserve that edge for brakes and held SAS only.
+                const ulong momentary = (1UL << 20) | (1UL << 26);
+                Board.Reset((simulator ? sent : 0) | (releasing & momentary));
+            }
+            if (s.Crew >= 2)
+            {
+                releasing = 0;
+                Board.Set(Return.Filter(s.Keys));
+            }
             Crew = s.Crew;
         }
 

@@ -8,7 +8,7 @@ static class Planetarium { public static double ut=50; public static double GetU
 enum GameScenes { FLIGHT, SPACECENTER }
 static class HighLogic { public static GameScenes LoadedScene=GameScenes.FLIGHT; public static bool LoadedSceneIsFlight=true; }
 class ModuleCommand {}
-class Module { public Part part; }
+class Module { public Part part; public bool stagingEnabled=true; }
 class ModuleDecouplerBase : Module { public bool isDecoupled=false; }
 class BaseEvent
 {
@@ -26,7 +26,9 @@ class Motor : Module { public bool ignited=false; }
 class Values
 {
     public string[] values={"True"};
-    internal string[] GetValues(string key)=>key=="isDecoupled" ? values : Array.Empty<string>();
+    public string[] staging={"False"};
+    internal string[] GetValues(string key)=>key=="isDecoupled" ? values :
+        key=="stagingEnabled" ? staging : Array.Empty<string>();
 }
 class SnapshotModule { public string moduleName; public Values moduleValues=new Values(); }
 class ProtoPartSnapshot

@@ -285,14 +285,15 @@ namespace LmpClient.Nsp
         {
             if (v == null || v.id != f.Vessel || !v.loaded ||
                 (!FlightGlobals.ready && !(slot != null && v.packed && HighLogic.LoadedSceneIsFlight))) return;
-            if (slot == null || slot.Applied != v)
+            bool applied = slot == null || slot.Applied != v;
+            if (applied)
             {
                 if (!FuelTanks.Apply(v,f.Tanks)) return;
                 VesselResourceSystem.Singleton.RemoveVessel(v.id);
                 if (slot != null) slot.Applied = v;
             }
             bool exact = Exact(v,f);
-            LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R} vessel={v.id:N} EC={f.Total("ElectricCharge"):R}"));
+            LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R} vessel={v.id:N} EC={f.Total("ElectricCharge"):R} applied={applied}"));
         }
     }
 }

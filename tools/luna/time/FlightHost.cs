@@ -177,6 +177,15 @@ namespace Nsp.Time
             }
         }
 
+        // Numeric per-part receipt for cross-checking the final live sample
+        // against a later save. Never serialize client-supplied resource names.
+        private static string Batteries(FuelState f)
+        {
+            var values = f.Tanks.Where(t => t.Name == "ElectricCharge").OrderBy(t => t.Part)
+                .Select(t => FormattableString.Invariant($"{t.Part}/{t.Amount:R}/{t.Capacity:R}"));
+            return string.Join(",",values);
+        }
+
         private void TransferFuel(ClientStructure client, Seat from, long incident)
         {
             var f = incident > 0 ? frozen : from.Fuel;
@@ -194,6 +203,7 @@ namespace Nsp.Time
             if (f.Landing != null)
                 Log($"landing freeze transfer={incident} seq={f.Seq} alt={f.Landing.Alt:F3} agl={f.Landing.Hagl:F3} throttle={f.Landing.Throttle:F6} ox={f.Total("Oxidizer"):R}");
             if (incident > 0) return; // Published after the per-session manifest.
+            Log($"fuel exit vessel={f.Vessel:N} session={f.Session} seq={f.Seq} ut={f.Ut:R} batteries={Batteries(f)}");
             var bytes = f.Encode();
             foreach (var peer in seats.Keys)
                 if (peer != client && seats[peer].Linked && seats[peer].ActiveVessel == f.Vessel)

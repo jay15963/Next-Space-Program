@@ -265,6 +265,12 @@ namespace Nsp.Time
             h.OnClientDisconnect(b);
             var m=a.Received.Single(x=>x.ModName==FuelState.Channel);
             var got=FuelState.Parse(m.Data,m.NumBytes,true);
+            Require(got!=null && Batteries(got)=="61/61.125/100","accepted exit battery receipt");
+            var check=new FuelState{Tanks=new[]{
+                new FuelState.Tank{Part=22,Name="ElectricCharge",Amount=.375,Capacity=5},
+                new FuelState.Tank{Part=10,Name="Oxidizer",Amount=2,Capacity=3},
+                new FuelState.Tank{Part=7,Name="ElectricCharge",Amount=2.125,Capacity=12}}};
+            Require(Batteries(check)=="7/2.125/12,22/0.375/5","battery receipt ordering");
             Require(got!=null && got.Transfer==-1 && got.Session==f.Session && got.Seq==f.Seq &&
                 got.Total("ElectricCharge")==f.Total("ElectricCharge") &&
                 !c.Received.Any(x=>x.ModName==FuelState.Channel) && Latest(a).Total==0 &&

@@ -42,7 +42,33 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
         }
         'TimeSyncSystem.cs' {
             $mark='private static bool CurrentlyWarping => WarpSystem.Singleton.CurrentSubspace == -1;'
-            @{ $mark = "private static bool CurrentlyWarping => $c.Warping || WarpSystem.Singleton.CurrentSubspace == -1;" }
+            $step='else if (Math.Abs(currentError) > MaxPhysicsClockMsError)'
+            $guard=@'
+private static bool CurrentlyWarping => LmpClient.Nsp.ClockClient.Warping || WarpSystem.Singleton.CurrentSubspace == -1;
+
+        // A UT step propagates unloaded orbits, but skips the physics of the
+        // active vehicle. Only ordinary drift correction belongs here. Scene
+        // entry, explicit sync and changes of shared warp keep their own paths.
+        private static bool SharedLocalPhysics()
+        {
+            if (!LmpClient.Nsp.ClockClient.HasClock || LmpClient.Nsp.ClockClient.Current.Rate != 1 ||
+                MainSystem.NetworkState != LmpCommon.Enums.ClientState.Running ||
+                !HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready ||
+                TimeWarp.fetch == null || TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1 ||
+                LmpClient.VesselUtilities.VesselCommon.IsSpectating) return false;
+            var vessel = FlightGlobals.ActiveVessel;
+            return vessel != null && vessel.loaded && !vessel.packed &&
+                LockSystem.LockQuery.ControlLockBelongsToPlayer(vessel.id, SettingsSystem.CurrentSettings.PlayerName);
+        }
+'@
+            $bounded=@'
+else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics())
+                {
+                    if (Time.timeScale > 0 && !FlightDriver.Pause && !PauseMenu.isOpen) SkewClock();
+                }
+                else if (Math.Abs(currentError) > MaxPhysicsClockMsError)
+'@
+            @{ $mark = $guard.Replace("`r`n","`n"); $step = $bounded.Replace("`r`n","`n") }
         }
         'NetworkConnection.cs' {
             $mark='MainSystem.NetworkState = ClientState.DisconnectRequested;'

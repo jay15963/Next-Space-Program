@@ -205,6 +205,10 @@ public static class FuelTests
         FuelTransfer.ReceiveRecovery(Recovery(Frozen(9,20,other)));
         FuelTransfer.ReceiveRecovery(Recovery(delayed));
         FuelTransfer.Tick(frame);
+        Check(LunaLog.Last.EndsWith(" applied=True",StringComparison.Ordinal),"first tank assignment not recorded");
+        FuelTransfer.Control(id,true);
+        Check(LunaLog.Last.Contains("acquired=True") && LunaLog.Last.EndsWith(" applied=False",StringComparison.Ordinal),
+            "control confirmation rewrote resources");
         var saved = FuelTransfer.Checkpoint(id,9);
         Check(saved != null && saved.Session == 30 && battery.amount == 945,
             "pre-list checkpoint displaced by wrong ship, late exit or old incident");

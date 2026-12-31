@@ -55,7 +55,24 @@ No [voo com três jogadores](../../../tests/p2-duas-naves.md), o servidor mantev
 - Cada piloto deve conferir a sua linha. No estado de risco, qualquer participante com o aviso atual ainda pode escolher **Retomar mesmo assim**. O botão afeta a partida inteira. Voltar ao jogo ou assumir uma das naves mantém a pausa.
 - A amostra de recursos pode estar em um instante diferente da órbita persistida. Não use o acordo entre clientes como prova de que a trajetória se manteve durante a queda.
 
+## Atraso em voo
+
+Com a nave local em física a 1×, o ajuste periódico do Luna usa a escala gradual também quando a diferença chega a 3,5 s. Um salto do tempo universal não aplicava a física equivalente na nave ativa. A proteção requer a posse local e mantém o comportamento da entrada, da troca de velocidade e da sincronização explícita. Em sobrecarga contínua o atraso pode crescer. O limite de 1,20 da escala exige que a máquina alcance mais de 5/6 do ritmo solicitado para recuperar tempo perdido.
+
+Execute em processos separados de PowerShell 7 a partir da raiz do projeto.
+
+```powershell
+pwsh -NoProfile -File tools/luna/time/Test-TimeSync.ps1 -LunaSource $Luna
+pwsh -NoProfile -File tools/luna/time/InputGuards/Test-Input.ps1
+```
+
+O primeiro teste gera o código do Luna e simula avanços do relógio. O segundo usa as classes reais de teclado com um relógio de teste. Ambos dispensam a abertura de um jogo.
+
 ## Pilotagem compartilhada
+
+Quando o teclado conjunto perde a confirmação por 450 ms, o piloto volta a usar os controles locais. Uma ação pontual mantida na volta precisa de uma soltura confirmada antes de outro acionamento. Isso protege inclusive o estágio e o aborto. A direção e o ajuste progressivo do acelerador voltam com o estado atual. Freios e SAS momentâneo conservam a soltura que o jogo ainda precisa ler.
+
+Na tomada de um estágio recém-separado, a confirmação das duas metades e do módulo padrão gasto permite desativar também a via de estágio desse módulo. O código preserva o índice recalculado pelo KSP. Na recuperação de uma queda, `applied` indica se a verificação de recursos precisou gravar os reservatórios. A linha `fuel exit` informa as baterias por peça na amostra aceita de uma saída voluntária e não altera o arquivo da nave.
 
 A opção de relógio inclui o [teclado coletivo de T03](../../../tests/p2-tripulacao.md). Use **NSP · Tripulação** no centro espacial, na estação de rastreio ou no voo. Escolha **Pilotar junto** na nave de alguém ou **Assistir** para apenas observar. Para deixar de enviar comandos sem sair da nave, escolha **Só assistir**.
 

@@ -187,6 +187,60 @@ namespace LmpClient.Nsp
             ClockClient.SecondsSinceFrame=0;Release(true);
             Console.WriteLine("PASS refused focus and expired request leave U recoverable");
         }
+        // Flight 130: the returning pilot loses heartbeat without a new
+        // transport session. The panel must replace its earlier proof, even
+        // though both locks and the live vessel still match.
+        private static void SecondPauseInFlight()
+        {
+            Start(false);
+            EmergencyPanel.Release(false);
+            SurfaceReplica.resets=0;SurfaceReplica.seen.Clear();
+            FuelTransfer.Samples.Clear();
+            const long session=30;
+            foreach (long incident in new long[]{7,12})
+            {
+                bool second=incident==12;
+                u.packed=!second;
+                var loss=new Wire.Loss {Vessel=u.id,Transfer=incident,SourceSession=second?session:29,
+                    SourceSeq=second?7:11,HasSample=true,Returned=true,Missing="Guest"};
+                var f=new Wire.Frame {Session=session,Serial=incident*100,Revision=incident+2,
+                    Ut=second?182.598287:177.414231,Incident=incident,Warning=second?2:1,
+                    Total=1,Players=2,Rate=0,LastStop=double.NaN,Ticks=LunaNetworkTime.UtcNow.Ticks,
+                    Alarm=double.PositiveInfinity,Losses=new[]{loss}};
+                var bytes=f.Encode();
+                paused=Wire.Frame.Parse(bytes,bytes.Length);
+                ClockClient.frame=FuelTransfer.last=paused;
+                ClockClient.LastPauseUt=paused.Ut;
+                EmergencyPanel.Show(paused);
+                Call("Update");
+                Require(Time.timeScale==0 && !EmergencyPanel.OwnsRecovery(u.id,7) &&
+                    !EmergencyPanel.OwnsRecovery(u.id,12) && ClockClient.Proof(u)==0 &&
+                    ClockClient.resumes==(second?1:0),"reused previous takeover or automatic resume");
+                FuelTransfer.Samples[u.id]=new FuelState {Vessel=u.id,Session=loss.SourceSession,
+                    Seq=loss.SourceSeq,Transfer=loss.Transfer};
+                Require(ClockClient.Proof(u)==0,"resources and locks alone authorized the pilot");
+                Click(1);
+                Require(EmergencyPanel.OwnsRecovery(u.id,incident) && ClockClient.Proof(u)==incident &&
+                    Get<bool>("enteredFlight")==!second && FlightGlobals.switches==0 &&
+                    LockSystem.Singleton.attempts==0 && Time.timeScale==0,"same pilot failed explicit confirmation");
+                paused.Losses[0].Ready=true;
+                if(second)
+                {
+                    ClockClient.Resume(7,1);
+                    Require(ClockClient.resumes==1 && Time.timeScale==0,"old confirmation resumed new incident");
+                }
+                Click(3);
+                Require(ClockClient.resumes==(second?2:1) && Time.timeScale==0,"fresh confirmation did not wait for server");
+                ClockClient.frame=new Wire.Frame{Session=session,Revision=paused.Revision+1,Rate=1};
+                EmergencyPanel.Release();
+                Require(!EmergencyPanel.Visible && Time.timeScale==1 &&
+                    InputLockManager.Blocks.Count==0 && SurfaceReplica.resets==(second?2:1) &&
+                    u.restarts==1 && u.orbit.updates==1 && LandingRecovery.restores==0 &&
+                    LandingRecovery.orientations==0,"restart or burn applied to live vessel");
+            }
+            Console.WriteLine("PASS second in-flight pause on the same session requires new confirmation and never reloads physics");
+        }
+
         private static void NoBurn()
         {
             Start(false);
@@ -380,6 +434,7 @@ private static void MeridianCase(string kind)
             Labels();
             Occupied();
             NoBurn();
+            SecondPauseInFlight();
             SuspendedSwitch();
             foreach(string phase in new[]{"press","queue"})
                 foreach(string kind in new[]{"warning","focus","expiry","control","update"})Stale(phase,kind);

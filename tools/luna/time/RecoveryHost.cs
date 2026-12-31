@@ -18,18 +18,27 @@ namespace Nsp.Time
         }
 
         private bool MayResume(Seat s, Wire.Command c, double now) =>
-            clock.Paused && s.Linked && s.Ready && !s.Leaving && !s.Interrupted &&
+            clock.Paused && s.Linked && s.Ready && !s.Leaving &&
+            (!s.Interrupted || (s.ReadyTransfer > 0 && s.ReadyWarning == warning &&
+                c.Vessel != Guid.Empty && c.Vessel == s.PauseVessel &&
+                now < s.ReadyUntil && Authorized(s,s.ReadyTransfer))) &&
             s.Connection.Authenticated && now - s.LastSeen < 2 &&
             c.Revision == clock.EmergencyId && c.Warning == warning &&
             s.Notice == warning && warning > 0;
 
         private bool Authorized(Seat s, long transfer)
         {
-            if (transfer <= 0 || s.Leaving || s.Interrupted || !s.Linked || !s.Ready ||
+            if (transfer <= 0 || s.Leaving || !s.Linked || !s.Ready ||
                 !s.Connection.Authenticated || !s.Delivered.Contains(transfer) ||
                 !pausedLosses.TryGetValue(transfer,out var loss) || !loss.HasSample) return false;
             Guid id = loss.Pilot.Vessel;
             string name = s.Connection.PlayerName;
+            // A missed heartbeat can pause an intact transport. A proof
+            // from that seat must refer to its own frozen flight. Keep the
+            // interruption latched until resume so a real disconnect during
+            // the proof revokes it without creating a second loss.
+            if (s.Interrupted && (loss.SourceSession != s.Session || id != s.ActiveVessel ||
+                !loss.Pilot.Matches(name,s.Connection.UniqueIdentifier))) return false;
             return id != Guid.Empty && s.PauseVessel == id &&
                 Locks.LockQuery.ControlLockBelongsToPlayer(id,name) &&
                 Locks.LockQuery.UpdateLockBelongsToPlayer(id,name);
@@ -38,7 +47,7 @@ namespace Nsp.Time
         private void Revoke(Seat s)
         {
             if (s.ReadyTransfer == 0) return;
-            s.ReadyTransfer = 0;
+            s.ReadyTransfer = s.ReadyWarning = 0;
             s.ReadyUntil = 0;
             Warn();
         }
@@ -74,6 +83,7 @@ namespace Nsp.Time
             if (!proven) return false;
             bool changed = s.ReadyTransfer == 0;
             s.ReadyTransfer = c.ReadyTransfer;
+            s.ReadyWarning = warning;
             s.ReadyUntil = now + 2;
             return changed;
         }

@@ -24,7 +24,7 @@ namespace Nsp.Time
             internal FuelState Fuel;
             internal Guid PauseSource;
             internal bool Linked;
-            internal long Notice, ReadyTransfer;
+            internal long Notice, ReadyTransfer, ReadyWarning;
             internal double ReadyUntil;
             internal readonly HashSet<long> Delivered = new HashSet<long>();
             internal ClientStructure Connection;
@@ -158,9 +158,15 @@ namespace Nsp.Time
                 // must not evict the replacement connection at that endpoint.
                 if (clock == null || !seats.TryGetValue(client, out var seat) ||
                     !ReferenceEquals(seat.Connection, client)) return;
+                // The transport can disappear after a watchdog pause but
+                // before an in-flight pilot has confirmed the new warning.
+                // In that case neither Interrupt nor Revoke changes it.
+                bool pendingLoss = clock.Paused && seat.Interrupted &&
+                    !seat.Leaving && seat.ReadyTransfer == 0;
                 CheckTimeout(Now);
                 Interrupt(client, seat, Now);
                 Revoke(seat);
+                if (pendingLoss) Warn();
                 seats.Remove(client);
                 PublishKeys(Now, true);
                 clock.Leave(seat.Key, Now);

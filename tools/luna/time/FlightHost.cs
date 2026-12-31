@@ -140,7 +140,10 @@ namespace Nsp.Time
             {
                 seat.PauseSource = Guid.Empty;
                 seat.PauseVessel = Guid.Empty;
-                seat.Notice = seat.ReadyTransfer = 0;
+                // A re-confirmed pilot can immediately lose the link again.
+                // Unconfirmed seats still need their next running heartbeat.
+                if (seat.ReadyTransfer != 0) seat.Interrupted = false;
+                seat.Notice = seat.ReadyTransfer = seat.ReadyWarning = 0;
                 seat.ReadyUntil = 0;
                 seat.Delivered.Clear();
                 seat.Fuel = null;
@@ -148,7 +151,7 @@ namespace Nsp.Time
                 seat.Input.Clear();
                 seat.JoinedDuring = 0;
                 seat.ControlledOther = seat.ReportedFlightDuringPause = false;
-                // Preserve sequence floors, lock state and the disconnect latch.
+                // Preserve sequence floors and lock state.
             }
         }
 

@@ -62,11 +62,11 @@ namespace Nsp.Time
             return new TestMessage(Wire.Channel,packet.Encode());
         }
 
-        private TestMessage Click(ClientStructure p,long incident,long notice)
+        private TestMessage Click(ClientStructure p,long incident,long notice,Guid focus=default(Guid))
         {
             var s=seats[p];
             var packet=new Wire.Command{Session=s.Session,Seq=s.Ack+1,Rate=1,Reason=Wire.Resume,
-                Revision=incident,Alarm=double.PositiveInfinity,Warning=notice};
+                Revision=incident,Alarm=double.PositiveInfinity,Warning=notice,Vessel=focus};
             return new TestMessage(Wire.Channel,packet.Encode());
         }
 
@@ -279,8 +279,106 @@ namespace Nsp.Time
             Console.WriteLine("PASS v3 voluntary transfer still uses the original tanks channel");
         }
 
+        // Reproduce the second pause in flight 130. Transport survives a
+        // watchdog timeout. No fresh session or lock acquisition should be
+        // needed, but a cached command or mere presence is insufficient.
+        private static void SameSession(string dir,string mode)
+        {
+            var h=StartHarness(dir,"same-session-"+mode);
+            var u=Guid.NewGuid();
+            var a=h.Connect("A",Guid.Empty);
+            var b=h.Connect("B",u);
+            var s=h.seats[b];
+            if(mode!="empty"){
+                var f=new FuelState{Session=s.Session,Seq=7,Revision=h.clock.Revision,
+                    Vessel=u,Ut=h.clock.Ut,Tanks=new[]{new FuelState.Tank{
+                        Name="LiquidFuel",Part=27,Amount=7,Capacity=21}}};
+                h.OnMessageReceived(b,new TestMessage(FuelState.Channel,f.Encode()));
+            }
+            s.LastSeen=Now-2.01;
+            h.OnUpdate();
+            var alert=Latest(a);
+            var x=alert.Find(u);
+            Require(h.clock.Paused && s.Interrupted && alert.Incident>0 && x!=null &&
+                !x.Ready && !x.Returned && x.HasSample==(mode!="empty"),"watchdog setup "+mode);
+            long incident=alert.Incident;
+            var ut=h.clock.Ut;
+            h.OnMessageReceived(b,h.Pulse(b,u));
+            h.Publish(Now);
+            Require(Latest(a).Find(u).Returned && !Latest(a).Find(u).Ready &&
+                s.Interrupted && h.clock.Ut==ut,"heartbeat alone was accepted "+mode);
+            h.OnMessageReceived(b,h.Click(b,incident,alert.Warning));
+            Require(h.clock.Paused && s.ReadyTransfer==0,"pilot reused a stale proof");
+            if(mode=="repeat-unready"){
+                var click=h.Click(a,incident,alert.Warning);
+                h.OnClientDisconnect(b);
+                h.OnMessageReceived(a,click);
+                var changed=Latest(a);
+                Require(h.clock.Paused && h.clock.Ut==ut && changed.Warning>alert.Warning &&
+                    changed.Incident==incident && !changed.Find(u).Ready && h.CheckDeliveries(a).Length==1,
+                    "old warning survived transport loss before proof");
+                Console.WriteLine("PASS same-session timeout "+mode);
+                return;
+            }
+            var early=h.Pulse(b,u,x.Transfer);
+            if(mode=="update")LockSystem.LockQuery.NoUpdate.Add(u);
+            if(mode=="control")LockSystem.LockQuery.Owners[u]="A";
+            if(mode=="identity")b.UniqueIdentifier="different";
+            if(mode=="delivery")s.Delivered.Clear();
+            if(mode=="focus")early=h.Pulse(b,Guid.NewGuid(),x.Transfer);
+            if(mode=="notice")early=h.Pulse(b,u,x.Transfer,alert.Warning+1);
+            if(mode=="wrong-transfer")early=h.Pulse(b,u,x.Transfer-1);
+            if(mode=="old-proof")h.OnMessageReceived(b,h.Pulse(b,u));
+            if(mode=="source")s.ActiveVessel=Guid.NewGuid();
+            h.OnMessageReceived(b,early);
+            bool valid=mode=="pilot" || mode=="peer" || mode=="revoke" || mode=="repeat" || mode=="warning";
+            h.Publish(Now);
+            Require(s.Interrupted && h.clock.Paused && h.clock.Ut==ut &&
+                s.ReadyTransfer==(valid?x.Transfer:0) && Latest(a).Find(u).Ready==valid,
+                "watchdog proof mismatch "+mode);
+            if(!valid){
+                h.OnMessageReceived(b,h.Click(b,incident,alert.Warning));
+                Require(h.clock.Paused,"unverified pilot resumed "+mode);
+            }else if(mode=="revoke" || mode=="repeat"){
+                var click=h.Click(a,incident,alert.Warning);
+                if(mode=="revoke")LockSystem.LockQuery.NoUpdate.Add(u);
+                else h.OnClientDisconnect(b);
+                h.OnMessageReceived(a,click);
+                var changed=Latest(a);
+                Require(h.clock.Paused && h.clock.Ut==ut && changed.Warning>alert.Warning &&
+                    changed.Incident==incident && !changed.Find(u).Ready && h.CheckDeliveries(a).Length==1,
+                    "watchdog lost or duplicated frozen transfer "+mode);
+            }else{
+                var pilot=mode=="peer"?a:b;
+                if(pilot==b){
+                    foreach(var focus in new[]{Guid.Empty,Guid.NewGuid()}){
+                        h.OnMessageReceived(b,h.Click(b,incident,alert.Warning,focus));
+                        Require(h.clock.Paused && s.ReadyTransfer==x.Transfer,"stale pilot focus");
+                    }
+                }
+                if(mode=="warning"){
+                    h.Warn();
+                    h.Publish(Now);
+                    alert=Latest(a);
+                    h.OnMessageReceived(b,h.Click(b,incident,alert.Warning,u));
+                    Require(h.clock.Paused && h.clock.Ut==ut,"claim from old warning");
+                    h.OnMessageReceived(b,h.Pulse(b,u,x.Transfer));
+                }
+                h.OnMessageReceived(pilot,h.Click(pilot,incident,alert.Warning,pilot==b?u:Guid.Empty));
+                Require(!h.clock.Paused && !s.Interrupted && h.clock.Rate==1 && h.clock.Ut==ut,
+                    "watchdog did not release on new proof "+mode);
+                GuardClean(h);
+                h.OnClientDisconnect(b);
+                Require(h.clock.Paused && h.clock.EmergencyId>incident,
+                    "immediate second disconnect ignored "+mode);
+            }
+            Console.WriteLine("PASS same-session timeout "+mode);
+        }
+
         public static void CheckHostRecovery(string dir)
         {
+            foreach(var mode in new[]{"empty","update","control","identity","delivery","focus","notice",
+                "wrong-transfer","old-proof","source","pilot","peer","revoke","repeat","repeat-unready","warning"})SameSession(dir,mode);
             Distribution(dir);
             foreach(string mode in new[]{"expiry","expiry-at-resume","update-lost","control-lost",
                 "focus-lost","disconnect","disconnect-unready"})WarningCases(dir,mode);

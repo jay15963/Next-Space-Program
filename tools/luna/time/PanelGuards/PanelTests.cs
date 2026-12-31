@@ -269,11 +269,24 @@ private static void MeridianCase(string kind)
             v.mainBody=u.mainBody;
             var b=u.mainBody;
             b.Radius=600000;
-            u.altitude=25000;
-            v.altitude=24800;
+            bool wide=kind.StartsWith("wide-");
+            u.altitude=wide ? 28599.34 : 25000;
+            v.altitude=wide ? 29089.49 : 24800;
+            if(kind=="wide-close")v.altitude=u.altitude+150;
+            if(wide)b.rotationPeriod=21549.425;
             foreach(var vessel in new[]{u,v})
             {
                 double r=b.Radius+vessel.altitude,theta=.00001;
+                if(wide)
+                {
+                    // Round 123. An independent 2.743565 s clock correction
+                    // at freeze explains a 503 m rotation at this radius.
+                    theta=2*Math.PI*(kind=="wide-expired" ? 3.05 : 2.743565)/b.rotationPeriod;
+                    if(kind=="wide-reverse")theta=-theta;
+                    if(kind=="wide-disagree" && vessel==v)theta+=.0000005;
+                    if(kind=="wide-no-shift" && vessel==v)theta=0;
+                    if(kind=="wide-drift" && vessel==v)r+=7;
+                }
                 var p=new Vector3d(r*Math.Cos(theta),r*Math.Sin(theta),0);
                 var velocity=new Vector3d(320*Math.Cos(theta),320*Math.Sin(theta),0);
                 vessel.heightFromTerrain=vessel.altitude;
@@ -285,6 +298,19 @@ private static void MeridianCase(string kind)
                     orbitSnapShot=new Orbit{epoch=paused.Ut}};
             }
             LockSystem.LockQuery.Updates.Add(v.id);
+            if(wide && kind!="wide-loss"){paused.Losses=new[]{own};paused.Total=1;}
+            if(kind=="wide-epoch")v.protoVessel.orbitSnapShot.epoch-=.01;
+            if(kind=="wide-update")LockSystem.LockQuery.Updates.Remove(v.id);
+            if(kind=="wide-ambiguous")
+            {
+                var extra=new Vessel { mainBody=b, altitude=v.altitude };
+                extra.orbit.UpdateFromStateVectors(v.orbit.pos.Value,v.orbit.vel,b,paused.Ut);
+                extra.protoVessel=new ProtoVessel{vesselID=extra.id,altitude=extra.altitude,
+                    orbitSnapShot=new Orbit{epoch=paused.Ut}};
+                FlightGlobals.Fleet.Add(extra.id,extra);
+                LockSystem.LockQuery.Owners[extra.id]="Third";LockSystem.LockQuery.Updates.Add(extra.id);
+            }
+            if(kind=="wide-rollback")u.orbit.reject=true;
             if(kind=="single" || kind=="truncated")
             {
                 paused.Losses=new[]{own};paused.Total=kind=="single"?1:2;
@@ -305,7 +331,8 @@ private static void MeridianCase(string kind)
             var v0=u.orbit.vel;
             ClockClient.frame=new Wire.Frame{Session=paused.Session,Revision=paused.Revision+1,Rate=1};
             EmergencyPanel.Release();
-            bool rotate=kind=="pair" || kind=="single" || kind=="second-row";
+            bool rotate=kind=="pair" || kind=="single" || kind=="second-row" ||
+                kind=="wide-forward" || kind=="wide-reverse";
             Require(SurfaceReplica.resets==1 && SurfaceReplica.seen.Count==paused.Losses.Length &&
                 SurfaceReplica.pilot==(rotate?u.id:Guid.Empty) &&
                 SurfaceReplica.peer==(rotate?v.id:Guid.Empty),"wrong confirmation or reset order "+kind);
@@ -315,7 +342,8 @@ private static void MeridianCase(string kind)
                   Math.Abs(u.CoMD.z)<.00001 :
                 (u.orbit.pos.Value-p0).magnitude<.00001 && (u.orbit.vel-v0).magnitude<.00001,
                 "unsafe vectors "+kind);
-            if(kind=="rollback") Require(u.orbit.updates==3,"failed correction did not roll back");
+            if(kind=="rollback" || kind=="wide-rollback")
+                Require(u.orbit.updates==3,"failed correction did not roll back");
             if(kind=="no-anchor") Require(u.restarts==1 && u.orbit.updates==1,"preparation failure skipped baseline");
             Require(!LunaLog.warnings.Any(x=>x.Contains("arrival failed")||x.Contains("meridian failed")),"hidden exception "+kind);
             Console.WriteLine("PASS phase49 "+kind);
@@ -323,7 +351,9 @@ private static void MeridianCase(string kind)
         public static void RunMeridian()
         {
             foreach(string kind in new[]{"pair","second-row","single","truncated","risk","peer-risk","landing","epoch",
-                "update","spectating","no-data","dynamic","bad-center","rollback","no-anchor","expired"}) MeridianCase(kind);
+                "update","spectating","no-data","dynamic","bad-center","rollback","no-anchor","expired",
+                "wide-forward","wide-reverse","wide-close","wide-expired","wide-disagree","wide-no-shift",
+                "wide-epoch","wide-drift","wide-loss","wide-update","wide-rollback","wide-ambiguous"}) MeridianCase(kind);
         }
 
         private static void Labels()

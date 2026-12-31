@@ -190,9 +190,11 @@ namespace LmpClient.Nsp
         private static Vector3d Turn(Vector3d q, double c, double s) =>
             new Vector3d(c*q.x - s*q.y, s*q.x + c*q.y, q.z);
 
-        private bool Corroborated(Vessel selected, Vector3d local, double ut, double c, double s, out Guid witness)
+        private bool Corroborated(Vessel selected, Vector3d local, double ut, double c, double s,
+            bool wide, out Guid witness)
         {
             witness = Guid.Empty;
+            if (wide && (state.Total != 1 || state.Losses.Length != 1)) return false;
             var body = selected.mainBody;
             foreach (var other in FlightGlobals.Vessels)
             {
@@ -224,6 +226,20 @@ namespace LmpClient.Nsp
                 double shift = (Turn(otherPos,c,s)-otherPos).magnitude;
                 double range = (anchor-local).magnitude;
                 LunaLog.Log(FormattableString.Invariant($"NSP second meridian range={range:F3} residual={residual:F3} diff={delta.magnitude:F3} phase={shift:F3} epoch={other.orbit.epoch-ut:F4}"));
+                // A larger shift needs a healthy independent witness at
+                // the frozen epoch, clear of the transferring vehicle.
+                if (wide)
+                {
+                    if (peer != null || !(range > 350 && range < 1400 &&
+                        Math.Abs(other.orbit.epoch-ut) < .002 &&
+                        Math.Abs(snapshot.orbitSnapShot.epoch-ut) < .002 &&
+                        snapshot.altitude < body.atmosphereDepth && delta.magnitude < 4 &&
+                        Math.Abs(residual) < .1 && Math.Abs(shift-(Turn(local.xzy,c,s).xzy-local).magnitude) < 2))
+                        continue;
+                    if (witness != Guid.Empty) return false;
+                    witness = other.id;
+                    continue;
+                }
                 if (range > 50 && range < 2000 && Math.Abs(other.orbit.epoch-ut) < .05 &&
                     Math.Abs(snapshot.orbitSnapShot.epoch-ut) < .05 &&
                     delta.magnitude < 15 && Math.Abs(residual) < Math.Min(.5,.1*shift))
@@ -232,7 +248,7 @@ namespace LmpClient.Nsp
                     return true;
                 }
             }
-            return false;
+            return wide && witness != Guid.Empty;
         }
 
         private void MatchMeridian(Vessel v, Vector3d expected, Vector3d original)
@@ -265,11 +281,16 @@ namespace LmpClient.Nsp
             double c = Math.Cos(theta), s = Math.Sin(theta);
             var target = Turn(pos,c,s);
             var speed = Turn(vel,c,s);
+            // A frozen host can advance UT before Kerbin rotates. Round 123
+            // spanned 2.74 s. Never infer that delay from the returning
+            // client's clock, or rotate without an independent orbit.
+            double equivalent = Math.Abs(theta)*Math.Abs(body.rotationPeriod)/(2*Math.PI);
+            bool wide = dist >= 300 || Math.Abs(theta) > .0005 || equivalent > 1.5;
+            LunaLog.Log(FormattableString.Invariant($"NSP arrival phase offset={dist:F4} seconds={equivalent:F6} wide={wide}"));
             if (!(body.rotates && Math.Abs(body.rotationPeriod) > 0 && Math.Abs(body.rotationPeriod) < double.PositiveInfinity &&
-                x > 0 && dist > .5 && dist < 300 && Math.Abs(theta) <= .0005 &&
-                Math.Abs(theta) <= 3*Math.PI/Math.Abs(body.rotationPeriod) &&
+                x > 0 && dist > .5 && dist < 560 && Math.Abs(theta) <= .0009 && equivalent <= 3 &&
                 (Turn(now.xzy,c,s).xzy - expected).magnitude < .10 &&
-                Corroborated(v,expected,ut,c,s,out var witness))) return;
+                Corroborated(v,expected,ut,c,s,wide,out var witness))) return;
             var check = new Orbit();
             check.UpdateFromStateVectors(target,speed,body,ut);
             if (!((check.getRelativePositionAtUT(ut) - target).magnitude < .01 &&

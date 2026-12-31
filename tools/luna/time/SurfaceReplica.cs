@@ -27,15 +27,30 @@ namespace LmpClient.Nsp
         private static CelestialBody heldBody;
         private static Vector3 heldVelocity;
 
+        // The returning pilot and the existing observer use different paths.
+        // Arm once per confirmed pause, for a single local/remote pair.
+        private static System.Guid returning, companion;
+        private static long returningSession;
+        private static double returningUt, rampAt, lastStep;
+
         // Reference for the short gap before the returning pilot transmits.
         // Use the frozen root, never a previously extrapolated position.
         internal static void RememberPause(System.Guid id, double ut)
         {
             held = System.Guid.Empty;
             heldBody = null;
+            returning = companion = System.Guid.Empty;
             if (!ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight ||
                 !SurfaceLead.AtPause(ut, ClockClient.LastPauseUt)) return;
             var v = FlightGlobals.FindVessel(id);
+            if (v != null && v.loaded && v.packed && v == FlightGlobals.ActiveVessel &&
+                v.situation == Vessel.Situations.FLYING && !v.LandedOrSplashed)
+            {
+                returning = id;
+                returningSession = ClockClient.Current.Session;
+                returningUt = ut;
+                return;
+            }
             if (v == null || !v.loaded || v == FlightGlobals.ActiveVessel || !RemoteReplica(id) ||
                 v.mainBody == null || v.situation != Vessel.Situations.FLYING ||
                 !(v.altitude > 0 && v.heightFromTerrain > 1000)) return;
@@ -141,6 +156,49 @@ namespace LmpClient.Nsp
             !LockSystem.LockQuery.ControlLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName) &&
             !LockSystem.LockQuery.UpdateLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName);
 
+        // Called only after Align verifies the remote locks, 1x atmospheric
+        // flight, valid interpolation and the resume window. Never alter the
+        // pilot or either velocity. Each offset starts from this packet.
+        private static Vector3d PackedOffset(Vessel remote, Vector3d projected, double now,
+            double targetUt, double terrain)
+        {
+            var pilot = FlightGlobals.ActiveVessel;
+            if (returning == System.Guid.Empty || pilot == null || pilot.id != returning ||
+                returningSession != ClockClient.Current.Session || returningUt != ClockClient.LastPauseUt ||
+                !pilot.loaded || !pilot.packed || pilot.situation != Vessel.Situations.FLYING ||
+                pilot.LandedOrSplashed || pilot.mainBody != remote.mainBody || pilot.rootPart == null ||
+                remote == pilot || remote.LandedOrSplashed || remote.rootPart == null ||
+                pilot.rootPart.rb == null || !pilot.rootPart.rb.isKinematic ||
+                remote.rootPart.rb == null || !remote.rootPart.rb.isKinematic ||
+                (companion != System.Guid.Empty && companion != remote.id) ||
+                !(targetUt > returningUt && targetUt <= now && now - targetUt <= .5) ||
+                LmpClient.VesselUtilities.VesselCommon.IsSpectating) return Vector3d.zero;
+            var player = SettingsSystem.CurrentSettings.PlayerName;
+            var owner = LockSystem.LockQuery.GetControlLockOwner(remote.id);
+            if (!LockSystem.LockQuery.ControlLockBelongsToPlayer(pilot.id, player) ||
+                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(pilot.id, player) ||
+                string.IsNullOrEmpty(owner) || owner == player ||
+                owner != LockSystem.LockQuery.GetUpdateLockOwner(remote.id)) return Vector3d.zero;
+
+            var delta = projected - (Vector3d)pilot.rootPart.transform.position;
+            var velocity = remote.srf_velocity - pilot.srf_velocity;
+            double distance = delta.magnitude;
+            if (!(distance > 100)) return Vector3d.zero;
+            double climb = System.Math.Min(Vector3d.Dot(pilot.srf_velocity, pilot.upAxis),
+                Vector3d.Dot(remote.srf_velocity, pilot.upAxis));
+            double seconds = SurfaceLead.PackedStep(now - returningUt,
+                UnityEngine.Time.fixedDeltaTime, System.Math.Min(terrain, pilot.heightFromTerrain),
+                climb, distance, Vector3d.Dot(velocity, delta) / distance, velocity.magnitude);
+            if (!(seconds > 0)) return Vector3d.zero;
+            if (companion == System.Guid.Empty || now < lastStep || now - lastStep > .05)
+            {
+                companion = remote.id;
+                rampAt = System.Math.Max(now, returningUt + .5);
+            }
+            lastStep = now;
+            return velocity * (seconds * SurfaceLead.StepWeight(now - rampAt));
+        }
+
         private static bool EndPair()
         {
             parent = child = System.Guid.Empty;
@@ -204,6 +262,9 @@ namespace LmpClient.Nsp
                 velocity.magnitude, delta.magnitude);
             if (factor != 0)
                 projected += (Vector3d)(body.bodyTransform.rotation * (Vector3)delta) * factor;
+            if (vessel.packed && !bridge)
+                projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,
+                    System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain));
             body.GetLatLonAlt(projected, out var lat, out var lon, out var alt);
             if (!(lat >= -90 && lat <= 90 && lon >= -360 && lon <= 360 &&
                 alt > 0 && alt < body.atmosphereDepth)) return false;
@@ -228,7 +289,11 @@ namespace LmpClient.Nsp
         private static readonly System.Collections.Generic.HashSet<Vessel> moved =
             new System.Collections.Generic.HashSet<Vessel>();
 
-        internal static void ClearCenters() => moved.Clear();
+        internal static void ClearCenters()
+        {
+            moved.Clear();
+            returning = companion = System.Guid.Empty;
+        }
 
         internal static void AfterPosition(Vessel v)
         {

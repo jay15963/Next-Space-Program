@@ -11,6 +11,30 @@ public static class SurfaceLeadTests
 
     public static int Main()
     {
+        // One relative tick at altitude. Neither ascent speed is a position
+        // correction. Step37 had 59.063 m/s relative vertical speed at +1 s.
+        Check(1.18126, 59.063 * SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 59, 60));
+        Check(1.5, 90 * SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 89, 90));
+        Check(1.1, 90 * SurfaceLead.PackedStep(1, .02, 27000, 300, 110, 89, 90));
+        Check(0, SurfaceLead.PackedStep(1, .02, 300, 300, 243, 59, 60));   // near ground
+        Check(0, SurfaceLead.PackedStep(1, .02, 27000, -90, 243, 59, 60)); // landing
+        Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 8, 59, 60));   // staging or docking
+        Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, -59, 60));// converging
+        Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 1, 1));   // formation
+        Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 25, 60)); // crossing
+        Check(0, SurfaceLead.PackedStep(1, .1, 27000, 300, 243, 59, 60));
+        Check(0, SurfaceLead.PackedStep(1.51, .02, 27000, 300, 243, 59, 60));
+        Check(0, SurfaceLead.StepWeight(-.02));
+        Check(0, SurfaceLead.StepWeight(0));
+        Check(.5, SurfaceLead.StepWeight(.25));
+        Check(1, SurfaceLead.StepWeight(.5));
+        double previous = 0;
+        for (int i = 1; i <= 50; i++)
+        {
+            double offset = SurfaceLead.StepWeight(.02 * i - .5) * 1.5;
+            if (offset < previous || offset - previous > .09) throw new Exception("Abrupt packed correction");
+            previous = offset;
+        }
         // Before the 1.5 s ceiling, a client with its own physics and no
         // clock must stop advancing. A fresh clock, solo or warp is different.
         if (SurfaceLead.HoldFlight(.99, 2, 1) || !SurfaceLead.HoldFlight(1, 2, 1) ||
@@ -94,6 +118,9 @@ public static class SurfaceLeadTests
         Check(0, SurfaceLead.Seconds(15,10,12,1,25000,speed));
         foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
+            Check(0, SurfaceLead.PackedStep(1, .02, 27000, 300, 243, 59, invalid));
+            Check(0, SurfaceLead.PackedStep(1, .02, 27000, invalid, 243, 59, 60));
+            Check(0, SurfaceLead.StepWeight(invalid));
             Check(0, SurfaceLead.Seconds(invalid, 9, 9, .5, 5000, speed));
             Check(0, SurfaceLead.Seconds(10, 9, 9, invalid, 5000, speed));
             Check(0, SurfaceLead.Seconds(10, 9, 9, .5, invalid, speed));

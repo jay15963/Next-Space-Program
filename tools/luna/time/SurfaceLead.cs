@@ -45,6 +45,29 @@ namespace LmpClient.Nsp
 
         internal static bool Due(double now, double target) => target > 0 && target <= now;
 
+        // Packed replicas stop after position placement. The first dynamic
+        // frame also integrates relative motion before Update. Ease in at
+        // most one such step, never a full absolute-velocity extrapolation.
+        internal static double PackedStep(double elapsed, double step, double clearance,
+            double climb, double separation, double opening, double relativeSpeed)
+        {
+            if (!(elapsed > 0 && elapsed <= MaxSeconds && step > 0 && step <= .04 &&
+                clearance > 1000 && clearance < double.PositiveInfinity &&
+                climb > 20 && climb < double.PositiveInfinity &&
+                separation > 100 && separation < 1500 &&
+                relativeSpeed > 20 && relativeSpeed <= 100 && opening >= .75 * relativeSpeed &&
+                opening <= relativeSpeed + .0001)) return 0;
+            double bound = Math.Min(1.5, separation * .01) / relativeSpeed;
+            return Math.Min(step, bound);
+        }
+
+        internal static double StepWeight(double elapsed)
+        {
+            if (!(elapsed > 0 && elapsed <= MaxSeconds)) return 0;
+            double t = Math.Min(1, elapsed / .5);
+            return t * t * (3 - 2 * t);
+        }
+
         // A packet arriving just after its successor cannot start a new
         // interpolation. A clock reset outside the short window is different.
         internal static bool Late(double current, double incoming) =>

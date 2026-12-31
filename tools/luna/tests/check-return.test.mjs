@@ -102,7 +102,7 @@ const ctx=()=>{
   const craft=[row(94.9),row(95.3)]
   const log='NSP landing pose id='+C+' seq=9 sample=10 ut=12 loaded=True alt=380 agl=320 speed=100 throttle=0.60000\n'+
     'NSP fuel matched=True acquired=True transfer=7 seq=9 ut=10 tanks=6 LF=99 vessel='+C+' EC=1015 applied=True'
-  const C2={role:'C',key:'C2',log,events,session:back,craft,hold:[ksc,{...frame(),focus:C,scene:'FLIGHT',at:94.8}],
+  const C2={role:'C',key:'C2',log,events,session:back,craft,rows:[],hold:[ksc,{...frame(),focus:C,scene:'FLIGHT',at:94.8}],
     layout:[{ships:[{id:B,parts:upper},{id:C,parts}]}],single:k=>events[k][0],event:k=>events[k]??[]}
   const bound=[row(8,{ut:9.9,h:'390',agl:'330',thrust:'101'}),row(9,{ut:10.1,h:'370',agl:'310',thrust:'101'})]
   return {ids,banks:[{part:'3',capacity:1000},{part:'4',capacity:15}],sets:{B:upper,C:parts},net:{C:{cut:10}},before:{stage:'2'},host,result:{},src:{
@@ -315,6 +315,11 @@ function returnEdge(){
   c.src.C2.craft.push(...packed,first,echo,burn)
   return {c,packed,first,echo,burn,check:()=>restart(c,96,first,burn,{ut:13,ign:'True'})}
 }
+test('an interrupted fixed-step trace cannot pass on display altitude alone',()=>{
+  const fixture=returnEdge()
+  fixture.c.src.C2.rows.push({kind:'UPSYNC',value:'begin'})
+  assert.throws(fixture.check,/UPSYNC/)
+})
 test('repeated render samples at unpack register no physical step before first powered movement',()=>{
   const r=returnEdge().check()
   assert.equal(r.transitionSamples,2)

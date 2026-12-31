@@ -11,6 +11,7 @@ import {uid,positive,same,close,fields,need,one,ordered,readText,jsonLines,sameS
 export {trace,inventory,layouts,localFreeze,checkSnapshot}
 
 import {stageRows} from './stages.mjs'
+import {unpackMotion} from './unpack-motion.mjs'
 import {bridge as stableBridge,stageProof,atSameTime,diskStage,handoffParity,sameLever} from './check-relief.mjs'
 import {bridge as reconnectBridge} from './check-triple.mjs'
 import {plausibleBurn} from './check-braking-return.mjs'
@@ -620,7 +621,14 @@ function measureRestart(ctx,at,unpack,thrust,pilot){
   horizontal=Math.max(horizontal,distance(ref,point(thrust)))
   need(packed.some(x=>+x.speed>0)&&horizontal<5&&speedError<.5&&altitude<.5,'packed state drift')
   const previous=edge.at(-1)??last
-  const motionError=Math.abs(thrust.h-previous.h-thrust.v*step)
+  // A fixed-step probe records forces and the rigid body immediately.
+  // KSP refreshes the displayed altitude and speed after that callback.
+  // Require proof of this exact phase relationship for the entire series.
+  // A partial UPSYNC cannot fall back to an apparently good display sample.
+  const physics=C2.rows.some(r=>r.kind==='UPSYNC')
+    ? unpackMotion(C2,previous,thrust,host.incident) : null
+  const displayResidual=Math.abs(thrust.h-previous.h-thrust.v*step)
+  const motionError=physics ? physics.motionError : displayResidual
   if(!(motionError<.002&&+thrust.v<0&&+thrust.t>0))failures.push('altitude inconsistent with powered step')
   const burning=inventory(thrust,sets.C)
   const generation=powerStep(prior,burning,step,banks,+thrust.thrust)
@@ -635,7 +643,8 @@ function measureRestart(ctx,at,unpack,thrust,pilot){
   }
   return {samples:packed.length,horizontal,altitude,speedError,pilotUT:+pilot.ut,unpack:unpack.ut,
     firstThrust:thrust.ut,unpowered:thrust.ut-unpack.ut,battery,failures,
-    transitionSamples:edge.length,repeated,restored,firstStep:step,motionError,generation}
+    transitionSamples:edge.length,repeated,restored,firstStep:step,motionError,generation,
+    ...(physics ? {physics,displayResidual} : {})}
 }
 export function finish(ctx,data){
   const {src,ids,sets,result,host}=ctx

@@ -82,6 +82,9 @@ namespace LmpClient.Nsp
                 returning = id;
                 returningSession = ClockClient.Current.Session;
                 returningUt = ut;
+                // If this pilot also disconnected, a remote anchor seen
+                // first is no longer enough to identify the counterpart.
+                release = null;
                 if (phasePilot == id && phaseSession == returningSession && phaseUt == ut &&
                     phasePeer != System.Guid.Empty && phaseOwner != null)
                     BindRelease(v,FlightGlobals.FindVessel(phasePeer),phaseOwner,ut);
@@ -400,11 +403,12 @@ namespace LmpClient.Nsp
                 seconds = SurfaceLead.SplitTime(now,from.GameTimeStamp,to.GameTimeStamp,fraction,
                     System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),velocity.magnitude,climb);
             }
-            if (seconds == 0 && !bridge)
+            bool exact = seconds == 0 && !bridge;
+            if (exact)
             {
                 // A valid packet at the exact current UT needs no prediction,
                 // but Luna still places it before the dynamic physics tick.
-                if (release == null || !release.Armed || !ReferenceEquals(release.Peer,vessel) ||
+                if (release == null || !ReferenceEquals(release.Peer,vessel) ||
                     !UnityEngine.Time.inFixedTimeStep || vessel.packed || future ||
                     !SurfaceLead.Exact(now,from.GameTimeStamp,to.GameTimeStamp,fraction,
                         System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),velocity.magnitude))
@@ -442,6 +446,7 @@ namespace LmpClient.Nsp
             double terrain = System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain);
             var beforeStep = projected;
             bool distant = !future && DynamicPlacement(vessel,projected,terrain,now,out beforeStep);
+            if (exact && !distant) return false;
             if (!distant && vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,terrain);
             body.GetLatLonAlt(projected, out var lat, out var lon, out var alt);

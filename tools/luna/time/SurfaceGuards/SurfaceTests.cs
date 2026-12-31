@@ -120,6 +120,24 @@ public static class SurfaceTests
         LmpClient.VesselUtilities.VesselCommon.IsSpectating=false;
     }
 
+    static void DoubleLoss(bool localFirst, bool witness)
+    {
+        SurfaceReplica.BeginPause();
+        var pilot=Ship("Local",25000,279);
+        var peer=Ship("Other",26000,389);
+        FlightGlobals.ActiveVessel=pilot;
+        if(witness) SurfaceReplica.ConfirmedRotation(pilot,peer.id,100,1,0);
+        Capture(localFirst?pilot:peer);
+        Capture(localFirst?peer:pilot);
+        Check(Anchors.Count==1,"retain coast anchor");
+        Check((Field("release")!=null)==witness,"double loss by evidence only, local first="+localFirst);
+        pilot.packed=peer.packed=pilot.rootPart.isKinematic=peer.rootPart.isKinematic=false;
+        var pos=new Vector3d(626126-.2*389);
+        Check(SurfaceReplica.Align(peer,Packet(peer,100.86,389),Packet(peer,100.86,389),body,1,101.06,ref pos),
+            "double loss placement");
+        Close(pos.x,626126-(witness?2.2:0),"double loss order");
+    }
+
     static void Release(bool host, string scenario="normal")
     {
         SurfaceReplica.BeginPause();
@@ -155,8 +173,13 @@ public static class SurfaceTests
             Check(!Align(peer,100.02,389,100.04),"pending peer second frame");
             peer.loaded=true;
         }
-        if(scenario!="before")Place(101.04,0);
+        if(scenario!="before" && scenario!="exact")Place(101.04,0);
         pilot.packed=peer.packed=pilot.rootPart.isKinematic=peer.rootPart.isKinematic=false;
+        if(scenario=="exact"){
+            Place(101.06,2.2,0);
+            Place(101.08,2.2);
+            return;
+        }
         if(scenario=="switch" || scenario=="before")
         {
             var changed=Ship("Local",25000,pilot.srf_velocity.x);
@@ -206,8 +229,10 @@ public static class SurfaceTests
     public static void Main()
     {
         Both(false);Both(true);
+        DoubleLoss(false,false); DoubleLoss(true,false);
+        DoubleLoss(false,true); DoubleLoss(true,true);
         Release(false,"proto");
-        foreach(var scenario in new[]{"switch","before","owner","ambiguous","normal"}){
+        foreach(var scenario in new[]{"switch","before","owner","ambiguous","exact","normal"}){
             Release(true,scenario); Release(false,scenario);
         }
         foreach(var kind in new[]{"other","none","mixed","local","prior session","other UT","new object","active"}) Invalid(kind);

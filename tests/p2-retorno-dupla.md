@@ -51,6 +51,32 @@ A repetição usou a revisão posterior do teclado, o ajuste de tempo gradual e 
 
 O combustível líquido gravado coincidiu com o valor dos recibos. Os arquivos de nave tinham cinco e doze peças, sem troca de estágio na reconexão. O universo parou após a saída dos dois pilotos. As cópias de laboratório foram restauradas em todas as rodadas.
 
+## Ensaio 95
+
+O objetivo foi conferir a saída voluntária do piloto logo após um resgate bem-sucedido. Foram usados dois processos do KSP Retooled e um servidor de laboratório na mesma máquina. Mantivemos o cliente do voo 87. Alteramos a ordem das gravações de naves no servidor e a confirmação dos saldos no plugin de tempo. O perfil é opcional e restrito ao laboratório.
+
+- B iniciou o voo. A separação ocorreu a 25.363 m. C assumiu o veículo de 12 peças em cerca de 3,9 s. B manteve cinco peças e atingiu órbita de 78,906 × 83,334 km.
+- C perdeu os dois sentidos da conexão por 60,21 s, a 324,136 m do terreno, com 103,371 kN e velocidade vertical de −101,892 m/s. A primeira observação de congelamento no convidado veio 0,76 s após a interrupção. A primeira pausa observada em B veio após 1,70 s. Houve 491 registros de B no mesmo tempo universal e cerca de 99 s até o comando de retomada.
+- A amostra de emergência de 100 ms antes do corte apontava altitude de 399,127 m e distância de 334,391 m ao solo. A diferença vertical frente à trajetória interpolada no mesmo instante foi 5,30 cm. O arquivo periódico estava a 418,001 m de altitude. A reconexão recuperou os seis reservatórios uma vez e confirmou a mesma sequência duas vezes.
+- O controle voltou à nova sessão do convidado. Ele pousou a −0,817 m/s na vertical e 0,060 m/s na horizontal. Houve 42,88 s de estabilidade observada. A diferença de relógios estimada no contato foi de 3,44 ms entre leituras espaçadas de 200 ms. Na descida o maior desvio estimado foi de 206 ms.
+
+**A gravação foi aprovada. A confirmação da primeira queima ficou incompleta.** A física voltou após 1,04 s. A leitura de empuxo seguinte veio 60 ms depois, com 102,958 kN e consumo de 0,223699 unidade de combustível líquido. Faltaram leituras a 20 e 40 ms. O teste exige a primeira a 20 ms e compara a altitude com um passo de movimento. O resíduo de 1,97 cm calculado para a janela de três passos não permite comprovar a dinâmica no primeiro. O verificador preservou as duas reprovações e o código 1.
+
+| Nave | Recibo de saída | Disco | Primeira sincronização após recarga |
+| --- | ---: | ---: | ---: |
+| Superior | 1.003,082117 | 1.003,082117 | 1.003,082117 |
+| Booster | 1.012,845001 | 1.012,845001 | 1.012,845001 |
+
+O [teste de leitura](../tools/luna/time/ExitChecks/Test-Readback.ps1) abriu uma cópia dos arquivos em outro processo, carregou as duas naves e pediu os dados como uma conexão sem IDs conhecidos. O leitor do Luna montou as primeiras mensagens de sincronização. Houve igualdade exata de quantidade e capacidade das quatro baterias antes de arredondar para a tabela, com os mesmos 17 identificadores de peças. No controle negativo do voo 87 as quatro diferenças foram detectadas no disco e na resposta. É uma verificação offline do protocolo. Ainda falta validar o reingresso de um cliente Unity após a saída dos dois jogadores e a retomada por um participante que já tenha cópia local.
+
+### Como o servidor preservou os saldos
+
+A [transformação do servidor](../tools/luna/lab/Add-OrderedWriters.ps1) verifica a versão da bancada e executa os dez escritores de naves em ordem de admissão. Usa a mesma trava para alterações, sincronização e backup. O [plugin](../tools/luna/time/ExitStore.cs) verifica a conexão, a sessão, a revisão, o foco, a idade da leitura e as instâncias da nave e das duas travas de controle e atualização. A espera pelo backup ocorre fora da trava do relógio. O envio de uma amostra de emergência não ativa a publicação de saída.
+
+A [cópia de saída](../tools/luna/time/ExitImage.cs) só altera cargas em baterias existentes. Exige coincidência exata de todos os outros recursos suportados, capacidades e identificadores. Se a verificação falhar, preserva a versão existente e registra a recusa. A substituição em memória ocorre antes do backup normal. Uma falha de energia antes desse backup ainda pode perder dados. A guarda bloqueia a sessão encerrada e deixa livre uma futura acoplagem com a nave passiva. Uma sessão distinta com uma réplica antiga ainda exige controle de versão no protocolo. O custo do bloqueio com grande quantidade de naves não foi medido.
+
+Para reproduzir, use uma cópia nova do servidor de laboratório com o hash de entrada verificado, Mono.Cecil 0.11.5 e o runtime de laboratório. Aplique a transformação antes de montar o plugin com a opção `-OrderedExit`. Os ensaios automatizados incluem os [escritores](../tools/luna/lab/Test-OrderedWriters.ps1), a [autorização](../tools/luna/time/Test-ExitStore.ps1) com e sem `-Ordered`, e a [comparação de inventário](../tools/luna/time/ExitChecks/Test-ExitImage.ps1). Não importar DLLs, imagens ou registros de voo para o repositório.
+
 ## Como conferir
 
 Rode o [verificador](../tools/luna/check-return.mjs) com a pasta de rede arquivada de uma rodada. Os registros de clientes, voos e capturas permanecem fora do repositório.
@@ -62,4 +88,4 @@ node tools/luna/check-return.mjs --round $network --through final
 
 O código 1 indica falha ou evidência insuficiente. O código 2 indica missão observada com ressalva impeditiva. Para aprovação final, exija saída 0 com `complete` e `approved` verdadeiros. Os modos intermediários servem ao acompanhamento do voo. Resultados esperados nos arquivos preservados de 80, 84 e 87 são respectivamente 1, 1 e 2. As correções futuras devem ser ensaiadas em rodadas novas. Não ajustar arquivos arquivados para fazê-los passar.
 
-Faltam a confirmação após outro ingresso e reinício do servidor, um ensaio em dois computadores e a integração posterior dos sistemas de campanha. Este voo não mede colônias, suporte à vida, rotas ou compatibilidade com o Homestead Lite.
+Faltam a confirmação em jogo após outro ingresso e reinício do servidor, um ensaio em dois computadores e a integração posterior dos sistemas de campanha. Este voo não mede colônias, suporte à vida, rotas ou compatibilidade com o Homestead Lite.

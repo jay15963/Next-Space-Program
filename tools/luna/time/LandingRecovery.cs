@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using UnityEngine;
 using FuelState = global::Nsp.Time.FuelState;
 using LandingState = global::Nsp.Time.LandingState;
@@ -127,24 +128,35 @@ namespace LmpClient.Nsp
             return true;
         }
 
-        private static Vessel applied;
-        private static FuelState last;
+        // This cache is only for packed checkpoint poses. The short
+        // post-resume HoldPhase below still belongs to one active ship.
+        private sealed class HeldPose
+        {
+            internal Vessel Vessel;
+            internal long Transfer, Session, Seq;
+        }
+
+        private static readonly Dictionary<Guid,HeldPose> held = new Dictionary<Guid,HeldPose>();
+
+        internal static void ClearHolds() => held.Clear();
 
         internal static void Hold(FuelState f, double ut)
         {
             if (f?.Landing == null || !HighLogic.LoadedSceneIsGame) return;
             var v = FlightGlobals.FindVessel(f.Vessel);
             if (v == null || (v.loaded && !v.packed) ||
-                (applied == v && f == last && v.orbit != null &&
-                Math.Abs(v.orbit.epoch - ut) < .00001 && Math.Abs(v.altitude-f.Landing.Alt)<.1)) return;
-            if (Apply(v,f,ut)) { applied = v; last = f; }
+                (held.TryGetValue(f.Vessel,out var old) && old.Vessel == v &&
+                old.Transfer == f.Transfer && old.Session == f.Session && old.Seq == f.Seq &&
+                v.orbit != null && Math.Abs(v.orbit.epoch - ut) < .00001 &&
+                Math.Abs(v.altitude-f.Landing.Alt)<.1)) return;
+            if (Apply(v,f,ut))
+                held[f.Vessel] = new HeldPose { Vessel=v, Transfer=f.Transfer, Session=f.Session, Seq=f.Seq };
         }
 
         internal static void Reset()
         {
             ForgetArrival();
-            applied = null;
-            last = null;
+            ClearHolds();
         }
 
         internal static bool Ready(Vessel v, FuelState f, double ut)

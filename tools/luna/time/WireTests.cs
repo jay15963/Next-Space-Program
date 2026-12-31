@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Nsp.Time;
 
 public static class WireTests
@@ -48,32 +49,36 @@ public static class WireTests
     private static void RoundTrip()
     {
         var c = Command();
-        Lengths<Wire.Command>(c.Encode(), 57, Wire.Command.Parse, x =>
+        Lengths<Wire.Command>(c.Encode(), 73, Wire.Command.Parse, x =>
             x.Session == c.Session && x.Seq == c.Seq && x.Revision == c.Revision &&
             x.Vessel == c.Vessel && x.InAtmosphere && x.Rate == c.Rate && x.Reason == c.Reason && x.Alarm == c.Alarm);
         var f = Frame();
-        Lengths<Wire.Frame>(f.Encode(), 161, Wire.Frame.Parse, x =>
+        Lengths<Wire.Frame>(f.Encode(), 93, Wire.Frame.Parse, x =>
             x.Session == f.Session && x.Serial == f.Serial && x.Revision == f.Revision &&
             x.Ack == f.Ack && x.Ticks == f.Ticks && x.Ut == f.Ut && x.Alarm == f.Alarm &&
             x.LastStop == f.LastStop && x.Rate == f.Rate && x.Players == f.Players &&
-            x.Incident == 0 && x.Vessel == Guid.Empty && !x.Returned && x.Missing == "");
-        Check(Wire.Command.Parse(f.Encode(), Wire.FrameBytes) == null && Wire.Frame.Parse(c.Encode(), 57) == null,
+            x.Incident == 0 && x.Warning == 0 && x.Total == 0 && x.Losses.Length == 0);
+        Check(Wire.Command.Parse(f.Encode(), Wire.FrameBytes) == null && Wire.Frame.Parse(c.Encode(), 73) == null,
               "Accepted a packet in the opposite direction");
         Check(Wire.Frame.Parse(new byte[72], 72) == null, "Accepted v1 clock frame");
+        Check(Wire.Frame.Parse(new byte[161], 161) == null &&
+            Wire.Command.Parse(c.Encode(),57)==null, "Accepted v2 wire lengths");
     }
 
     private static void CheckCommand(Action<Wire.Command> edit, bool valid, string label)
     {
         var c = Command();
         edit(c);
-        Check((Wire.Command.Parse(c.Encode(), Wire.CommandBytes) != null) == valid, "Command " + label);
+        try { Check((Wire.Command.Parse(c.Encode(), Wire.CommandBytes) != null) == valid, "Command " + label); }
+        catch (InvalidDataException) { Check(!valid,"Command " + label); }
     }
 
     private static void CheckFrame(Action<Wire.Frame> edit, bool valid, string label)
     {
         var f = Frame();
         edit(f);
-        Check((Wire.Frame.Parse(f.Encode(), Wire.FrameBytes) != null) == valid, "Frame " + label);
+        try { Check((Wire.Frame.Parse(f.Encode(), Wire.FrameBytes) != null) == valid, "Frame " + label); }
+        catch (InvalidDataException) { Check(!valid,"Frame " + label); }
     }
 
     private static void IntegerLimits()
@@ -136,16 +141,17 @@ public static class WireTests
 
     private static void EmergencyCommands()
     {
-        Check(Wire.Channel == "NSP.Clock.2" && Wire.Leaving == 6 && Wire.Resume == 7,
+        Check(Wire.Channel == "NSP.Clock.3" && Wire.Leaving == 6 && Wire.Resume == 7,
               "Unexpected emergency protocol identifiers");
         foreach (int reason in new[] { Wire.Leaving, Wire.Resume })
         {
             var c = Command();
             c.Reason = reason;
+            if (reason == Wire.Resume) c.Warning = 42;
             c.Rate = 1;
             c.Revision = 4294967305;
             c.Alarm = double.PositiveInfinity;
-            Lengths<Wire.Command>(c.Encode(), 57, Wire.Command.Parse, x =>
+            Lengths<Wire.Command>(c.Encode(), 73, Wire.Command.Parse, x =>
                 x.Reason == reason && x.Rate == 1 && x.Revision == c.Revision &&
                 x.Session == c.Session && x.Seq == c.Seq && double.IsPositiveInfinity(x.Alarm));
             foreach (int rate in new[] { 0, 2, 100, 1000000 })
@@ -153,43 +159,181 @@ public static class WireTests
         }
         CheckCommand(x => { x.Reason = Wire.Resume; x.Rate = 1; x.Revision = 0; }, false, "missing incident");
         CheckCommand(x => { x.Reason = 8; x.Rate = 1; }, false, "unknown emergency command");
+        var beat = Command();
+        beat.Rate = 0; beat.Warning = 29; beat.ReadyTransfer = 9;
+        Lengths<Wire.Command>(beat.Encode(), 73, Wire.Command.Parse, x =>
+            x.ReadyTransfer == 9 && x.Warning == 29 && x.Vessel == beat.Vessel);
+        var b = beat.Encode();
+        b[56] = 2;
+        Check(Wire.Command.Parse(b,b.Length) == null, "noncanonical atmosphere flag");
+        b = beat.Encode(); b[65] = 14;
+        Check(Wire.Command.Parse(b,b.Length) == null, "ready from a future transfer");
+        b = beat.Encode(); b[57] = 0;
+        Check(Wire.Command.Parse(b,b.Length) == null, "ready without warning");
+        CheckCommand(c => { c.Rate=1; c.Reason=Wire.Resume; },false,"resume without warning");
+        CheckCommand(c => { c.Warning=3; c.ReadyTransfer=1; },false,"ready while warping");
+        CheckCommand(c => { c.Warning=3; c.ReadyTransfer=1; c.Rate=0; c.Vessel=Guid.Empty; },false,"no vessel");
+        CheckCommand(c => { c.Warning=3; c.ReadyTransfer=1; c.Rate=1; c.Reason=Wire.Resume; },false,"ready on resume");
+    }
+
+    private static Wire.Frame Pause(int count=2)
+    {
+        var f = Frame();
+        f.Incident = 4294967305;
+        f.Revision = f.Incident + 2;
+        f.Rate = 0; f.Warning = 29; f.Total = count;
+        f.Losses = new Wire.Loss[Math.Min(count, Wire.MaxLosses)];
+        for (int i=0; i<f.Losses.Length; ++i)
+            f.Losses[i] = new Wire.Loss { Transfer=7+i, Vessel=Guid.NewGuid(), SourceSession=100+i,
+                SourceSeq=50, Missing="Piloto 🚀", HasSample=true, HasLanding=i==1, Ready=i==1, Returned=i==0 };
+        return f;
+    }
+
+    private static void Reject(Func<byte[]> encode, string label)
+    {
+        try { encode(); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("encoded " + label);
     }
 
     private static void EmergencyFrames()
     {
-        var f = Frame();
-        f.Rate = 0;
-        f.Incident = 4294967305;
-        f.Revision = f.Incident + 2;
-        f.Vessel = new Guid("12345678-90ab-cdef-1234-567890abcdef");
-        f.Missing = "Sônia 02";
-        foreach (bool returned in new[] { false, true })
+        var f = Pause();
+        Lengths<Wire.Frame>(f.Encode(), 303, Wire.Frame.Parse, x =>
+            x.Incident == f.Incident && x.Revision == f.Revision && x.Warning == f.Warning &&
+            x.Total == 2 && x.Losses.Length == 2 && x.Rate == 0 &&
+            x.Losses[0].Returned && !x.Losses[0].Ready && x.Losses[0].Missing == "Piloto 🚀" &&
+            !x.Losses[1].Returned && x.Losses[1].Ready && x.Losses[1].HasLanding &&
+            x.Find(f.Losses[1].Vessel)?.SourceSeq == 50 && x.Losses[1].SourceSession == 101);
+        var many = Pause(11);
+        Lengths<Wire.Frame>(many.Encode(), 933, Wire.Frame.Parse, x =>
+            x.Total == 11 && x.Losses.Length == 8 && x.Losses[7].Transfer == 14);
+        many.Total = 7;
+        Reject(many.Encode,"inconsistent count");
+        f.Losses[0] = new Wire.Loss { Transfer=5, Missing=new string('Z',31)+"🚀" };
+        var got = Wire.Frame.Parse(f.Encode(),303);
+        Check(got != null && got.Find(Guid.Empty) == null && got.Losses[0].Missing == new string('Z',31),
+            "unknown ship or split surrogate");
+        f.Losses[0].Missing = "A\nB" + new string('C',40);
+        Check(Wire.Frame.Parse(f.Encode(),303).Losses[0].Missing == "A B"+new string('C',29),"unsafe name");
+        f.Losses[0].Ready = true;
+        Reject(f.Encode,"unknown ship reported ready");
+        f = Pause();
+        f.Losses[0].Vessel=f.Losses[1].Vessel;
+        Reject(f.Encode,"repeated ship");
+        f = Pause(); f.Losses[0].Transfer=9;
+        Reject(f.Encode,"reordered loss");
+        f = Pause(); f.Warning=0;
+        Reject(f.Encode,"no warning");
+        f = Pause(); f.Incident=f.Revision+1;
+        Reject(f.Encode,"future incident");
+        f = Pause(); f.Rate=1;
+        Reject(f.Encode,"active incident at 1x");
+        CheckFrame(x=>x.Rate=0,false,"pause without an incident");
+        CheckFrame(x=>x.Warning=1,false,"warning outside a pause");
+        void Invalid(int offset,byte value,string label)
         {
-            f.Returned = returned;
-            Lengths<Wire.Frame>(f.Encode(), 161, Wire.Frame.Parse, x =>
-                x.Incident == f.Incident && x.Revision == f.Revision && x.Rate == 0 &&
-                x.Returned == returned && x.Missing == f.Missing && x.Vessel == f.Vessel &&
-                x.Ut == f.Ut && x.Alarm == f.Alarm && x.LastStop == f.LastStop);
+            var b=Pause().Encode();
+            b[offset]=value;
+            Check(Wire.Frame.Parse(b,b.Length)==null,label);
         }
-        f.Missing = new string('Z', 64);
-        var truncated = Wire.Frame.Parse(f.Encode(), Wire.FrameBytes);
-        Check(truncated != null && truncated.Missing == new string('Z', 32), "Unbounded missing name");
-        CheckFrame(x => { x.Incident = x.Revision; x.Rate = 0; }, true, "incident without a vessel");
-        CheckFrame(x => { x.Incident = -1; x.Rate = 0; }, false, "negative incident");
-        CheckFrame(x => { x.Incident = x.Revision + 1; x.Rate = 0; }, false, "future incident");
-        CheckFrame(x => { x.Incident = 1; x.Rate = 1; }, false, "incident at normal speed");
-        CheckFrame(x => x.Incident = 1, false, "incident during warp");
-        CheckFrame(x => x.Rate = 0, false, "pause without an incident");
+        Invalid(92,3,"incorrect count");
+        Invalid(88,3,"truncated roster");
+        Invalid(80,0,"missing warning");
+        Invalid(93,8,"duplicate transfer");
+        Invalid(93+24,101,"duplicate source");
+        Invalid(93+40,16,"unknown flags");
+        Invalid(93+40,4,"landing without sample");
+        Invalid(93+41,0,"internal NUL");
+        Invalid(93+42,0xd8,"invalid UTF-16");
+        Invalid(93+41,9,"control character");
+    }
+
+    private static Wire.Recovery Delivery(Wire.Frame f)
+    {
+        var x=f.Losses[0];
+        return new Wire.Recovery { Session=f.Session, State=new FuelState {
+            Transfer=x.Transfer, Vessel=x.Vessel, Session=x.SourceSession, Seq=x.SourceSeq,
+            Revision=5, Released=f.Ticks, Ut=f.Ut-1,
+            Tanks=new[]{new FuelState.Tank { Part=4, Name="LiquidFuel", Capacity=80, Amount=19.25 }}
+        }};
+    }
+
+    private static void Deliveries()
+    {
+        var frame=Pause();
+        var d=Delivery(frame);
+        var body=d.State.Encode();
+        var bytes=d.Encode();
+        Lengths<Wire.Recovery>(bytes,8+body.Length,Wire.Recovery.Parse,x=>
+            x.Session==frame.Session && x.State.Total("LiquidFuel")==19.25 && x.Matches(frame));
+        for(int i=0;i<body.Length;i++) Check(bytes[8+i]==body[i],"source bytes changed");
+        bytes[8+40]=2;
+        Check(Wire.Recovery.Parse(bytes,bytes.Length)==null,"noncanonical Final flag");
+        bytes=d.Encode(); bytes[8+24]=0;
+        Check(Wire.Recovery.Parse(bytes,bytes.Length)==null,"missing transfer");
+        bytes=d.Encode(); Array.Clear(bytes,0,8);
+        Check(Wire.Recovery.Parse(bytes,bytes.Length)==null,"missing recipient");
+        frame.Session++;
+        Check(!d.Matches(frame),"old recipient accepted");
+        frame.Session--;
+        var x=frame.Losses[0];
+        x.SourceSession++; Check(!d.Matches(frame),"wrong source"); x.SourceSession--;
+        x.SourceSeq++; Check(!d.Matches(frame),"wrong sequence"); x.SourceSeq--;
+        x.Transfer--; Check(!d.Matches(frame),"wrong transfer"); x.Transfer++;
+        x.HasLanding=true; Check(!d.Matches(frame),"missing landing");
+        d.State.Landing=new LandingState { EnginePart=5, Ignited=true, Throttle=.5, Alt=567, Hagl=510,
+            ComAlt=561, Velocity=new[]{0d,-100d,0d}, Angular=new double[3], Rotation=new[]{0d,0d,0d,1d} };
+        bytes=d.Encode();
+        Check(Wire.Recovery.Parse(bytes,bytes.Length).Matches(frame),"matching landing rejected");
+        d.State.Ut=frame.Ut-6;
+        Check(d.Matches(frame),"oldest valid landing");
+        d.State.Ut-=.001;
+        Check(!d.Matches(frame),"old landing");
+        d.State.Ut=frame.Ut+.25;
+        Check(d.Matches(frame),"newest valid landing");
+        d.State.Ut+=.001;
+        Check(!d.Matches(frame),"future landing");
+        d.State.Ut=frame.Ut;
+        Check(!d.Matches(Frame()),"retired delivery");
+        var running=Frame(); running.Session=frame.Session;
+        Check(!d.Matches(running),"accepted sample after resume");
+        x.Vessel=Guid.NewGuid(); Check(!d.Matches(frame),"another vessel");
+        d.State.Landing.Rotation=null;
+        Reject(d.Encode,"missing orientation");
+        d.State.Landing=null;
+        var tank=d.State.Tanks[0]; d.State.Tanks[0]=null;
+        Reject(d.Encode,"null tank");
+        d.State.Tanks[0]=tank;
+        d.State.Final=true; d.State.Transfer=-1;
+        Reject(d.Encode,"voluntary transfer on recovery channel");
+    }
+
+    private static void MaximumDelivery()
+    {
+        var d=Delivery(Pause());
+        var tanks=d.State.Tanks=new FuelState.Tank[512];
+        // 69-byte header, 512 tanks of 117 bytes, plus 57*97+34 UTF-8 bytes.
+        for(int i=0;i<tanks.Length;i++)
+        {
+            int accents=i<57?96:i==57?33:0;
+            tanks[i]=new FuelState.Tank { Part=(uint)(i+1), Capacity=1,
+                Name=new string('é',accents)+new string('x',96-accents) };
+        }
+        var b=d.Encode();
+        Check(b.Length==65544 && Wire.Recovery.Parse(b,b.Length)?.State.Tanks.Length==512,
+            "full server sample lost");
+        Array.Resize(ref b,b.Length+1);
+        Check(Wire.Recovery.Parse(b,b.Length)==null,"oversized payload");
+        tanks[57].Name=new string('é',34)+new string('x',62);
+        Reject(d.Encode,"65537-byte sample");
     }
 
     public static int Main()
     {
-        RoundTrip();
-        IntegerLimits();
-        Times();
-        EmergencyCommands();
-        EmergencyFrames();
-        Console.WriteLine("PASS Wire round trips, lengths, counters, rates, sentinels and emergency messages");
+        RoundTrip(); IntegerLimits(); Times(); EmergencyCommands(); EmergencyFrames();
+        Deliveries(); MaximumDelivery();
+        Console.WriteLine("PASS clock v3, loss roster, warnings, recovery binding and 65536-byte source");
         return 0;
     }
 }

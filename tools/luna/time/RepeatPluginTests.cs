@@ -31,7 +31,8 @@ namespace Nsp.Time
 
         private void Send(ClientStructure client, long seq, long revision, int reason, Guid vesselId)
         {
-            var cmd = new Wire.Command { Session=seats[client].Session, Seq=seq, Rate=1, Revision=revision,
+            var cmd = new Wire.Command { Session=seats[client].Session, Seq=seq, Rate=reason==0?0:1, Revision=revision,
+                Warning=reason==Wire.Resume?Math.Max(1,warning):reason==0?warning:0,
                 Alarm=double.PositiveInfinity, Reason=reason, Vessel=vesselId };
             OnMessageReceived(client,new TestMessage(Wire.Channel,cmd.Encode()));
         }
@@ -44,7 +45,7 @@ namespace Nsp.Time
             {
                 Publish(start+dt);
                 var msg = viewer.Received.Last(m => m.ModName == Wire.Channel);
-                return Wire.Frame.Parse(msg.Data,msg.NumBytes).Returned;
+                return Wire.Frame.Parse(msg.Data,msg.NumBytes).Losses.Single().Returned;
             }
             pilot.LastReceiveTime = ServerContext.ServerClock.ElapsedMilliseconds;
             Require(!Banner(0), "transport alone admitted a new guest");
@@ -76,6 +77,8 @@ namespace Nsp.Time
             h.OnClientAuthenticated(a);
             h.OnClientAuthenticated(b);
             h.OnClientAuthenticated(c);
+            h.Send(a,1,h.clock.Revision,0,Guid.Empty);
+            h.Send(c,1,h.clock.Revision,0,other);
             LockSystem.LockQuery.Owners[vesselId] = "B";
             LockSystem.LockQuery.Owners[other] = "C";
             h.Send(b,1,h.clock.Revision,0,vesselId);
@@ -99,9 +102,13 @@ namespace Nsp.Time
             {
                 var current = Pilot("B");
                 h.OnClientAuthenticated(current);
+                Require(!current.Received.Any(x=>x.ModName==Wire.Recovery.Channel),"data before handshake");
                 if (i==0) h.CheckPresence(a,current,first);
-                var got=current.Received.Single(x=>x.ModName==FuelState.Channel);
-                Require(got.Data.SequenceEqual(checkpoint.Encode()),"checkpoint bytes changed");
+                else h.Send(current,1,h.clock.Revision,0,Guid.Empty);
+                var got=current.Received.Single(x=>x.ModName==Wire.Recovery.Channel);
+                var recovery=Wire.Recovery.Parse(got.Data,got.NumBytes);
+                Require(recovery.Session==h.seats[current].Session &&
+                    recovery.State.Encode().SequenceEqual(checkpoint.Encode()),"checkpoint bytes changed");
                 h.OnClientDisconnect(b); // late callback, same endpoint, previous client
                 Require(h.seats.Count==3 && h.clock.EmergencyId==first,"stale client evicted replacement");
                 if(i==1) LockSystem.LockQuery.Owners[vesselId]="B";
@@ -113,9 +120,9 @@ namespace Nsp.Time
             h.OnClientDisconnect(c);
             long second=h.clock.EmergencyId;
             Require(second>first && h.vessel==other && h.frozen==null, "wrong vessel retained");
-            h.Send(a,1,first,Wire.Resume,Guid.Empty);
+            h.Send(a,2,first,Wire.Resume,Guid.Empty);
             Require(h.clock.EmergencyId==second,"old resume cleared new incident");
-            h.Send(a,2,second,Wire.Resume,Guid.Empty);
+            h.Send(a,3,second,Wire.Resume,Guid.Empty);
             Require(!h.clock.Paused,"current resume failed");
             Console.WriteLine("PASS actual plugin callbacks with fake transports, checkpoint bytes, lock release, repeated loss, new loss and old resume");
             return 0;
@@ -166,7 +173,7 @@ namespace Server.Client
     {
         public string Endpoint, PlayerName, UniqueIdentifier;
         public long LastReceiveTime;
-        public bool Authenticated=>true;
+        public bool Authenticated=true;
         public List<ModMsgData> Received=new List<ModMsgData>();
         public override bool Equals(object value)=>Endpoint==(value as ClientStructure)?.Endpoint;
         public override int GetHashCode()=>Endpoint.GetHashCode();
@@ -222,7 +229,8 @@ namespace Server.System
         public static LockSystem LockQuery=new LockSystem();
         public Dictionary<Guid,string> Owners=new Dictionary<Guid,string>();
         public bool ControlLockBelongsToPlayer(Guid id,string name)=>GetControlLockOwner(id)==name;
-        public bool UpdateLockBelongsToPlayer(Guid id,string name)=>GetControlLockOwner(id)==name;
+        public HashSet<Guid> NoUpdate=new HashSet<Guid>();
+        public bool UpdateLockBelongsToPlayer(Guid id,string name)=>!NoUpdate.Contains(id)&&GetControlLockOwner(id)==name;
         public string GetControlLockOwner(Guid id)=>Owners.TryGetValue(id,out var name)?name:null;
         public bool SpectatorLockExists(string name)=>false;
         public IEnumerable<TestLock> GetAllControlLocks(string name)=>

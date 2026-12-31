@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$ServerPath,
     [Parameter(Mandatory)][string]$Runtime,
-    [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+    [string]$Compiler=(Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe')
 )
 $ErrorActionPreference='Stop'
 $fx=(Resolve-Path "$Runtime\shared\Microsoft.NETCore.App\6.0.36").Path
@@ -16,7 +16,7 @@ $lines=@('/target:library','/nologo','/nostdlib+','/langversion:latest','/optimi
 $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
-foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs','FlightWire.cs','FlightHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs','FlightWire.cs','FlightHost.cs','RecoveryHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
 $lines|Set-Content -LiteralPath "$ServerPath\clock.rsp" -Encoding utf8BOM
 & $Compiler "@$ServerPath\clock.rsp"
 if($LASTEXITCODE){throw 'Clock plugin build failed'}
@@ -37,7 +37,7 @@ if (Test-Path -LiteralPath $configPath -PathType Leaf) {
     foreach ($field in 'ListenAddress','Upnp','HearbeatMsInterval','ConnectionMsTimeout') {
         if ($link.SelectNodes($field).Count -ne 1) { throw "Missing or duplicate setting $field" }
     }
-    if ($link.ListenAddress -ne '127.0.0.1' -or $link.Upnp -ne 'false' -or
+    if ($link.ListenAddress -ne [Net.IPAddress]::Loopback.ToString() -or $link.Upnp -ne 'false' -or
         $link.HearbeatMsInterval -notmatch '^\d+$' -or $link.ConnectionMsTimeout -notmatch '^\d+$') {
         throw 'Expected an isolated loopback host and numeric transport intervals'
     }

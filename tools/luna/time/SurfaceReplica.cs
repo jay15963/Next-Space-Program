@@ -22,31 +22,60 @@ namespace LmpClient.Nsp
         private static double splitAt, waitingAt;
         private static long session;
 
-        private static System.Guid held;
-        private static long heldSession;
-        private static double heldUt, latitude, longitude, altitude, clearance;
-        private static CelestialBody heldBody;
-        private static Vector3 heldVelocity;
-        private static bool heldCoasting;
+        private sealed class Anchor
+        {
+            internal Vessel Ship;
+            internal CelestialBody Body;
+            internal long Session;
+            internal string Owner;
+            internal double Ut, Latitude, Longitude, Altitude, Clearance;
+            internal Vector3 Velocity;
+            internal bool Coasting;
+        }
+        private static readonly System.Collections.Generic.Dictionary<System.Guid,Anchor> anchors =
+            new System.Collections.Generic.Dictionary<System.Guid,Anchor>();
 
         // The returning pilot and the existing observer use different paths.
         // Arm once per confirmed pause, for a single local/remote pair.
         private static System.Guid returning, companion;
+        private static string companionOwner;
         private static long returningSession;
         private static double returningUt, rampAt, lastStep;
 
         // Reference for the short gap before the returning pilot transmits.
         // Use the frozen root, never a previously extrapolated position.
+        internal static void BeginPause()
+        {
+            anchors.Clear();
+            moved.Clear();
+            returning = companion = phasePilot = phasePeer = System.Guid.Empty;
+            phaseOwner = companionOwner = null;
+            phaseLogged = false;
+        }
+
+        private static string RemoteOwner(System.Guid id)
+        {
+            if (id == System.Guid.Empty) return null;
+            var owner = LockSystem.LockQuery.GetControlLockOwner(id);
+            return !string.IsNullOrEmpty(owner) && owner != SettingsSystem.CurrentSettings.PlayerName &&
+                owner == LockSystem.LockQuery.GetUpdateLockOwner(id) ? owner : null;
+        }
+
+        private static bool LocalPilot(Vessel pilot)
+        {
+            var player = SettingsSystem.CurrentSettings.PlayerName;
+            return pilot != null && pilot == FlightGlobals.ActiveVessel && pilot.loaded &&
+                !LmpClient.VesselUtilities.VesselCommon.IsSpectating &&
+                LockSystem.LockQuery.ControlLockBelongsToPlayer(pilot.id,player) &&
+                LockSystem.LockQuery.UpdateLockBelongsToPlayer(pilot.id,player);
+        }
+
         internal static void RememberPause(System.Guid id, double ut)
         {
-            held = System.Guid.Empty;
-            heldBody = null;
-            heldCoasting = false;
-            returning = companion = System.Guid.Empty;
-            if (!ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight ||
+            if (id == System.Guid.Empty || !ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight ||
                 !SurfaceLead.AtPause(ut, ClockClient.LastPauseUt)) return;
             var v = FlightGlobals.FindVessel(id);
-            if (v != null && v.loaded && v.packed && v == FlightGlobals.ActiveVessel &&
+            if (v != null && v.id == id && v.packed && LocalPilot(v) &&
                 v.situation == Vessel.Situations.FLYING && !v.LandedOrSplashed)
             {
                 returning = id;
@@ -54,18 +83,16 @@ namespace LmpClient.Nsp
                 returningUt = ut;
                 return;
             }
-            if (v == null || !v.loaded || v == FlightGlobals.ActiveVessel || !RemoteReplica(id) ||
+            var owner = RemoteOwner(id);
+            if (v == null || v.id != id || !v.loaded || v == FlightGlobals.ActiveVessel || owner == null ||
                 v.mainBody == null || v.situation != Vessel.Situations.FLYING ||
+                v.LandedOrSplashed || anchors.ContainsKey(id) ||
                 !(v.altitude > 0 && v.heightFromTerrain > 1000)) return;
-            heldSession = ClockClient.Current.Session;
-            held = id;
-            heldUt = ut;
-            heldBody = v.mainBody;
-            latitude = v.latitude;
-            longitude = v.longitude;
-            altitude = v.altitude;
-            clearance = v.heightFromTerrain;
-            heldVelocity = Quaternion.Inverse(heldBody.bodyTransform.rotation) * (Vector3)v.srf_velocity;
+            anchors.Add(id,new Anchor {
+                Ship = v, Body = v.mainBody, Session = ClockClient.Current.Session, Owner = owner, Ut = ut,
+                Latitude = v.latitude, Longitude = v.longitude, Altitude = v.altitude, Clearance = v.heightFromTerrain,
+                Velocity = Quaternion.Inverse(v.mainBody.bodyTransform.rotation) * (Vector3)v.srf_velocity
+            });
         }
 
         internal static bool Rebase(Vessel v, VesselPositionUpdate last, VesselPositionUpdate next) =>
@@ -75,7 +102,7 @@ namespace LmpClient.Nsp
             last.SubspaceId == 0 && next.SubspaceId == 0 && v.mainBody == next.Body &&
             !last.Landed && !last.Splashed && !next.Landed && !next.Splashed &&
             SurfaceLead.CrossesPause(last.GameTimeStamp, next.GameTimeStamp, ClockClient.LastPauseUt) &&
-            RemoteReplica(v.id);
+            v != FlightGlobals.ActiveVessel && RemoteOwner(v.id) != null;
 
         internal static void WatchSplit(Vessel upper, Vessel lower)
         {
@@ -170,20 +197,19 @@ namespace LmpClient.Nsp
             var pilot = FlightGlobals.ActiveVessel;
             if (returning == System.Guid.Empty || pilot == null || pilot.id != returning ||
                 returningSession != ClockClient.Current.Session || returningUt != ClockClient.LastPauseUt ||
-                !pilot.loaded || !pilot.packed || pilot.situation != Vessel.Situations.FLYING ||
+                !pilot.loaded || !pilot.packed || !remote.packed || pilot.situation != Vessel.Situations.FLYING ||
                 pilot.LandedOrSplashed || pilot.mainBody != remote.mainBody || pilot.rootPart == null ||
                 remote == pilot || remote.LandedOrSplashed || remote.rootPart == null ||
                 pilot.rootPart.rb == null || !pilot.rootPart.rb.isKinematic ||
                 remote.rootPart.rb == null || !remote.rootPart.rb.isKinematic ||
                 (companion != System.Guid.Empty && companion != remote.id) ||
+                (phasePeer != System.Guid.Empty && phasePeer != remote.id) ||
                 !(targetUt > returningUt && targetUt <= now && now - targetUt <= .5) ||
                 LmpClient.VesselUtilities.VesselCommon.IsSpectating) return Vector3d.zero;
-            var player = SettingsSystem.CurrentSettings.PlayerName;
-            var owner = LockSystem.LockQuery.GetControlLockOwner(remote.id);
-            if (!LockSystem.LockQuery.ControlLockBelongsToPlayer(pilot.id, player) ||
-                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(pilot.id, player) ||
-                string.IsNullOrEmpty(owner) || owner == player ||
-                owner != LockSystem.LockQuery.GetUpdateLockOwner(remote.id)) return Vector3d.zero;
+            var owner = RemoteOwner(remote.id);
+            if (!LocalPilot(pilot) || owner == null ||
+                (companion != System.Guid.Empty && owner != companionOwner) ||
+                (phasePeer == remote.id && owner != phaseOwner)) return Vector3d.zero;
 
             var delta = projected - (Vector3d)pilot.rootPart.transform.position;
             var velocity = remote.srf_velocity - pilot.srf_velocity;
@@ -198,6 +224,7 @@ namespace LmpClient.Nsp
             if (companion == System.Guid.Empty || now < lastStep || now - lastStep > .05)
             {
                 companion = remote.id;
+                companionOwner = owner;
                 rampAt = System.Math.Max(now, returningUt + .5);
             }
             lastStep = now;
@@ -224,7 +251,19 @@ namespace LmpClient.Nsp
         internal static bool Align(Vessel vessel, VesselPositionUpdate from, VesselPositionUpdate to,
             CelestialBody body, float fraction, double now, ref Vector3d position)
         {
-            bool split = vessel != null && ClockClient.HasClock && session == ClockClient.Current.Session &&
+            if (vessel == null || from == null || to == null || body == null) return false;
+            // Retire the old source before any early return for an unowned
+            // vessel or a handoff. Reacquiring a lock cannot revive old data.
+            bool haveAnchor = anchors.TryGetValue(vessel.id,out var anchor);
+            if (haveAnchor && (!ClockClient.HasClock ||
+                !ReferenceEquals(anchor.Ship,vessel) || anchor.Body != body ||
+                anchor.Session != ClockClient.Current.Session || anchor.Ut != ClockClient.LastPauseUt ||
+                anchor.Owner != RemoteOwner(vessel.id) || vessel == FlightGlobals.ActiveVessel))
+            {
+                anchors.Remove(vessel.id);
+                return false;
+            }
+            bool split = ClockClient.HasClock && session == ClockClient.Current.Session &&
                 (vessel.id == splitLower || vessel.id == splitUpper) && now >= splitAt && now-splitAt <= 45 &&
                 from.VesselId == vessel.id && to.VesselId == vessel.id && from.BodyIndex == to.BodyIndex &&
                 from.SubspaceId == 0 && to.SubspaceId == 0 && !from.Landed && !to.Landed &&
@@ -239,7 +278,9 @@ namespace LmpClient.Nsp
             if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
                 TimeWarp.fetch == null || TimeWarp.CurrentRate != 1 || TimeWarp.fetch.tgt_rate != 1 ||
                 !HighLogic.LoadedSceneIsFlight || !vessel.loaded ||
+                from.VesselId != vessel.id || to.VesselId != vessel.id ||
                 (vessel.packed && (vessel == FlightGlobals.ActiveVessel || to.HeightFromTerrain <= 1000 ||
+                    RemoteOwner(vessel.id) == null || !Kinematic(vessel) ||
                     !SurfaceLead.Resuming(now, ClockClient.LastPauseUt))) ||
                 vessel.situation != Vessel.Situations.FLYING || vessel.mainBody != body ||
                 ReferenceEquals(from, to) || from.BodyIndex != to.BodyIndex || from.SubspaceId != 0 || to.SubspaceId != 0 ||
@@ -256,16 +297,16 @@ namespace LmpClient.Nsp
                 (Vector3)Vector3d.Lerp(from.Velocity, to.Velocity, fraction));
             double seconds = SurfaceLead.Seconds(now, from.GameTimeStamp, to.GameTimeStamp, fraction,
                 System.Math.Min(from.HeightFromTerrain, to.HeightFromTerrain), velocity.magnitude);
-            bool bridge = held == vessel.id && heldBody == body && heldSession == ClockClient.Current.Session &&
-                heldUt == ClockClient.LastPauseUt && SurfaceLead.Resuming(now, heldUt) &&
-                (SurfaceLead.CrossesPause(to.GameTimeStamp, now, heldUt) ||
-                 SurfaceLead.StartupVelocity(from.GameTimeStamp, heldUt, from.Velocity.magnitude, heldVelocity.magnitude) ||
-                 SurfaceLead.StartupVelocity(to.GameTimeStamp, heldUt, to.Velocity.magnitude, heldVelocity.magnitude));
+            bool resuming = haveAnchor && SurfaceLead.Resuming(now, anchor.Ut);
+            bool bridge = resuming &&
+                (SurfaceLead.CrossesPause(to.GameTimeStamp, now, anchor.Ut) ||
+                 SurfaceLead.StartupVelocity(from.GameTimeStamp, anchor.Ut, from.Velocity.magnitude, anchor.Velocity.magnitude) ||
+                 SurfaceLead.StartupVelocity(to.GameTimeStamp, anchor.Ut, to.Velocity.magnitude, anchor.Velocity.magnitude));
             if (bridge)
             {
-                if (heldVelocity.magnitude > 20 && heldVelocity.magnitude < float.PositiveInfinity)
-                    velocity = (Vector3d)(body.bodyTransform.rotation * heldVelocity);
-                seconds = SurfaceLead.Seconds(now, heldUt, heldUt, 1, clearance, velocity.magnitude);
+                if (anchor.Velocity.magnitude > 20 && anchor.Velocity.magnitude < float.PositiveInfinity)
+                    velocity = (Vector3d)(body.bodyTransform.rotation * anchor.Velocity);
+                seconds = SurfaceLead.Seconds(now, anchor.Ut, anchor.Ut, 1, anchor.Clearance, velocity.magnitude);
             }
             if (future && !bridge)
             {
@@ -275,7 +316,7 @@ namespace LmpClient.Nsp
             }
             if (seconds == 0 && !bridge) return false;
 
-            var origin = bridge ? body.GetWorldSurfacePosition(latitude, longitude, altitude) : position;
+            var origin = bridge ? body.GetWorldSurfacePosition(anchor.Latitude, anchor.Longitude, anchor.Altitude) : position;
             var projected = origin + velocity * seconds;
             var delta = to.Velocity - from.Velocity;
             double factor = bridge ? 0 : SurfaceLead.VelocityDeltaFactor(to.GameTimeStamp - from.GameTimeStamp,
@@ -290,9 +331,7 @@ namespace LmpClient.Nsp
                 double g = body.gravParameter / radial.sqrMagnitude;
                 if (g > 0 && g < 40) projected -= radial.normalized * (.5*g*seconds*seconds);
             }
-            else if (held == vessel.id && heldBody == body && heldSession == ClockClient.Current.Session &&
-                heldUt == ClockClient.LastPauseUt && SurfaceLead.Resuming(now, heldUt) &&
-                (bridge || from.GameTimeStamp == to.GameTimeStamp))
+            else if (resuming && (bridge || from.GameTimeStamp == to.GameTimeStamp))
             {
                 // Only the returning replica with a measured velocity loss
                 // close to free fall. A powered companion can be accelerating.
@@ -300,10 +339,10 @@ namespace LmpClient.Nsp
                 double g = body.gravParameter / radial.sqrMagnitude;
                 double climb = Vector3d.Dot(velocity,radial.normalized);
                 if (to.Velocity.magnitude > 20)
-                    heldCoasting = SurfaceLead.Coasting(to.GameTimeStamp - heldUt,
-                        to.Velocity.magnitude - heldVelocity.magnitude, g);
-                if (heldCoasting && (bridge || to.Velocity.magnitude > 20))
-                    projected -= radial.normalized * SurfaceLead.CoastDrop(seconds,climb,clearance,g);
+                    anchor.Coasting = SurfaceLead.Coasting(to.GameTimeStamp - anchor.Ut,
+                        to.Velocity.magnitude - anchor.Velocity.magnitude, g);
+                if (anchor.Coasting && (bridge || to.Velocity.magnitude > 20))
+                    projected -= radial.normalized * SurfaceLead.CoastDrop(seconds,climb,anchor.Clearance,g);
             }
             if (vessel.packed && !bridge)
                 projected += PackedOffset(vessel, projected, now, to.GameTimeStamp,
@@ -314,7 +353,7 @@ namespace LmpClient.Nsp
 
             // Keep the same terrain elevation as the target sample. The proto
             // snapshot copies this field, too, before the next local raycast.
-            double height = bridge ? clearance + (alt - altitude) :
+            double height = bridge ? anchor.Clearance + (alt - anchor.Altitude) :
                 to.HeightFromTerrain + (alt - to.LatLonAlt[2]);
             if (!(height > 0 && height < float.MaxValue)) return false;
             vessel.heightFromTerrain = (float)height;
@@ -330,42 +369,59 @@ namespace LmpClient.Nsp
         // Luna has just moved the packed parts. KSP still exposes the
         // previous orbit tick's centre until it releases the rigid bodies.
         // Refresh only the two world-space caches. Never move a part here.
-        private static readonly System.Collections.Generic.HashSet<Vessel> moved =
-            new System.Collections.Generic.HashSet<Vessel>();
+        private static readonly System.Collections.Generic.Dictionary<Vessel,string> moved =
+            new System.Collections.Generic.Dictionary<Vessel,string>();
 
         internal static void ClearCenters()
         {
-            moved.Clear();
             SplitSeat.ClearAhead();
-            splitUpper = splitLower = phasePeer = System.Guid.Empty;
-            returning = companion = System.Guid.Empty;
+            splitUpper = splitLower = System.Guid.Empty;
+            BeginPause();
         }
 
         internal static void AfterPosition(Vessel v)
         {
-            if (v.packed && v != FlightGlobals.ActiveVessel) moved.Add(v);
+            if (v == null || !v.packed || !v.loaded || v == FlightGlobals.ActiveVessel) return;
+            var owner = RemoteOwner(v.id);
+            if (owner != null) moved[v] = owner;
+        }
+
+        private static bool Kinematic(Vessel v)
+        {
+            if (v == null || !v.loaded || !v.packed || v.rootPart == null || v.rootPart.vessel != v ||
+                v.rootPart.rb == null || !v.rootPart.rb.isKinematic) return false;
+            foreach (var part in v.parts)
+                if (part == null || part.vessel != v || (part.rb != null && !part.rb.isKinematic)) return false;
+            return true;
         }
 
         // Rigidbody.worldCenterOfMass reflects the new transforms only
         // after the fixed step. Drain once, before ordinary Update readers.
         internal static void RefreshCenters()
         {
+            if (anchors.Count != 0 && (!ClockClient.HasClock ||
+                Planetarium.GetUniversalTime() - ClockClient.LastPauseUt > 1.5)) anchors.Clear();
             if (phasePeer != System.Guid.Empty) RestorePeerCenter();
             if (moved.Count == 0) return;
             if (ClockClient.HasClock && !ClockClient.Paused && ClockClient.Current.Rate == 1 &&
                 HighLogic.LoadedSceneIsFlight && SurfaceLead.Resuming(Planetarium.GetUniversalTime(), ClockClient.LastPauseUt))
-                foreach (var v in moved) RefreshPackedCenter(v);
+                foreach (var entry in moved) RefreshPackedCenter(entry.Key,entry.Value);
             moved.Clear();
         }
 
         private static long phaseSession;
         private static double phaseUt, phaseC, phaseS;
         private static System.Guid phasePilot, phasePeer;
+        private static string phaseOwner;
         private static bool phaseLogged;
         private const double PhaseWindow = 1.1;
 
         internal static void ConfirmedRotation(Vessel active, System.Guid witness, double ut, double c, double s)
         {
+            var owner = RemoteOwner(witness);
+            if (owner == null || !LocalPilot(active) || !active.packed || !ClockClient.HasClock ||
+                !SurfaceLead.AtPause(ut,ClockClient.LastPauseUt)) return;
+            phaseOwner = owner;
             phaseSession = ClockClient.Current.Session;
             phasePilot = active.id;
             phasePeer = witness;
@@ -387,12 +443,7 @@ namespace LmpClient.Nsp
                 v.situation != Vessel.Situations.FLYING || pilot.situation != Vessel.Situations.FLYING ||
                 !(Planetarium.GetUniversalTime() - phaseUt >= 0 &&
                 Planetarium.GetUniversalTime() - phaseUt <= PhaseWindow)) return false;
-            var player = SettingsSystem.CurrentSettings.PlayerName;
-            var owner = LockSystem.LockQuery.GetControlLockOwner(v.id);
-            if (string.IsNullOrEmpty(owner) || owner == player ||
-                owner != LockSystem.LockQuery.GetUpdateLockOwner(v.id) ||
-                !LockSystem.LockQuery.ControlLockBelongsToPlayer(pilot.id, player) ||
-                !LockSystem.LockQuery.UpdateLockBelongsToPlayer(pilot.id, player) ||
+            if (phaseOwner == null || RemoteOwner(v.id) != phaseOwner || !LocalPilot(pilot) ||
                 (v.CoMD-center).magnitude < .3) return false;
             var r = v.CoMD - v.mainBody.position;
             var expected = new Vector3d(phaseC*r.x-phaseS*r.z,r.y,phaseS*r.x+phaseC*r.z);
@@ -410,20 +461,23 @@ namespace LmpClient.Nsp
         // Compare the saved offset with the independent orbital correction.
         private static void RestorePeerCenter()
         {
+            var pilot = FlightGlobals.ActiveVessel;
             if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
-                ClockClient.Current.Session != phaseSession || !HighLogic.LoadedSceneIsFlight ||
+                ClockClient.Current.Session != phaseSession || ClockClient.LastPauseUt != phaseUt ||
+                !HighLogic.LoadedSceneIsFlight || !LocalPilot(pilot) || pilot.id != phasePilot || !pilot.packed ||
+                phaseOwner == null || RemoteOwner(phasePeer) != phaseOwner ||
                 Planetarium.GetUniversalTime()-phaseUt > PhaseWindow)
             {
                 phasePeer = System.Guid.Empty;
                 return;
             }
             var v = FlightGlobals.FindVessel(phasePeer);
-            if (v == null || !v.packed || !v.loaded || v.rootPart == null || v.rootPart.rb == null ||
+            if (!Kinematic(v) || v == FlightGlobals.ActiveVessel || v.id != phasePeer ||
                 v.protoVessel == null || v.protoVessel.vesselID != phasePeer || !RemoteReplica(phasePeer) ||
                 v.mainBody == null || v.situation != Vessel.Situations.FLYING) return;
             if (phaseLogged && v.parts.Count > 0)
             {
-                RefreshPackedCenter(v);
+                RefreshPackedCenter(v,phaseOwner);
                 return;
             }
             var rotation = v.mainBody.bodyTransform.rotation * (Quaternion)v.protoVessel.rotation;
@@ -437,11 +491,11 @@ namespace LmpClient.Nsp
             phaseLogged = true;
         }
 
-        private static void RefreshPackedCenter(Vessel v)
+        private static void RefreshPackedCenter(Vessel v, string owner)
         {
-            if (v == null || !v.loaded || v == FlightGlobals.ActiveVessel || !RemoteReplica(v.id) ||
+            if (!Kinematic(v) || v == FlightGlobals.ActiveVessel || owner == null || RemoteOwner(v.id) != owner ||
                 v.situation != Vessel.Situations.FLYING || v.heightFromTerrain <= 1000 ||
-                v.rootPart == null || v.rootPart.rb == null || v.parts.Count == 0) return;
+                v.parts.Count == 0) return;
             double total = 0;
             var sum = Vector3d.zero;
             foreach (var part in v.parts)

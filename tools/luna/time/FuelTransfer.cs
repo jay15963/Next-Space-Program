@@ -31,25 +31,36 @@ namespace LmpClient.Nsp
 
     internal static class FuelTransfer
     {
-        private static long seq;
-        private static FuelState pending;
+        // Unity thread. Only advertised source/recipient pairs may reach a vessel.
+        // Early messages have a separate bound and cannot displace an active loss.
+        private sealed class Slot
+        {
+            internal Wire.Recovery Delivery;
+            internal Vessel Applied;
+        }
+        private static readonly List<Slot> active = new List<Slot>(Wire.MaxLosses);
+        private static readonly List<Wire.Recovery> early = new List<Wire.Recovery>(Wire.MaxLosses);
+        private static readonly List<FuelState> voluntary = new List<FuelState>(Wire.MaxLosses);
+        private static Wire.Frame lastPause;
+        private static long seq, session, retired, lastIncident;
         private static double next, previousUt;
         // Ownership events can arrive after the local player switched focus.
         private static readonly Dictionary<Guid, long> lastControl = new Dictionary<Guid, long>();
         private static long LastControl(Guid id) => lastControl.TryGetValue(id, out var ticks) ? ticks : 0;
         private static Guid sampled;
         private static bool burning;
-        private static Vessel reconciled;
         private static double Now => UnityEngine.Time.realtimeSinceStartup;
 
         internal static void Reset()
         {
-            pending = null;
+            active.Clear();
+            early.Clear();
+            voluntary.Clear();
+            lastPause = null;
             sampled = Guid.Empty;
-            seq = 0;
+            seq = session = retired = lastIncident = 0;
             lastControl.Clear();
             next = 0;
-            reconciled = null;
         }
 
         // The last sample actually accepted by the host defines this handoff.
@@ -74,97 +85,214 @@ namespace LmpClient.Nsp
                 Vessel = v.id, Ut = ut, Tanks = tanks, Final = final };
             if (!final && powered) f.Landing = LandingRecovery.Capture(v);
             var bytes = f.Encode();
-            return bytes.Length <= 65536 ? bytes : null;
+            return bytes.Length <= Wire.Recovery.MaxStateBytes ? bytes : null;
         }
 
+        // Ordinary handoffs are consumed once, including if a different pilot
+        // got the lock. They never compete with emergency samples.
         internal static void Receive(ModMsgData msg)
         {
-            if (msg.Relay || !msg.Reliable) return;
+            if (msg == null || msg.Relay || !msg.Reliable || msg.ModName != FuelState.Channel ||
+                !ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
+                !VesselCommon.IsSpectating) return;
             var f = FuelState.Parse(msg.Data,msg.NumBytes,true);
-            if (f == null || (pending != null && f.Session == pending.Session && f.Seq <= pending.Seq)) return;
-            // Emergency IDs increase across pilots. Never evict a newer
-            // checkpoint because a late delivery came from another session.
-            var clock = ClockClient.Current;
-            if (f.Transfer > 0)
+            if (f == null || f.Transfer != -1 || FlightGlobals.ActiveVessel?.id != f.Vessel ||
+                (lastIncident > 0 && f.Revision <= lastIncident) ||
+                !f.CanTake(LastControl(f.Vessel),LunaNetworkTime.UtcNow.Ticks)) return;
+            for (int i=0; i<voluntary.Count; i++)
             {
-                if (clock != null && f.Transfer <= clock.Revision &&
-                    (f.Transfer != clock.Incident || f.Vessel != clock.Vessel)) return;
-                if (pending != null && pending.Transfer >= f.Transfer) return;
+                var old = voluntary[i];
+                if (old.Vessel != f.Vessel) continue;
+                if (old.Released >= f.Released || (old.Session == f.Session && old.Seq >= f.Seq)) return;
+                voluntary.RemoveAt(i);
+                break;
             }
-            // A freeze can arrive before its matching clock frame. A delayed
-            // voluntary exit in that window must not replace it.
-            else if (pending != null && pending.Transfer > 0 &&
-                (clock == null || pending.Transfer > clock.Revision || pending.Transfer == clock.Incident)) return;
-            // Auth can deliver a freeze before Start(). Only a matching active incident may apply it.
-            if (f.Transfer < 0 && (!ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
-                !VesselCommon.IsSpectating || FlightGlobals.ActiveVessel?.id != f.Vessel ||
-                !f.CanTake(LastControl(f.Vessel),LunaNetworkTime.UtcNow.Ticks))) return;
-            pending = f;
-            reconciled = null;
+            if (voluntary.Count < Wire.MaxLosses) voluntary.Add(f);
         }
 
-        // A voluntary delivery is consumed by the first control acquisition,
-        // including on the machines that did not gain control. A late packet
-        // must never reset fuel that the successor has already burned.
+        private static bool Future(Wire.Recovery r, Wire.Frame frame)
+        {
+            if (frame == null) return true;
+            if (r.Session != frame.Session || r.State.Transfer <= retired) return false;
+            if (r.State.Transfer > frame.Revision) return true;
+            // An earlier warning may have known the vessel via an update lock
+            // only. A later verified loss can authorize its original transfer.
+            var loss = frame.Find(r.State.Vessel);
+            return loss != null && !loss.HasSample && loss.Transfer == r.State.Transfer;
+        }
+
+        private static Slot Find(Guid id, Wire.Frame frame)
+        {
+            if (frame == null || frame.Incident == 0 || frame.Session != session) return null;
+            foreach (var slot in active)
+                if (slot.Delivery.State.Vessel == id && slot.Delivery.Matches(frame)) return slot;
+            return null;
+        }
+
+        private static void Bind(Wire.Recovery r, Wire.Frame frame)
+        {
+            if (active.Count < Wire.MaxLosses && Find(r.State.Vessel,frame) == null)
+                active.Add(new Slot { Delivery = r });
+        }
+
+        // Re-check every entry, even if only the warning changed. Transfers
+        // remain valid across later drops while explicitly on the roster.
+        private static void Sync(Wire.Frame frame)
+        {
+            if (session != 0 && session != frame.Session) Reset();
+            session = frame.Session;
+            if (frame.Incident == 0) retired = Math.Max(retired,frame.Revision);
+            else
+            {
+                lastIncident = Math.Max(lastIncident,frame.Incident);
+                voluntary.Clear();
+            }
+            for (int i=active.Count-1; i>=0; i--)
+                if (!active[i].Delivery.Matches(frame)) active.RemoveAt(i);
+            for (int i=early.Count-1; i>=0; i--)
+            {
+                var r = early[i];
+                if (r.Matches(frame) && r.State.Transfer > retired) Bind(r,frame);
+                else if (Future(r,frame)) continue;
+                early.RemoveAt(i);
+            }
+        }
+
+        internal static void ReceiveRecovery(ModMsgData msg)
+        {
+            if (msg == null || msg.Relay || !msg.Reliable || msg.ModName != Wire.Recovery.Channel) return;
+            var r = Wire.Recovery.Parse(msg.Data,msg.NumBytes);
+            if (r == null) return;
+            var frame = ClockClient.Current;
+            if (frame != null)
+            {
+                if (frame.Session != r.Session) return;
+                // A late packet can arrive between Receive(running frame)
+                // and EmergencyPanel.Release. Retire only on the regular Tick.
+                if (frame.Incident != 0) Sync(frame);
+                if (r.State.Transfer <= retired) return;
+                if (r.Matches(frame)) { Bind(r,frame); return; }
+                if (!Future(r,frame)) return;
+            }
+            int oldest = 0;
+            for (int i=0; i<early.Count; i++)
+            {
+                var x = early[i];
+                if (x.Session == r.Session && x.State.Transfer == r.State.Transfer &&
+                    x.State.Vessel == r.State.Vessel && x.State.Session == r.State.Session &&
+                    x.State.Seq == r.State.Seq) return;
+                if (x.State.Transfer < early[oldest].State.Transfer) oldest = i;
+            }
+            if (early.Count == Wire.MaxLosses)
+            {
+                if (early[oldest].State.Transfer >= r.State.Transfer) return;
+                early.RemoveAt(oldest);
+            }
+            early.Add(r);
+        }
+
         internal static void Control(Guid id, bool own)
         {
             if (!ClockClient.HasClock || id == Guid.Empty) return;
             long now = LunaNetworkTime.UtcNow.Ticks;
-            if (pending != null && pending.Vessel == id)
+            var slot = Find(id,ClockClient.Current);
+            if (own && slot != null)
+                Reconcile(FlightGlobals.FindVessel(id),slot.Delivery.State,slot,true);
+            for (int i=voluntary.Count-1; i>=0; i--)
             {
-                if (own && (pending.Transfer > 0 || pending.CanTake(LastControl(id),now)))
-                    Reconcile(FlightGlobals.FindVessel(id), true);
-                if (pending != null && pending.Transfer < 0) pending = null;
+                var f = voluntary[i];
+                if (f.Vessel != id) continue;
+                voluntary.RemoveAt(i);
+                if (own && !ClockClient.Paused && f.CanTake(LastControl(id),now))
+                    Reconcile(FlightGlobals.FindVessel(id),f,null,true);
             }
             lastControl[id] = now;
         }
 
-        internal static FuelState Checkpoint(Guid id, long incident) =>
-            pending != null && incident > 0 && pending.Transfer == incident &&
-            pending.Vessel == id && pending.Landing != null ? pending : null;
+        internal static FuelState Checkpoint(Guid id, long transfer) =>
+            Landing(Find(id,ClockClient.Current),transfer);
 
-        internal static bool Frozen(Guid id) => ClockClient.Paused && pending != null &&
-            pending.Transfer > 0 && pending.Transfer == ClockClient.Current?.Incident &&
-            pending.Vessel == id && ClockClient.Current.Vessel == id;
+        // Release is called after the first running frame replaces Current,
+        // but before the next Tick. Only the actual last paused frame qualifies.
+        internal static FuelState Checkpoint(Guid id, long transfer, Wire.Frame pausedFrame)
+        {
+            var now = ClockClient.Current;
+            return now != null && now.Incident == 0 && now.Session == session &&
+                ReferenceEquals(lastPause,pausedFrame) && pausedFrame != null &&
+                now.Revision > pausedFrame.Revision ? Landing(Find(id,pausedFrame),transfer) : null;
+        }
+
+        private static FuelState Landing(Slot slot,long transfer)
+        {
+            var f = slot?.Delivery.State;
+            return f?.Landing != null && f.Transfer == transfer ? f : null;
+        }
+
+        // Block ordinary Luna resource writes while waiting for the advertised
+        // sample too. Missing data alone does not authorize an inventory reset.
+        internal static bool Frozen(Guid id) => ClockClient.Paused && ClockClient.Current?.Find(id)?.HasSample == true;
+
+        // A bound delivery can be available at the space center before a
+        // physical vessel exists. Receipt alone does not imply reconciliation.
+        internal static bool Received(Guid id, long transfer) =>
+            transfer > 0 && Find(id,ClockClient.Current)?.Delivery.State.Transfer == transfer;
+
+        internal static bool Reconciled(Vessel v, long transfer)
+        {
+            if (v == null || !v.loaded) return false;
+            var slot = Find(v.id,ClockClient.Current);
+            return slot != null && slot.Applied == v && slot.Delivery.State.Transfer == transfer &&
+                Exact(v,slot.Delivery.State);
+        }
 
         internal static void Tick(Wire.Frame frame)
         {
-            if (pending != null)
+            if (frame == null || !ReferenceEquals(frame,ClockClient.Current)) return;
+            Sync(frame);
+            lastPause = frame.Incident != 0 ? frame : null;
+            if (frame.Incident != 0)
             {
-                if (pending.Transfer > 0 && frame.Incident != pending.Transfer &&
-                    frame.Revision >= pending.Transfer || pending.Transfer < 0 &&
-                    (ClockClient.Paused || !pending.CanTake(LastControl(pending.Vessel),LunaNetworkTime.UtcNow.Ticks)))
-                {
-                    pending = null;
-                    reconciled = null;
-                }
-                // The surviving player may be piloting a different stage.
-                else if (HighLogic.LoadedSceneIsFlight && Frozen(pending.Vessel))
-                    Reconcile(FlightGlobals.FindVessel(pending.Vessel), false);
+                if (HighLogic.LoadedSceneIsFlight)
+                    foreach (var slot in active)
+                    {
+                        var f = slot.Delivery.State;
+                        var v = FlightGlobals.FindVessel(f.Vessel);
+                        if (v == null || !v.loaded) { slot.Applied = null; continue; }
+                        if (slot.Applied != v)
+                            Reconcile(v,f,slot,v == FlightGlobals.ActiveVessel && FlightChannel.Own(v.id));
+                    }
+                return;
             }
-            if (frame.Incident != 0 || frame.Rate > 4) return;
+            for (int i=voluntary.Count-1; i>=0; i--)
+                if (ClockClient.Paused || !voluntary[i].CanTake(LastControl(voluntary[i].Vessel),LunaNetworkTime.UtcNow.Ticks))
+                    voluntary.RemoveAt(i);
+            if (frame.Rate > 4) return;
             var bytes = Sample(frame.Session, frame.Revision, false);
             if (bytes != null) FlightChannel.Send(FuelState.Channel, bytes);
         }
 
-        private static void Reconcile(Vessel v, bool acquiring)
+        private static bool Exact(Vessel v, FuelState f)
         {
-            var f = pending;
-            if (v == null || f == null || v.id != f.Vessel || !v.loaded ||
-                (!FlightGlobals.ready && !(f.Transfer > 0 && v.packed && HighLogic.LoadedSceneIsFlight)) ||
-                (!acquiring && reconciled == v)) return;
-            if (f.Transfer > 0 && !Frozen(v.id)) return;
-            if (f.Transfer < 0 && (!acquiring || ClockClient.Paused)) return;
-            if (!FuelTanks.Apply(v,f.Tanks)) return;
-            VesselResourceSystem.Singleton.RemoveVessel(v.id);
-            reconciled = v;
-            var check = FuelTanks.Capture(v);
-            bool exact = check != null && check.Length == f.Tanks.Length;
-            for (int i = 0; exact && i < check.Length; ++i)
-                exact = check[i].Part == f.Tanks[i].Part && check[i].Name == f.Tanks[i].Name &&
-                    check[i].Amount == f.Tanks[i].Amount;
+            var live = FuelTanks.Capture(v);
+            if (live == null || live.Length != f.Tanks.Length) return false;
+            for (int i=0; i<live.Length; ++i)
+                if (live[i].Part != f.Tanks[i].Part || live[i].Name != f.Tanks[i].Name ||
+                    live[i].Capacity != f.Tanks[i].Capacity || live[i].Amount != f.Tanks[i].Amount) return false;
+            return true;
+        }
+
+        private static void Reconcile(Vessel v, FuelState f, Slot slot, bool acquiring)
+        {
+            if (v == null || v.id != f.Vessel || !v.loaded ||
+                (!FlightGlobals.ready && !(slot != null && v.packed && HighLogic.LoadedSceneIsFlight))) return;
+            if (slot == null || slot.Applied != v)
+            {
+                if (!FuelTanks.Apply(v,f.Tanks)) return;
+                VesselResourceSystem.Singleton.RemoveVessel(v.id);
+                if (slot != null) slot.Applied = v;
+            }
+            bool exact = Exact(v,f);
             LunaLog.Log(FormattableString.Invariant($"NSP fuel matched={exact} acquired={acquiring} transfer={f.Transfer} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R} vessel={v.id:N} EC={f.Total("ElectricCharge"):R}"));
-            if (f.Transfer < 0) pending = null;
         }
     }
 }

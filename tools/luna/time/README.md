@@ -8,7 +8,11 @@ No PowerShell 7, use os mesmos caminhos locais do [cliente](../README.md) e o se
 
 ```powershell
 pwsh -NoProfile -File tools/luna/time/Test-Clock.ps1
-& ./tools/luna/Build-Client.ps1 -LunaSource $luna -StockManaged $managed -ReleaseData $gameData -Output $out -ObserverPrototype -SharedTimePrototype
+pwsh -NoProfile -File tools/luna/time/Test-Orphan.ps1
+pwsh -NoProfile -File tools/luna/time/Test-RepeatPlugin.ps1
+pwsh -NoProfile -File tools/luna/time/PanelGuards/Test-Panel.ps1
+pwsh -NoProfile -File tools/luna/time/SurfaceGuards/Test-Surface.ps1
+& ./tools/luna/Build-Client.ps1 -LunaSource $luna -StockManaged $managed -ReleaseData $gameData -Output $out -LoopbackLab -ObserverPrototype -SharedTimePrototype
 & ./tools/luna/time/Build-ClockHost.ps1 -ServerPath $server -Runtime $runtime
 ```
 
@@ -31,7 +35,7 @@ O horário de calendário não entra na recuperação. Uma interrupção abrupta
 
 ## Pausa de emergência e transição orbital
 
-O [ensaio de emergência](../../../tests/p2-emergencia.md) cobre a mudança em R36, R31 e a correção experimental da travessia de SOI. A opção de tempo também ativa essas funções. A versão 2 do canal requer a recompilação dos dois lados.
+O [ensaio de emergência](../../../tests/p2-emergencia.md) cobre a mudança em R36, R31 e a correção experimental da travessia de SOI. A opção de tempo também ativa essas funções. Use `NSP.Clock.3` e `NSP.Recovery.1` nos dois lados. A versão anterior não negocia a atualização. Recompile todo o laboratório antes de usá-lo.
 
 - Uma nave ativa em voo abaixo da altura da atmosfera do planeta anuncia a restrição imediatamente e nas atualizações regulares. O host rejeita pedidos acima de 4× enquanto durar o aviso e interrompe em 1× uma aceleração orbital em curso. Os limites locais mais estritos continuam valendo.
 - A saída voluntária envia uma mensagem antes de encerrar a conexão. A falta desse aviso e a desconexão confirmada pelo Luna disparam a pausa quando ainda há participantes. Se o aviso se perder, prevalece a segurança.
@@ -43,7 +47,13 @@ O [ensaio de emergência](../../../tests/p2-emergencia.md) cobre a mudança em R
 - A atualização de recursos de uma nave com acelerador acionado é solicitada a cada 100 ms, com o intervalo original de 2,5 s em repouso. Isso reduz a diferença até o último dado conhecido pelos colegas já conectados. Não altera o intervalo de gravação de recursos no servidor.
 - A saída de Kerbin usa os arquivos `SoiBoundary.cs`, `SoiPosition.cs` e `SoiCheck.cs`. O teste numérico da fronteira roda em `Test-Clock.ps1` junto das verificações do relógio e das mensagens.
 
-O protótipo não mantém um histórico de várias naves desconectadas ao mesmo tempo. Uma segunda queda confirmada pode substituir a indicação da primeira e invalida uma retomada antiga. A emergência é de sessão. Se todos saírem, volta a regra do universo vazio.
+### Mais de uma nave na mesma pausa
+
+No [voo com três jogadores](../../../tests/p2-duas-naves.md), o servidor manteve uma amostra por nave e entregou cada uma por canal confiável. Uma nova perda atualiza o aviso e preserva os demais registros em memória. A lista exibe até oito ocorrências e informa quantas ficaram de fora. Se todos saírem, prevalece a pausa por universo vazio. Os registros de emergência pertencem à sessão.
+
+- Voltar ao servidor é diferente de assumir o controle. Aguarde a entrega, escolha a nave e confirme uma troca de foco. Para sinalizar prontidão, o piloto precisa dos dois bloqueios de controle e atualização do Luna e dos dados da nave. A prova expira em dois segundos sem renovação. Uma perda de prontidão invalida cliques antigos.
+- Cada piloto deve conferir a sua linha. No estado de risco, qualquer participante com o aviso atual ainda pode escolher **Retomar mesmo assim**. O botão afeta a partida inteira. Voltar ao jogo ou assumir uma das naves mantém a pausa.
+- A amostra de recursos pode estar em um instante diferente da órbita persistida. Não use o acordo entre clientes como prova de que a trajetória se manteve durante a queda.
 
 ## Pilotagem compartilhada
 
@@ -61,7 +71,7 @@ Em **Pilotar junto**, abra o menu da peça com o botão direito. A janela e a c�
 
 - A atualização rápida monitora o estágio da nave ativa a cada 20 ms quando há quadros disponíveis. Envia uma mudança e repete a indicação uma vez após 120 ms. O observador atualiza o número sem disparar o estágio. As outras naves conservam a atualização periódica do Luna.
 - O canal confiável `NSP.Tanks.2` envia até 512 pares de peça e recurso. A frequência de amostragem aumenta durante a aceleração e diminui com o tamanho da nave. Em uma queda, o servidor associa o último inventário confirmado à pausa. Na saída normal, apenas uma leitura final pode ser usada na primeira aquisição de controle. Se ela chegar tarde, a sincronização comum do Luna continua valendo.
-- O cliente confere identificador, tipo, capacidade e quantidade de todos os tanques antes de atualizar a nave e a cópia de salvamento. Não extrapola queima durante o prazo de desconexão. Carga elétrica, suporte à vida e operações de transferência manual entre tanques ficam fora da correção.
+- O cliente confere identificador, tipo, capacidade e quantidade de todos os tanques antes de atualizar a nave e a cópia de salvamento. Não extrapola queima durante o prazo de desconexão. A recuperação inclui a carga elétrica dos tanques registrados. Ainda falta comprovar a mesma carga na gravação final. Suporte à vida e transferências manuais entre tanques continuam fora do ensaio.
 - O [ensaio de menus e transferências](../../../tests/p2-pecas.md) delimita os controles testados. Ações que abrem outras janelas podem exigir interação no cliente que calcula a física. O estado da ignição usa o motor remoto. A leitura de empuxo no painel do observador ainda pode exibir o motor local ocioso.
 
 ## Assumir um estágio separado

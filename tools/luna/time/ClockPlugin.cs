@@ -23,6 +23,10 @@ namespace Nsp.Time
             internal long Session, Ack, LastPart, LastFuel, LastFx, LastFxOut;
             internal FuelState Fuel;
             internal Guid PauseSource;
+            internal bool Linked;
+            internal long Notice, ReadyTransfer;
+            internal double ReadyUntil;
+            internal readonly HashSet<long> Delivered = new HashSet<long>();
             internal ClientStructure Connection;
             internal long JoinedDuring;
             internal bool ControlledOther;
@@ -70,6 +74,7 @@ namespace Nsp.Time
                 name, client.UniqueIdentifier, seat.ControlledOther, locks)) ||
                 (pausedLosses.Count > 1 && KnownLoss(seat,locks))))
             {
+                Warn();
                 Log($"repeat disconnect during incident={clock.EmergencyId}, preserving checkpoint");
                 return;
             }
@@ -78,6 +83,7 @@ namespace Nsp.Time
             if (first) CapturePauseSamples(Now);
             pendingParts.Clear();
             FreezeLosses(client,seat,locks,now);
+            Warn();
             foreach (var p in seats.Values) p.Input.Clear();
             Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
         }
@@ -140,8 +146,6 @@ namespace Nsp.Time
                 seats.Add(client, seat);
                 clock.Join(seat.Key, Now);
                 Publish(Now);
-                if (clock.Paused && frozen != null && frozen.Transfer == clock.EmergencyId &&
-                    frozen.Vessel == vessel) Deliver(client,FuelState.Channel,frozen.Encode());
             }
         }
 
@@ -155,6 +159,7 @@ namespace Nsp.Time
                     !ReferenceEquals(seat.Connection, client)) return;
                 CheckTimeout(Now);
                 Interrupt(client, seat, Now);
+                Revoke(seat);
                 seats.Remove(client);
                 PublishKeys(Now, true);
                 clock.Leave(seat.Key, Now);
@@ -204,21 +209,40 @@ namespace Nsp.Time
                 message.Handled = true;
                 return;
             }
-            if (!(message.Data is ModMsgData data) || (data.ModName != Wire.Channel && data.ModName != KeySample.Channel &&
+            if (!(message.Data is ModMsgData data)) return;
+            if (data.ModName == Wire.Recovery.Channel || data.ModName == "NSP.Clock.2")
+            {
+                message.Handled = true;
+                return;
+            }
+            if (data.ModName != Wire.Channel && data.ModName != KeySample.Channel &&
                 data.ModName != PartOrder.Channel && data.ModName != FuelState.Channel &&
-                data.ModName != FxSample.Channel)) return;
+                data.ModName != FxSample.Channel) return;
             message.Handled = true;
             if (!client.Authenticated || message.VersionMismatch || data.Relay || !data.Reliable) return;
-            if (data.ModName == FuelState.Channel) { RecordFuel(client, data); return; }
-            if (data.ModName == FxSample.Channel) { RouteFx(client, data); return; }
-            if (data.ModName == PartOrder.Channel) { RoutePart(client, data); return; }
-            if (data.ModName == KeySample.Channel) { ReceiveKeys(client, data); return; }
+            if (data.ModName != Wire.Channel)
+            {
+                lock (gate)
+                {
+                    if (clock == null || !seats.TryGetValue(client,out var bonded) || !bonded.Linked ||
+                        !ReferenceEquals(bonded.Connection,client)) return;
+                    if (data.ModName == FuelState.Channel) RecordFuel(client,data);
+                    else if (data.ModName == FxSample.Channel) RouteFx(client,data);
+                    else if (data.ModName == PartOrder.Channel) RoutePart(client,data);
+                    else ReceiveKeys(client,data);
+                }
+                return;
+            }
             var c = Wire.Command.Parse(data.Data, data.NumBytes);
             lock (gate)
             {
                 if (clock == null || c == null || !seats.TryGetValue(client, out var seat) ||
-                    c.Session != seat.Session) return;
+                    !ReferenceEquals(seat.Connection,client) || c.Session != seat.Session || seat.Leaving) return;
+                bool link = !seat.Linked;
+                if (link && (c.Reason != 0 || c.Rate != 0 || c.Revision < keyFloor ||
+                    c.Revision > clock.Revision || c.ReadyTransfer != 0)) return;
                 double now = Now;
+                ExpireClaims(now);
                 if (c.Seq > seat.Ack && (c.Reason == 5 || c.Reason == Wire.Leaving))
                     seat.Ready = false;
                 CheckTimeout(now);
@@ -234,13 +258,14 @@ namespace Nsp.Time
                 seat.Ack = c.Seq;
                 // A delayed click may acknowledge its sequence, never renew
                 // presence, change focus or clear a newer checkpoint.
-                if ((c.Reason == Wire.Resume && (seat.Leaving || !clock.Paused ||
-                    c.Revision != clock.EmergencyId)) ||
-                    (c.Reason == 0 && c.Rate == 0 && c.Revision < keyFloor))
+                if ((c.Reason == Wire.Resume && !MayResume(seat,c,now)) ||
+                    (c.Reason == 0 && c.Rate == 0 && (c.Revision < keyFloor || c.Revision > clock.Revision ||
+                        (c.Warning != 0 && c.Warning != warning))))
                 {
                     Publish(now);
                     return;
                 }
+                seat.Linked = true;
                 seat.LastSeen = now;
                 seat.Ready = c.Reason != 5;
                 if (!seat.Ready || seat.ActiveVessel != c.Vessel || c.Reason == Wire.Leaving)
@@ -248,15 +273,7 @@ namespace Nsp.Time
                     seat.Input.Clear();
                     PublishKeys(now, true);
                 }
-                if (clock.Paused && seat.JoinedDuring == clock.EmergencyId && c.Vessel != Guid.Empty)
-                    seat.ReportedFlightDuringPause = true;
-                if (clock.Paused && c.Vessel != Guid.Empty &&
-                    global::Server.System.LockSystem.LockQuery.ControlLockBelongsToPlayer(c.Vessel,client.PlayerName))
-                {
-                    seat.PauseVessel = c.Vessel;
-                    if (seat.JoinedDuring > 0 && !KnownLoss(seat,new[] { c.Vessel }))
-                        seat.ControlledOther = true;
-                }
+                bool proofChanged = ObservePaused(seat,c,now);
                 if (seat.Ready && !clock.Paused && c.Reason != Wire.Leaving)
                 {
                     // Fuel reports can lead the focus heartbeat. The control
@@ -287,7 +304,7 @@ namespace Nsp.Time
                 }
                 bool stop = c.Reason != 0 || (c.Rate > 1 && !Ready(now));
                 clock.Command(seat.Key, c.Seq, c.Revision, c.Rate, c.Alarm, stop, now, c.InAtmosphere);
-                if (c.Rate != 0 || stop || sent != clock.Revision)
+                if (c.Rate != 0 || stop || sent != clock.Revision || link || proofChanged || next == 0)
                 {
                     Log($"command rate={c.Rate} reason={c.Reason} acceptedRate={clock.Rate} seq={c.Seq}");
                     Publish(now);
@@ -318,21 +335,22 @@ namespace Nsp.Time
             sent = clock.Revision;
             next = now + (clock.Rate > 1 ? 0.05 : 0.25);
             serial++;
-            bool back = clock.Paused && missing != null && seats.Any(p => missing.Matches(p.Key.PlayerName,p.Key.UniqueIdentifier) &&
-                Present(p.Value, clock.EmergencyId, now));
+            ExpireClaims(now);
+            var list = ActiveLosses(now);
             foreach (var pair in seats)
             {
                 var f = new Wire.Frame {
                     Session = pair.Value.Session, Serial = serial, Revision = sent, Ack = pair.Value.Ack,
                     Ticks = ticks, Ut = clock.Ut, Alarm = clock.NextAlarmUt, LastStop = clock.LastStopUt,
                     Rate = clock.Rate, Players = clock.Count, Incident = clock.EmergencyId,
-                    Vessel = clock.Paused ? vessel : Guid.Empty, Missing = clock.Paused ? missing?.Name : null, Returned = back
+                    Warning = warning, Total = pausedLosses.Count, Losses = list
                 };
                 var data = ServerContext.ServerMessageFactory.CreateNewMessageData<ModMsgData>();
                 data.ModName = Wire.Channel;
                 data.Relay = false; data.Reliable = true;
                 data.Data = f.Encode(); data.NumBytes = data.Data.Length;
                 MessageQueuer.SendToClient<ModSrvMsg>(pair.Key, data);
+                SendRecovery(pair.Value,list);
             }
         }
     }

@@ -22,10 +22,10 @@ namespace LmpClient.Nsp
         private static TimeWarp.Modes? lastMode;
         private static Wire.Frame frame;
         private static bool active, applying, dirty, unavailable, lost;
-        private static long seq, pending;
+        private static long seq, pending, retiredSession;
         private static double received, offset, reportAt, announced, pendingAt;
         private static int applied;
-        private static bool metered, sentAtmosphere;
+        private static bool metered, sentAtmosphere, reported;
 
         private static bool AtmosphericFlight()
         {
@@ -69,6 +69,8 @@ namespace LmpClient.Nsp
             // flight. Tick hands it to the server pause or a fresh running frame.
             if (!HighLogic.LoadedSceneIsFlight) LinkHold.Release();
             LastPauseUt = double.NaN;
+            frame = null;
+            reported = false;
             active = true;
             loadingUntil = 0;
             lastReported = Guid.Empty;
@@ -102,14 +104,83 @@ namespace LmpClient.Nsp
             ResetMeter();
             if (active && TimeWarp.fetch != null && Rate() > 1) Apply(1);
             if (LinkHold.Active) LinkHold.Freeze();
+            reported = false;
             active = false;
+            if (frame != null) retiredSession = frame.Session;
             frame = null;
             seq = pending = 0;
             applied = 1;
         }
 
+        // A delayed frame must not turn a stopped flight back on. The
+        // monotonic receive timer catches silence, host ticks catch a queue
+        // draining old reliable packets after a link interruption.
+        private static bool Recent(Wire.Frame f)
+        {
+            long age = LunaNetworkTime.UtcNow.Ticks - f.Ticks;
+            return age >= -TimeSpan.TicksPerSecond && age < 2 * TimeSpan.TicksPerSecond;
+        }
+
+        internal static bool CurrentWarning(long incident, long warning) =>
+            HasClock && Emergency && frame.Incident == incident && frame.Warning == warning &&
+            SecondsSinceFrame < 2 && Recent(frame);
+
+        private static bool Follows(Wire.Frame previous, Wire.Frame value)
+        {
+            if (value == null) return false;
+            // A fresh binding starts before this transport's first command.
+            if (previous == null) return value.Session != retiredSession && value.Ack == 0 && Recent(value);
+            if (previous.Session != value.Session || value.Serial <= previous.Serial ||
+                value.Revision < previous.Revision || value.Ack < previous.Ack) return false;
+            if (previous.Incident == 0)
+                return value.Incident == 0 || value.Incident > previous.Revision;
+            if (value.Incident == 0) return value.Revision > previous.Revision && Recent(value);
+            if (value.Incident != previous.Incident)
+                return value.Incident > previous.Revision && value.Warning > previous.Warning;
+            if (value.Warning < previous.Warning || value.Ut != previous.Ut ||
+                value.Total != previous.Total) return false;
+            for (int i = 0; i < previous.Losses.Length; i++)
+            {
+                var a = previous.Losses[i];
+                var b = value.Losses[i];
+                if (a.Transfer != b.Transfer || a.Vessel != b.Vessel ||
+                    a.SourceSession != b.SourceSession || a.SourceSeq != b.SourceSeq ||
+                    a.HasSample != b.HasSample || a.HasLanding != b.HasLanding) return false;
+            }
+            return true;
+        }
+
+        private static long ReadyTransfer(Vessel v)
+        {
+            if (!reported || !Emergency || !CurrentWarning(frame.Incident,frame.Warning) ||
+                v == null || !v.loaded || v != FlightGlobals.ActiveVessel || !HighLogic.LoadedSceneIsFlight)
+                return 0;
+            var loss = frame.Find(v.id);
+            if (loss == null || !loss.HasSample || !FuelTransfer.Frozen(v.id) ||
+                !FlightChannel.Own(v.id) ||
+                !LmpClient.Systems.Lock.LockSystem.LockQuery.UpdateLockBelongsToPlayer(v.id,
+                    LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName) ||
+                !FuelTransfer.Reconciled(v,loss.Transfer)) return 0;
+            // Luna may grant the locks automatically. Only an explicit
+            // takeover can mark the selected ship ready, even without a burn.
+            if (!EmergencyPanel.OwnsRecovery(v.id,loss.Transfer)) return 0;
+            if (loss.HasLanding)
+            {
+                var f = FuelTransfer.Checkpoint(v.id,loss.Transfer);
+                if (f?.Landing == null || f.Vessel != v.id || f.Transfer != loss.Transfer ||
+                    f.Session != loss.SourceSession || f.Seq != loss.SourceSeq ||
+                    !LandingRecovery.Ready(v,f,frame.Ut)) return 0;
+            }
+            return loss.Transfer;
+        }
+
         internal static bool Receive(ModMsgData data)
         {
+            if (data.ModName == Wire.Recovery.Channel)
+            {
+                if (active && !data.Relay && data.Reliable) FuelTransfer.ReceiveRecovery(data);
+                return true;
+            }
             if (data.ModName == global::Nsp.Time.FxSample.Channel) { RemoteExhaust.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.FuelState.Channel) { FuelTransfer.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.PartOrder.Channel) { PartMenu.Receive(data); return true; }
@@ -121,8 +192,9 @@ namespace LmpClient.Nsp
             if (data.ModName != Wire.Channel) return false;
             if (!active || data.Relay || !data.Reliable) return true;
             var value = Wire.Frame.Parse(data.Data, data.NumBytes);
-            if (value == null || (frame != null && (frame.Session != value.Session ||
-                value.Serial <= frame.Serial || value.Revision < frame.Revision))) return true;
+            if (!Follows(frame,value)) return true;
+            if (frame == null || frame.Incident != value.Incident || frame.Warning != value.Warning)
+                reportAt = 0;
             bool changed = frame == null || frame.Rate != value.Rate || lost;
             received = Now;
             offset = Math.Min(0.20, Math.Max(0, (LunaNetworkTime.UtcNow.Ticks - value.Ticks) / 10000000d));
@@ -163,11 +235,16 @@ namespace LmpClient.Nsp
         private static void Send(int rate, int reason, double alarm)
         {
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
+            bool heartbeat = rate == 0 && reason == 0;
+            if (!reported && !heartbeat) Send(0,0,announced);
             if (Math.Abs(announced - alarm) < 0.001) alarm = announced;
             var cmd = new Wire.Command { Session = frame.Session, Seq = ++seq,
                 Revision = reason == Wire.Resume ? frame.Incident : frame.Revision, Rate = rate, Alarm = alarm, Reason = reason };
             if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel != null)
                 cmd.Vessel = FlightGlobals.ActiveVessel.id;
+            if (Emergency && (heartbeat || reason == Wire.Resume)) cmd.Warning = frame.Warning;
+            if (heartbeat && Emergency && cmd.Vessel != Guid.Empty)
+                cmd.ReadyTransfer = ReadyTransfer(FlightGlobals.ActiveVessel);
             cmd.InAtmosphere = sentAtmosphere = AtmosphericFlight();
             if (rate != 0 || reason != 0)
             {
@@ -187,6 +264,7 @@ namespace LmpClient.Nsp
             data.Data = cmd.Encode(); data.NumBytes = data.Data.Length;
             data.Reliable = true; data.Relay = false;
             NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(data));
+            if (heartbeat) reported = true;
             announced = alarm;
             reportAt = Now + 0.4;
         }
@@ -292,9 +370,9 @@ namespace LmpClient.Nsp
                 Departure.Notify(reason, frame.Session, ++seq, frame.Revision);
         }
 
-        internal static void Resume(long incident)
+        internal static void Resume(long incident, long warning)
         {
-            if (!HasClock || !Emergency || incident != frame.Incident) return;
+            if (!reported || !CurrentWarning(incident,warning)) return;
             Send(1, Wire.Resume, announced);
         }
 
@@ -316,13 +394,18 @@ namespace LmpClient.Nsp
                 FuelTransfer.Tick(frame);
                 EmergencyPanel.Show(frame);
                 LinkHold.Release();
-                LandingRecovery.Hold(FuelTransfer.Checkpoint(frame.Vessel,frame.Incident), frame.Ut);
+                foreach (var loss in frame.Losses)
+                    if (loss.HasLanding)
+                        LandingRecovery.Hold(FuelTransfer.Checkpoint(loss.Vessel,loss.Transfer),frame.Ut);
                 if (now >= reportAt) Send(0, 0, announced);
                 return;
             }
             if (EmergencyPanel.Visible)
             {
+                // Release consults the last paused manifest before the
+                // running fuel tick expires the independent checkpoints.
                 EmergencyPanel.Release();
+                LandingRecovery.ClearHolds();
                 pending = 0;
                 dirty = true;
             }
@@ -369,6 +452,7 @@ namespace LmpClient.Nsp
                 return;
             }
 
+            if (!reported) Send(0,0,Deadline());
             FlightKeys.Tick(frame);
             FuelTransfer.Tick(frame);
             double deadline = Deadline();

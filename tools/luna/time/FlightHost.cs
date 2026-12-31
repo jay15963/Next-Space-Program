@@ -25,11 +25,16 @@ namespace Nsp.Time
             internal long Claimed { get; private set; }
             private readonly byte[] encoded;
             internal bool HasSample => encoded != null;
+            internal readonly long SourceSession, SourceSeq;
+            internal readonly bool HasLanding;
 
             internal PausedLoss(long incident, EmergencyPilot pilot, FuelState sample)
             {
                 Claim(incident,pilot);
                 encoded = sample?.Encode();
+                SourceSession = sample?.Session ?? 0;
+                SourceSeq = sample?.Seq ?? 0;
+                HasLanding = sample?.Landing != null;
             }
 
             internal void Claim(long incident, EmergencyPilot pilot)
@@ -116,16 +121,16 @@ namespace Nsp.Time
                 else loss.Claim(incident,pilot);
                 if (id != focus) continue;
                 missing = pilot;
-                // Only the legacy delivery aliases Transfer to the latest
-                // warning. Keep source session, sequence, timestamp and bytes.
+                // Diagnostic view only. The immutable transfer is never
+                // rebound to a newer warning, even after another takeover.
                 frozen = authorized ? loss.Read() : null;
-                if (frozen != null) frozen.Transfer = incident;
             }
             TransferFuel(client,from,clock.EmergencyId);
         }
 
         private void ClearEmergency()
         {
+            warning = 0;
             missing = null;
             frozen = null;
             pausedLosses.Clear();
@@ -135,6 +140,9 @@ namespace Nsp.Time
             {
                 seat.PauseSource = Guid.Empty;
                 seat.PauseVessel = Guid.Empty;
+                seat.Notice = seat.ReadyTransfer = 0;
+                seat.ReadyUntil = 0;
+                seat.Delivered.Clear();
                 seat.Fuel = null;
                 seat.FuelTime = 0;
                 seat.Input.Clear();
@@ -185,9 +193,10 @@ namespace Nsp.Time
             Log($"fuel freeze transfer={incident} seq={f.Seq} ut={f.Ut:F6} tanks={f.Tanks.Length} LF={f.Total("LiquidFuel"):R}");
             if (f.Landing != null)
                 Log($"landing freeze transfer={incident} seq={f.Seq} alt={f.Landing.Alt:F3} agl={f.Landing.Hagl:F3} throttle={f.Landing.Throttle:F6} ox={f.Total("Oxidizer"):R}");
+            if (incident > 0) return; // Published after the per-session manifest.
             var bytes = f.Encode();
             foreach (var peer in seats.Keys)
-                if (peer != client && (incident > 0 || seats[peer].ActiveVessel == f.Vessel))
+                if (peer != client && seats[peer].Linked && seats[peer].ActiveVessel == f.Vessel)
                     Deliver(peer,FuelState.Channel,bytes);
         }
 

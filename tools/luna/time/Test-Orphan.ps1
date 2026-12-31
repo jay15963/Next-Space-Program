@@ -16,6 +16,7 @@ $test=@'
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 namespace OrphanFixture {
  using UnityEngine;
  namespace UnityEngine {
@@ -48,16 +49,35 @@ namespace OrphanFixture {
     public static void SetUniversalTime(double t)=>ut=t;
  }
  class HighLogic {public static bool LoadedSceneIsFlight=true,LoadedSceneIsGame=true;}
- class Wire { public class Frame {public long Incident,Ticks; public double Ut=279.688115; public Guid Vessel; public int Rate=1;} }
+ class MockShip { public Guid id; }
+ class FlightGlobals {public static MockShip ActiveVessel=new MockShip();}
+ class FlightChannel {public static bool Own(Guid id)=>id==FlightGlobals.ActiveVessel.id;}
+ class Wire {
+    public class Loss {
+        public long Transfer=7,SourceSession=15,SourceSeq=6;
+        public Guid Vessel=Guid.NewGuid();
+        public bool HasLanding=true, HasSample=true, Ready, Returned;
+        public string Missing="B";
+    }
+    public class Frame {
+        public long Incident,Ticks,Session=41,Warning=1,Revision=10;
+        public double Ut=279.688115;
+        public int Rate=1;
+        public Loss[] Losses=Array.Empty<Loss>();
+        public int Total=>Losses.Length;
+        public Guid Vessel=>Losses.Length>0 ? Losses[0].Vessel : Guid.Empty;
+        public Loss Find(Guid id)=>Array.Find(Losses,x=>x.Vessel==id);
+    }
+ }
  class LunaLog {public static void Log(string s){} public static void LogWarning(string s){}}
- class SurfaceReplica {public static int remembered; public static void RememberPause(Guid v,double ut){++remembered;}}
+ class SurfaceReplica {public static int remembered,begun; public static void BeginPause(){++begun;} public static void RememberPause(Guid v,double ut){++remembered;}}
  class RemoteExhaust {public static void Tick(){} public static void Clear(bool b){}}
  class AlarmBridge {public static void Activate(Action<string> cb){} public static void Deactivate(){}}
  class FlightKeys {public static void Reset(bool force=false){}}
  class EngineHandoff {public static void Clear(){}}
  class CockpitMenu {public static void StartMenu(){}public static void EndMenu(){}}
  class PartMenu {public static void Clear(){}}
- class LandingRecovery {public static void Reset(){} public static void Hold(object o,double t){}}
+ class LandingRecovery {public static void Reset(){} public static void ClearHolds(){} public static int holds; public static void Hold(object o,double t){++holds;}}
  class FuelTransfer {public static void Reset(){}public static void Tick(Wire.Frame f){}public static object Checkpoint(Guid v,long i)=>null;}
  class TimeWarp { public enum Modes{High} public static object fetch=new object(); }
  class LunaNetworkTime {public static DateTime UtcNow=>new DateTime(1000000000);}
@@ -79,7 +99,7 @@ namespace OrphanFixture {
     static void Apply(int n){}
     static void Send(int rate,int why,double alarm){}
     internal static void ReceiveTest(int incident,double receivedAge=0,double sentAge=0){
-        frame=new Wire.Frame{Incident=incident,Ticks=LunaNetworkTime.UtcNow.Ticks-(long)(sentAge*TimeSpan.TicksPerSecond)};
+        frame=new Wire.Frame{Incident=incident,Losses=incident==0 ? Array.Empty<Wire.Loss>() : new[]{new Wire.Loss()},Ticks=LunaNetworkTime.UtcNow.Ticks-(long)(sentAge*TimeSpan.TicksPerSecond)};
         received=Now-receivedAge;
     }
     //RESET
@@ -103,6 +123,32 @@ namespace OrphanFixture {
         ClockClient.Start();
         ClockClient.ReceiveTest(7);ClockClient.Tick();
         Check(EmergencyPanel.Visible && Time.timeScale==0 && Planetarium.GetUniversalTime()==279.688115,"Initial pause");
+        Check(LandingRecovery.holds==1,"First ship not held");
+        var single=ClockClient.Current.Losses;
+        ClockClient.Current.Losses=new[]{single[0],new Wire.Loss{Transfer=8}};
+        ClockClient.Tick();
+        Check(LandingRecovery.holds==3 && Time.timeScale==0 && Time.thaw==0,"Both ships must remain frozen");
+        ClockClient.Current.Losses=single;
+        var u=single[0];
+        FlightGlobals.ActiveVessel.id=u.Vessel;
+        Check(!EmergencyPanel.OwnsRecovery(u.Vessel,u.Transfer),"Implicit automatic ownership");
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var panel=typeof(EmergencyPanel).GetField("panel",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+        typeof(EmergencyPanel).GetField("claimed",flags).SetValue(panel,true);
+        typeof(EmergencyPanel).GetField("enteredFlight",flags).SetValue(panel,true);
+        typeof(EmergencyPanel).GetField("action",flags).SetValue(panel,"resume");
+        ClockClient.ReceiveTest(9);
+        ClockClient.Current.Warning=2;
+        ClockClient.Current.Losses=new[]{u,new Wire.Loss{Transfer=9}};
+        ClockClient.Tick();
+        Check(EmergencyPanel.OwnsRecovery(u.Vessel,u.Transfer) &&
+            !EmergencyPanel.OwnsRecovery(u.Vessel,9),"Selection lost or rebound to another ship");
+        Check(typeof(EmergencyPanel).GetField("action",flags).GetValue(panel)==null,"Stale resume survived warning");
+        ClockClient.ReceiveTest(10);
+        ClockClient.Current.Warning=3;
+        ClockClient.Current.Losses=new[]{new Wire.Loss{Vessel=u.Vessel,Transfer=u.Transfer,SourceSession=22}};
+        ClockClient.Tick();
+        Check(!EmergencyPanel.OwnsRecovery(u.Vessel,u.Transfer),"Old claim survived a different source");
         ClockClient.End();
         Held("Second disconnect resumed the local flight");
         var old=Owner();
@@ -127,6 +173,12 @@ namespace OrphanFixture {
         ClockClient.ReceiveTest(7);ClockClient.Tick();
         ClockClient.ReceiveTest(0);ClockClient.Tick();ClockClient.Tick();Free("Normal resume");
         Check(EmergencyPanel.prepared==1 && SurfaceReplica.remembered==1,"Expected exactly one authorized handoff");
+        Check(SurfaceReplica.begun==1,"Multiple initializations of the fleet cache");
+        ClockClient.ReceiveTest(11);
+        ClockClient.Current.Losses=new[]{new Wire.Loss{Transfer=9},new Wire.Loss{Transfer=11}};
+        ClockClient.Tick();
+        ClockClient.ReceiveTest(0); ClockClient.Tick(); ClockClient.Tick();
+        Check(EmergencyPanel.prepared==2 && SurfaceReplica.begun==2 && SurfaceReplica.remembered==3,"Multi-ship release");
         ClockClient.End();Free("Normal End");
         Time.timeScale=0;LinkHold.Freeze();Free("Unrelated pause",0);
         Time.timeScale=.95f;LinkHold.Freeze();Held("Normal link hold");LinkHold.Release();Free("Restore prior scale",.95f);
@@ -141,7 +193,7 @@ $test=$test.Replace('//RELEASE',(Get-LifecycleCode $e 'internal static void Rele
 $test=$test.Replace('//FIELDS',(Get-LifecycleCode $c 'private static TimeWarp.Modes?' 'private static bool AtmosphericFlight'))
 $test=$test.Replace('//RESET',(Get-LifecycleCode $c 'private static void ResetMeter()' 'private static double Now'))
 $test=$test.Replace('//STATE',(Get-LifecycleCode $c 'internal static bool Active =>' 'internal static double Target'))
-$test=$test.Replace('//LIFE',(Get-LifecycleCode $c 'internal static void Start()' 'internal static bool Receive('))
+$test=$test.Replace('//LIFE',(Get-LifecycleCode $c 'internal static void Start()' 'private static bool Recent('))
 $test=$test.Replace('//TICK',(Get-LifecycleCode $c 'internal static void Tick()' 'if (!Playable)'))
 Add-Type -TypeDefinition $test -CompilerOptions '/nowarn:0649,0414,0169'
 [OrphanFixture.Regression]::Run()

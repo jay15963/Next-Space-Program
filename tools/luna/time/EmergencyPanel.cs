@@ -102,10 +102,25 @@ namespace LmpClient.Nsp
     internal sealed class EmergencyPanel : MonoBehaviour
     {
         private const string Block = "NSP.Emergency";
+        private const string Reconfirm = "O aviso ou o controle da nave mudou. Confira a lista e clique de novo para confirmar sua escolha.";
         private static EmergencyPanel panel;
         private Wire.Frame state;
         private string action, status;
-        private bool switching, claimed, enteredFlight;
+        // Only CheckOwnership commits a switch. A refused request for V
+        // must leave U recoverable while U is still the local flight.
+        private long selection, pending, confirmSwitch;
+        private Guid confirmFrom, pressedFrom, queuedFrom;
+        private float confirmAt, pressedAt, queuedAt;
+        private Wire.Frame pressed, queued;
+        private bool queuedControl, queuedUpdate, pressedControl, pressedUpdate;
+        private long queuedTarget;
+        private Wire.Loss Choice => state?.Losses.FirstOrDefault(x => x.Transfer == selection);
+        private Wire.Loss Request => state?.Losses.FirstOrDefault(x => x.Transfer == pending);
+        internal static bool OwnsRecovery(Guid id, long transfer) =>
+            Visible && panel.claimed && panel.selection == transfer && panel.Choice?.Vessel == id &&
+            HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel?.id == id && FlightChannel.Own(id);
+
+        private bool switching, claimed, enteredFlight, pendingArrival;
         private float retry, started;
         internal static bool Visible => panel != null && panel.state != null;
 
@@ -117,11 +132,29 @@ namespace LmpClient.Nsp
                 DontDestroyOnLoad(host);
                 panel = host.AddComponent<EmergencyPanel>();
             }
-            if (panel.state == null || frame.Incident != panel.state.Incident)
+            var previous = panel.Choice;
+            if (panel.state == null || frame.Session != panel.state.Session ||
+                frame.Incident != panel.state.Incident ||
+                frame.Warning != panel.state.Warning)
             {
-                panel.action = panel.status = null;
-                panel.enteredFlight = panel.claimed = panel.switching = false;
-                LunaLog.Log($"NSP pause #{frame.Incident} UT={frame.Ut:F6}");
+                bool interrupted = panel.switching || panel.pending != 0 || panel.confirmSwitch != 0 ||
+                    panel.action == "take" || panel.action == "resume";
+                panel.action = null;
+                panel.status = interrupted ? Reconfirm : null;
+                panel.pressed = panel.queued = null;
+                panel.confirmSwitch = panel.pending = 0;
+                panel.switching = panel.pendingArrival = false;
+                if (previous == null || frame.Session != panel.state.Session || frame.Ut != panel.state.Ut ||
+                    !frame.Losses.Any(x => x.Transfer == previous.Transfer &&
+                    x.Vessel == previous.Vessel && x.SourceSession == previous.SourceSession &&
+                    x.SourceSeq == previous.SourceSeq && x.HasLanding == previous.HasLanding &&
+                    x.HasSample == previous.HasSample))
+                {
+                    panel.enteredFlight = panel.claimed = false;
+                    panel.selection = frame.Losses[0].Transfer;
+                }
+                if (panel.state == null || frame.Incident != panel.state.Incident)
+                    LunaLog.Log($"NSP pause #{frame.Incident} UT={frame.Ut:F6}");
             }
             panel.state = frame;
             Hold();
@@ -146,6 +179,10 @@ namespace LmpClient.Nsp
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
                 null, Type.EmptyTypes, null);
 
+        private static bool LocalPilot(Wire.Loss loss) => loss != null &&
+            OwnsRecovery(loss.Vessel,loss.Transfer) && LockSystem.LockQuery.UpdateLockBelongsToPlayer(
+                loss.Vessel,SettingsSystem.CurrentSettings.PlayerName);
+
         // The clock can rewind the UT before the host rotates its body again.
         // A packed ship then has two valid altitude readings but its saved
         // ground position and the orbit's meridian refer to different frames.
@@ -153,13 +190,18 @@ namespace LmpClient.Nsp
         private static Vector3d Turn(Vector3d q, double c, double s) =>
             new Vector3d(c*q.x - s*q.y, s*q.x + c*q.y, q.z);
 
-        private static bool Corroborated(Vessel selected, Vector3d local, double ut, double c, double s, out Guid witness)
+        private bool Corroborated(Vessel selected, Vector3d local, double ut, double c, double s, out Guid witness)
         {
             witness = Guid.Empty;
             var body = selected.mainBody;
             foreach (var other in FlightGlobals.Vessels)
             {
-                if (other == null || other == selected || other.mainBody != body) continue;
+                if (other == null || other == selected || other.id == selected.id || other.mainBody != body) continue;
+                // A healthy witness need not be in the warning. A second lost
+                // pilot must have proved recovery before corroborating either orbit.
+                var peer = state.Find(other.id);
+                if (peer != null && (!peer.Ready || !peer.HasSample || peer.HasLanding)) continue;
+                if (peer == null && state.Total != state.Losses.Length) continue;
                 LunaLog.Log(FormattableString.Invariant($"NSP corroboration loaded={other.loaded} packed={other.packed} controlled={LockSystem.LockQuery.ControlLockExists(other.id)} sit={other.situation} alt={other.altitude:F2} orbit={other.orbit?.epoch:F6}"));
                 var owner = LockSystem.LockQuery.GetControlLockOwner(other.id);
                 if (string.IsNullOrEmpty(owner) || owner != LockSystem.LockQuery.GetUpdateLockOwner(other.id) ||
@@ -200,7 +242,10 @@ namespace LmpClient.Nsp
             var orbit = v.orbit;
             string player = SettingsSystem.CurrentSettings.PlayerName;
             LunaLog.Log(FormattableString.Invariant($"NSP preflight scale={UnityEngine.Time.timeScale} packed={v.packed} rb={v.rootPart?.rb?.isKinematic} epoch={orbit.epoch-ut:F6} delta={(original-expected).magnitude:F4} agl={v.heightFromTerrain:F1}"));
-            if (UnityEngine.Time.timeScale != 0 || !v.packed || v.rootPart == null ||
+            var selected = Choice;
+            if (selected == null || !selected.Ready || !selected.HasSample || selected.HasLanding ||
+                selected.Vessel != v.id || !LocalPilot(selected) ||
+                UnityEngine.Time.timeScale != 0 || !v.packed || v.rootPart == null ||
                 (v.rootPart.rb != null && !v.rootPart.rb.isKinematic) || VesselCommon.IsSpectating ||
                 !LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id,player) ||
                 !LockSystem.LockQuery.UpdateLockBelongsToPlayer(v.id,player) ||
@@ -258,9 +303,17 @@ namespace LmpClient.Nsp
 
         private void PrepareArrival()
         {
-            if (!enteredFlight || !HighLogic.LoadedSceneIsFlight) return;
+            // Release runs after the clock accepted its first running frame.
+            // Check the frozen selection and current authority, not CurrentWarning.
+            var live = ClockClient.Current;
+            var loss = Choice;
+            if (!enteredFlight || loss == null || !ClockClient.HasClock || live == null ||
+                live.Incident != 0 || live.Session != state.Session || live.Revision <= state.Revision ||
+                ClockClient.LastPauseUt != state.Ut || UnityEngine.Time.timeScale != 0 ||
+                !LocalPilot(loss)) return;
             var v = FlightGlobals.ActiveVessel;
-            if (v == null || v.id != state.Vessel || !v.loaded || !v.packed || v.LandedOrSplashed ||
+            if (v == null || v.id != loss.Vessel || !v.loaded || !v.packed || v.LandedOrSplashed ||
+                v.rootPart == null || (v.rootPart.rb != null && !v.rootPart.rb.isKinematic) ||
                 v.situation != Vessel.Situations.FLYING || v.mainBody == null || v.orbitDriver == null ||
                 v.orbit == null || v.orbit.referenceBody != v.mainBody || v.vesselTransform == null) return;
             var body = v.mainBody;
@@ -273,14 +326,32 @@ namespace LmpClient.Nsp
                 LunaLog.LogWarning($"NSP arrival mismatch: saved={v.altitude:F2} orbit={predicted:F2} root={before:F2}");
                 return;
             }
-            var checkpoint = FuelTransfer.Checkpoint(v.id,state.Incident);
-            if (checkpoint != null && claimed && LandingRecovery.Ready(v,checkpoint,state.Ut))
+            var checkpoint = FuelTransfer.Checkpoint(v.id,selection,state);
+            if (loss.HasLanding && (checkpoint == null || !LandingRecovery.Ready(v,checkpoint,state.Ut)))
+            {
+                LunaLog.LogWarning("NSP landing checkpoint unavailable on release");
+                return;
+            }
+            if (checkpoint != null)
                 LandingRecovery.Orient(v,checkpoint);
-            var expected = body.GetWorldSurfacePosition(v.latitude,v.longitude,v.altitude) - body.position;
-            var original = v.rootPart == null ? Vector3d.zero :
-                (Vector3d)v.rootPart.transform.position - body.position;
+            bool meridian = checkpoint == null && !loss.HasLanding && loss.HasSample && loss.Ready;
+            var expected = Vector3d.zero;
+            var original = Vector3d.zero;
+            if (meridian)
+            {
+                try
+                {
+                    expected = body.GetWorldSurfacePosition(v.latitude,v.longitude,v.altitude) - body.position;
+                    original = (Vector3d)v.rootPart.transform.position - body.position;
+                }
+                catch (Exception ex)
+                {
+                    meridian = false;
+                    LunaLog.LogWarning("NSP arrival meridian unavailable: " + ex.GetType().Name);
+                }
+            }
             v.orbitDriver.updateFromParameters();
-            if (claimed && checkpoint == null)
+            if (meridian)
             {
                 try { MatchMeridian(v,expected,original); }
                 catch (Exception ex) { LunaLog.LogWarning("NSP arrival meridian failed: " + ex.GetType().Name); }
@@ -288,7 +359,7 @@ namespace LmpClient.Nsp
             // KSP counts rendered frames even at timeScale=0. Give this newly
             // loaded ship its normal one-time startup window on the first step.
             RestartHold?.Invoke(v, null);
-            if (claimed) LandingRecovery.RestoreInput(v,checkpoint,state.Ut);
+            if (checkpoint != null) LandingRecovery.RestoreInput(v,checkpoint,state.Ut);
             double after = ((Vector3d)v.vesselTransform.position - body.position).magnitude - body.Radius;
             LunaLog.Log($"NSP arrival UT={state.Ut:F6} orbit={predicted:F2} root={before:F2}->{after:F2} startup={RestartHold != null}");
         }
@@ -300,8 +371,12 @@ namespace LmpClient.Nsp
             {
                 if (resume)
                 {
+                    // Clear the prior pause before PrepareArrival can register
+                    // a confirmed rotation. RememberPause must keep that new pair.
+                    SurfaceReplica.BeginPause();
                     panel.PrepareArrival();
-                    SurfaceReplica.RememberPause(panel.state.Vessel, panel.state.Ut);
+                    foreach (var loss in panel.state.Losses)
+                        if (loss.Vessel != Guid.Empty) SurfaceReplica.RememberPause(loss.Vessel,panel.state.Ut);
                 }
             }
             catch (Exception ex) { LunaLog.LogWarning("NSP arrival failed: " + ex.GetType().Name); }
@@ -319,9 +394,25 @@ namespace LmpClient.Nsp
         {
             if (state == null) return;
             Hold();
+            if (claimed && !switching && !LocalPilot(Choice))
+            {
+                enteredFlight = claimed = false;
+                status = Reconfirm;
+            }
             string selected = action;
             action = null;
-            if (selected == "resume") ClockClient.Resume(state.Incident);
+            if (!SameContext())
+            {
+                if (!switching) pending = 0;
+                status = Reconfirm;
+                return;
+            }
+            if (selected == "resume")
+            {
+                if (ClockClient.CurrentWarning(state.Incident,state.Warning))
+                    ClockClient.Resume(state.Incident,state.Warning);
+                else status = Reconfirm;
+            }
             if (selected == "wait") status = "Aguardando. A partida continua pausada.";
             try
             {
@@ -335,16 +426,60 @@ namespace LmpClient.Nsp
             }
         }
 
+        private static Guid Focus => HighLogic.LoadedSceneIsFlight ?
+            FlightGlobals.ActiveVessel?.id ?? Guid.Empty : Guid.Empty;
+        private static bool Controls(Guid id) => id != Guid.Empty && FlightChannel.Own(id);
+        private static bool Updates(Guid id) => id != Guid.Empty &&
+            LockSystem.LockQuery.UpdateLockBelongsToPlayer(id,SettingsSystem.CurrentSettings.PlayerName);
+
+        // A new deliberate risk override remains valid with no pilot.
+        // A click made before control or focus changed is a different action.
+        private void QueueAction(string value)
+        {
+            queued = state;
+            queuedAt = UnityEngine.Time.realtimeSinceStartup;
+            queuedFrom = Focus;
+            queuedControl = Controls(queuedFrom);
+            queuedUpdate = Updates(queuedFrom);
+            queuedTarget = pending;
+            action = value;
+        }
+
+        private bool SameContext()
+        {
+            var original = queued;
+            queued = null;
+            return original == null || (state.Session == original.Session &&
+                ClockClient.CurrentWarning(original.Incident,original.Warning) &&
+                UnityEngine.Time.realtimeSinceStartup - queuedAt < 2 &&
+                pending == queuedTarget && queuedFrom == Focus &&
+                queuedControl == Controls(queuedFrom) && queuedUpdate == Updates(queuedFrom));
+        }
+
         private void Failed(string message)
         {
             status = message;
-            switching = claimed = false;
+            switching = pendingArrival = false;
+            pending = 0;
         }
 
         private void SelectVessel()
         {
-            Guid id = state.Vessel;
-            if (id == Guid.Empty || switching) return;
+            if (switching) return;
+            if (pending == 0) pending = selection;
+            var request = Request;
+            if (request == null || request.Vessel == Guid.Empty || request.Ready ||
+                !ClockClient.CurrentWarning(state.Incident,state.Warning))
+            {
+                Failed(Reconfirm);
+                return;
+            }
+            Guid id = request.Vessel;
+            if (request.HasSample && !FuelTransfer.Received(id,pending))
+            {
+                Failed("Ainda estamos recebendo os dados desta nave. Aguarde e tente novamente.");
+                return;
+            }
             var v = FlightGlobals.FindVessel(id);
             if (v == null)
             {
@@ -359,9 +494,11 @@ namespace LmpClient.Nsp
             }
             retry = started = UnityEngine.Time.realtimeSinceStartup;
             switching = true;
+            pendingArrival = false;
             status = "Aguardando a confirmação de controle do servidor…";
             if (HighLogic.LoadedSceneIsFlight)
             {
+                pendingArrival = v.loaded && v.packed && v.situation == Vessel.Situations.FLYING;
                 if (FlightGlobals.ActiveVessel != v && !FlightGlobals.SetActiveVessel(v))
                     Failed("Troca de nave indisponível neste voo. A pausa foi mantida.");
                 return;
@@ -372,7 +509,7 @@ namespace LmpClient.Nsp
                 Failed("Volte ao centro espacial ou à estação de rastreio para assumir.");
                 return;
             }
-            var burn = FuelTransfer.Checkpoint(id,state.Incident);
+            var burn = FuelTransfer.Checkpoint(id,pending);
             if (burn != null && !LandingRecovery.Apply(v,burn,state.Ut))
             {
                 Failed("Ainda não foi possível validar a frenagem. A partida continua pausada.");
@@ -401,7 +538,7 @@ namespace LmpClient.Nsp
                 return;
             }
             game.flightState.universalTime = state.Ut;
-            enteredFlight = true;
+            pendingArrival = true;
             FlightDriver.StartAndFocusVessel(game, index);
         }
 
@@ -413,23 +550,34 @@ namespace LmpClient.Nsp
                 Failed("Controle não confirmado. Aguarde a sincronização e tente novamente.");
                 return;
             }
-            var id = state.Vessel;
+            var request = Request;
+            // Scene loading can stall the receive timer. Wait for a fresh
+            // frame, never acquire a lock from an expired warning.
+            if (request == null || !ClockClient.CurrentWarning(state.Incident,state.Warning)) return;
+            var id = request.Vessel;
             if (!HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel == null ||
-                FlightGlobals.ActiveVessel.id != id || now < retry) return;
+                FlightGlobals.ActiveVessel.id != id || !FlightGlobals.ActiveVessel.loaded || now < retry) return;
             retry = now + 0.6f;
             if (LockSystem.LockQuery.ControlLockBelongsToPlayer(id, SettingsSystem.CurrentSettings.PlayerName))
             {
-                if (VesselCommon.IsSpectating) return;
-                var burn = FuelTransfer.Checkpoint(id,state.Incident);
-                if (burn != null && (!LockSystem.LockQuery.UpdateLockBelongsToPlayer(id,SettingsSystem.CurrentSettings.PlayerName) ||
-                    !LandingRecovery.Ready(FlightGlobals.ActiveVessel,burn,state.Ut)))
+                if (VesselCommon.IsSpectating ||
+                    !LockSystem.LockQuery.UpdateLockBelongsToPlayer(id,SettingsSystem.CurrentSettings.PlayerName)) return;
+                if (request.HasSample && !FuelTransfer.Reconciled(FlightGlobals.ActiveVessel,pending))
+                {
+                    status = "Conferindo os recursos da nave…";
+                    return;
+                }
+                var burn = FuelTransfer.Checkpoint(id,pending);
+                if (request.HasLanding && (burn == null || !LandingRecovery.Ready(FlightGlobals.ActiveVessel,burn,state.Ut)))
                 {
                     status = "Aguardando a confirmação da frenagem e do motor…";
                     return;
                 }
-                if (burn != null) enteredFlight = true;
+                selection = pending;
+                enteredFlight = pendingArrival || burn != null;
                 claimed = true;
-                switching = false;
+                switching = pendingArrival = false;
+                pending = 0;
                 status = "Controle confirmado. Confira a potência dos motores ao retomar.";
                 LunaLog.Log("NSP takeover confirmed");
                 return;
@@ -458,39 +606,116 @@ namespace LmpClient.Nsp
                 GUI.enabled = true;
                 GUI.matrix = Matrix4x4.identity;
                 Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.01f,0.02f,0.05f,0.76f));
-                float s = Mathf.Min(Screen.width / 790f, Screen.height / 430f, 1.42f);
-                GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - s * 740) / 2,
-                    (Screen.height - s * 374) / 2, 0), Quaternion.identity, new Vector3(s,s,1));
-                Fill(new Rect(0,0,740,374), new Color(.055f,.09f,.14f,1));
+                float height = 326 + 55 * state.Losses.Length;
+                float s = Mathf.Min(Screen.width / 850f, Screen.height / (height + 32), 1.42f);
+                GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - s * 810) / 2,
+                    (Screen.height - s * height) / 2, 0), Quaternion.identity, new Vector3(s,s,1));
+                Fill(new Rect(0,0,810,height), new Color(.055f,.09f,.14f,1));
                 var gold = new Color(1,.69f,.25f);
-                Fill(new Rect(0,0,740,6), gold);
+                Fill(new Rect(0,0,810,6), gold);
                 var label = new GUIStyle(GUI.skin.label) { richText=false, wordWrap=true, fontSize=14 };
                 label.normal.textColor = gold;
-                GUI.Label(new Rect(32,21,675,23), "NEXT SPACE PROGRAM     /     EMERGÊNCIA EM VOO", label);
+                GUI.Label(new Rect(32,20,746,23), "NEXT SPACE PROGRAM     /     EMERGÊNCIA EM VOO", label);
                 label.fontSize = 36;
                 label.fontStyle = FontStyle.Bold;
                 label.normal.textColor = Color.white;
-                GUI.Label(new Rect(30,49,680,56), "Partida pausada", label);
+                GUI.Label(new Rect(30,47,750,55), "Partida pausada", label);
                 label.fontSize = 18;
                 label.fontStyle = FontStyle.Normal;
-                string name = string.IsNullOrEmpty(state.Missing) ? "um jogador" : state.Missing;
-                GUI.Label(new Rect(32,109,675,62), state.Returned ?
-                    name + " voltou. Combinem quem vai pilotar antes de retomar." :
-                    "Perdemos a conexão com " + name + ". Aguardando o retorno do jogador.", label);
-                GUI.Label(new Rect(32,169,676,73),
-                    "Se a queima continuar sem piloto, a missão pode ser perdida. Antes de retomar, espere o piloto voltar ou assuma a nave.", label);
+                GUI.Label(new Rect(32,108,748,62),
+                    "Um piloto perdeu a conexão. Aguardem o retorno ou assumam as naves. Retomar sem piloto pode interromper a manobra e causar a perda da missão.", label);
+                var button = new GUIStyle(GUI.skin.button) { fontSize=16, fontStyle=FontStyle.Bold };
+                bool fresh = ClockClient.CurrentWarning(state.Incident,state.Warning);
+                // IMGUI reports a mouse click on release. Do not rebind a
+                // press on a previous warning to the same button in this one.
+                var source = Focus;
+                float now = UnityEngine.Time.realtimeSinceStartup;
+                if (Event.current.rawType == EventType.MouseDown)
+                {
+                    pressed = fresh ? state : null;
+                    pressedFrom = source;
+                    pressedControl = Controls(source);
+                    pressedUpdate = Updates(source);
+                    pressedAt = now;
+                }
+                bool validClick = Event.current.rawType != EventType.MouseUp ||
+                    (pressed != null && pressed.Session == state.Session && pressed.Incident == state.Incident &&
+                    pressed.Warning == state.Warning && pressedFrom == source && now - pressedAt < 2 &&
+                    pressedControl == Controls(source) && pressedUpdate == Updates(source));
+                if (confirmSwitch != 0 && (confirmFrom != source || now - confirmAt > 8 || !fresh))
+                {
+                    confirmSwitch = 0;
+                    status = Reconfirm;
+                }
+                bool risk = state.Total != state.Losses.Length;
+                float y = 172;
+                foreach (var loss in state.Losses)
+                {
+                    bool here = selection == loss.Transfer;
+                    bool requested = switching && pending == loss.Transfer;
+                    bool ready = fresh && loss.Ready;
+                    // A Luna control lock may predate the pilot's confirmation.
+                    // It does not prove the ship is ready, or bar a local claim.
+                    bool controlled = loss.Vessel != Guid.Empty &&
+                        !string.IsNullOrEmpty(LockSystem.LockQuery.GetControlLockOwner(loss.Vessel));
+                    risk |= !ready;
+                    bool received = loss.HasSample && FuelTransfer.Received(loss.Vessel,loss.Transfer);
+                    string code = loss.Vessel == Guid.Empty ? "Nave não identificada" :
+                        "Nave " + loss.Vessel.ToString("N").Substring(0,8);
+                    string name = string.IsNullOrEmpty(loss.Missing) ? "Piloto" : loss.Missing;
+                    if (name.Length > 22) name = name.Substring(0,21) + "…";
+                    string data = loss.Vessel == Guid.Empty ? "" : !loss.HasSample ? " • sem dados de recuperação" :
+                        !received ? " • recebendo dados" : loss.HasLanding ? " • frenagem" : " • recursos recebidos";
+                    Fill(new Rect(30,y,750,51), here ? new Color(.10f,.19f,.26f) : new Color(.08f,.13f,.19f));
+                    label.fontSize = 16;
+                    label.normal.textColor = Color.white;
+                    GUI.Label(new Rect(42,y+2,524,25), name + (loss.Returned ? " voltou" : " está fora") + "    ·    " + code, label);
+                    label.fontSize = 14;
+                    label.normal.textColor = ready ? new Color(.39f,.91f,.72f) : gold;
+                    string control = ready ? "Piloto pronto" : controlled ? "Controle detectado" :
+                        requested ? "Confirmando controle" : "Sem piloto confirmado";
+                    GUI.Label(new Rect(42,y+24,520,24), control + data, label);
+                    GUI.enabled = fresh && !switching && !(here && claimed) && !ready &&
+                        loss.Vessel != Guid.Empty && (!loss.HasSample || received);
+                    if (GUI.Button(new Rect(567,y+5,205,41), ready ? "Pronta" : here && claimed ?
+                        "Nave assumida" : confirmSwitch == loss.Transfer ? "Confirmar troca" : "Assumir nave", button))
+                    {
+                        if (!validClick) status = Reconfirm;
+                        else if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel != null &&
+                            FlightGlobals.ActiveVessel.id != loss.Vessel && confirmSwitch != loss.Transfer)
+                        {
+                            confirmSwitch = loss.Transfer;
+                            confirmAt = now;
+                            confirmFrom = source;
+                            status = "Ao trocar, sua nave atual pode ficar sem piloto. Confirme a troca na linha escolhida.";
+                        }
+                        else
+                        {
+                            pending = loss.Transfer;
+                            confirmSwitch = 0;
+                            QueueAction("take");
+                        }
+                    }
+                    GUI.enabled = true;
+                    y += 55;
+                }
                 label.fontSize = 16;
                 label.normal.textColor = gold;
-                GUI.Label(new Rect(32,237,675,54), status ?? (state.Vessel == Guid.Empty ?
-                    "O servidor não identificou uma nave sob controle desse jogador." :
-                    "Assumir a nave mantém a pausa até alguém escolher retomar."), label);
-                var button = new GUIStyle(GUI.skin.button) { fontSize=16, fontStyle=FontStyle.Bold };
-                if (GUI.Button(new Rect(32,301,164,46), "Aguardar", button)) action = "wait";
-                GUI.enabled = !switching && !claimed && state.Vessel != Guid.Empty;
-                if (GUI.Button(new Rect(209,301,200,46), claimed ? "Nave assumida" : "Assumir nave", button)) action = "take";
-                GUI.enabled = !switching;
-                if (GUI.Button(new Rect(422,301,286,46), claimed || state.Returned ?
-                    "Retomar em 1×" : "Retomar mesmo assim", button)) action = "resume";
+                int omitted = state.Total - state.Losses.Length;
+                string warning = omitted > 0 ? $"Mais {omitted} ocorrências fora da lista. Há risco para essas naves." :
+                    risk ? "Ainda há ocorrências sem piloto confirmado. Retomar afeta todas as naves." :
+                    "Os pilotos confirmaram o controle. Combinem o momento da retomada.";
+                GUI.Label(new Rect(32,y+7,746,42), fresh ? warning : "Aguardando atualização do servidor. A partida continua pausada.", label);
+                label.normal.textColor = Color.white;
+                GUI.Label(new Rect(32,y+49,746,46), status ?? "Assumir uma nave mantém a pausa até alguém escolher retomar.", label);
+                if (GUI.Button(new Rect(30,height-60,252,43), "Aguardar", button)) { confirmSwitch = 0; queued = null; action = "wait"; }
+                GUI.enabled = fresh && !switching;
+                if (GUI.Button(new Rect(296,height-60,484,43), risk ? "Retomar mesmo assim" :
+                    "Retomar em 1×", button))
+                {
+                    if (validClick) QueueAction("resume");
+                    else status = Reconfirm;
+                }
             }
             finally
             {

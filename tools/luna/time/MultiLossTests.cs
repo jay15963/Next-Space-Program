@@ -21,8 +21,9 @@ namespace Nsp.Time {
             return f;
         }
         private static void GuardClean(ClockPlugin h) {
-            Require(h.pausedLosses.Count==0 && h.pauseSources.Count==0 && h.frozen==null && h.missing==null &&
-                h.pendingParts.Count==0 && h.seats.Values.All(s=>s.PauseSource==Guid.Empty && s.PauseVessel==Guid.Empty && s.Fuel==null &&
+            Require(h.warning==0 && h.pausedLosses.Count==0 && h.pauseSources.Count==0 && h.frozen==null && h.missing==null &&
+                h.pendingParts.Count==0 && h.seats.Values.All(s=>s.Delivered.Count==0 && s.Notice==0 && s.ReadyTransfer==0 && s.ReadyUntil==0 &&
+                    s.PauseSource==Guid.Empty && s.PauseVessel==Guid.Empty && s.Fuel==null &&
                     s.FuelTime==0 && s.Input.Current==null && s.JoinedDuring==0 &&
                     !s.ControlledOther && !s.ReportedFlightDuringPause),"stale state after pause");
         }
@@ -65,6 +66,7 @@ namespace Nsp.Time {
             for(int i=0;i<(mode=="slow"?16:1);i++){
                 if(mode=="slow")Thread.Sleep(400);
                 h.Send(c,i+2,h.clock.Revision,0,v);
+                if(mode=="slow")h.Send(a,h.seats[a].Ack+1,h.clock.Revision,0,Guid.Empty);
             }
             if(mode!="no-C") {
                 Feed(h,c,v,52,52);
@@ -118,15 +120,17 @@ namespace Nsp.Time {
                 h.OnClientDisconnect(b2);locks.Remove(u);
                 Require(h.clock.EmergencyId==second && h.pausedLosses.Count==2,"repeat B replaced C");
                 var c2=Pilot("C");h.OnClientAuthenticated(c2);
-                var frames=c2.Received.Where(m=>m.ModName==FuelState.Channel).ToArray();
-                Require(frames.Length==(expect?1:0) &&
-                    (!expect || frames[0].Data.SequenceEqual(ch.Encode())),"legacy wire view changed");
+                Require(!c2.Received.Any(m=>m.ModName==Wire.Recovery.Channel),"early C2 delivery");
+                h.Send(c2,1,h.clock.Revision,0,Guid.Empty);
+                var frames=h.CheckDeliveries(c2);
+                Require(frames.Length==(expect?2:1) && frames[0].State.Encode().SequenceEqual(bBytes) &&
+                    (!expect || frames[1].State.Encode().SequenceEqual(ch.Encode())),"incomplete recovery list");
                 var lastSeen=h.seats[a].LastSeen;
-                h.Send(a,2,first,Wire.Resume,Guid.Empty);
+                h.Send(a,h.seats[a].Ack+1,first,Wire.Resume,Guid.Empty);
                 Require(h.clock.Paused && h.clock.EmergencyId==second && h.clock.Ut==at &&
                     h.seats[a].LastSeen==lastSeen && h.pausedLosses.Count==2 &&
                     h.pausedLosses[first].Read().Encode().SequenceEqual(bBytes),"old resume accepted or changed state");
-                h.Send(a,3,second,Wire.Resume,Guid.Empty);
+                h.Send(a,h.seats[a].Ack+1,second,Wire.Resume,Guid.Empty);
                 Require(!h.clock.Paused && h.clock.Rate==1 && h.clock.Ut==at,"current resume rejected");
                 GuardClean(h);
                 long resumed=h.clock.Revision;
@@ -140,15 +144,15 @@ namespace Nsp.Time {
                 keys.Seq++;keys.Keys=0;
                 Require(h.seats[a].Input.Accept(keys,keys.Session,h.keyFloor,resumed,keys.Stamp,Now),
                     "fresh input blocked after resume");
-                h.Send(c2,1,second,Wire.Resume,Guid.Empty);
+                h.Send(c2,2,second,Wire.Resume,Guid.Empty);
                 Require(h.clock.Revision==resumed && h.seats[c2].ActiveVessel==Guid.Empty,"late resume had effects");
                 // Old session and stale revision cannot repopulate the new world.
                 locks[v]="C";
-                h.Send(c2,2,resumed,0,v);
+                h.Send(c2,3,resumed,0,v);
                 var old=Feed(h,c2,v,52,62);
                 var current=h.seats[c2].Fuel;
                 var seen=h.seats[c2].LastSeen;
-                var delayed=new Wire.Command {Session=h.seats[c2].Session,Seq=3,Revision=second,
+                var delayed=new Wire.Command {Session=h.seats[c2].Session,Seq=4,Revision=second,
                     Rate=0,Reason=0,Alarm=double.PositiveInfinity,Vessel=Guid.Empty};
                 h.OnMessageReceived(c2,new TestMessage(Wire.Channel,delayed.Encode()));
                 Require(h.seats[c2].LastSeen==seen && h.seats[c2].Fuel==current &&
@@ -216,30 +220,32 @@ namespace Nsp.Time {
                 entry.HasSample==!noData && (h.frozen==null)==noData,"wrong latest pilot or missing data");
             if(!noData){
                 var expected=entry.Read();
-                expected.Transfer=latest;
-                Require(h.frozen.Encode().SequenceEqual(expected.Encode()),"legacy envelope changed source");
+                Require(h.frozen.Encode().SequenceEqual(expected.Encode()),"stable transfer changed source");
                 Require(h.frozen.Session!=(takeV?h.pausedLosses[first].Read().Session:
                     (vBytes==null?0:h.pausedLosses[before].Read().Session)),"wrong pilot source");
             }
             foreach(var ship in locks.Keys.ToArray())locks.Remove(ship);
             var next=Pilot(name);
             h.OnClientAuthenticated(next);
-            var delivered=next.Received.Where(m=>m.ModName==FuelState.Channel).ToArray();
-            Require(delivered.Length==(noData?0:1) &&
-                (noData || delivered[0].Data.SequenceEqual(h.frozen.Encode())),"missing takeover delivery");
+            Require(!next.Received.Any(m=>m.ModName==Wire.Recovery.Channel),"early takeover delivery");
+            h.Send(next,1,h.clock.Revision,0,Guid.Empty);
+            var delivered=h.CheckDeliveries(next);
+            Require(delivered.Length==h.pausedLosses.Values.Count(x=>x.HasSample) &&
+                (noData || delivered.Any(d=>d.State.Encode().SequenceEqual(h.frozen.Encode()))),"missing takeover delivery");
             locks[focused]=name;
             if(keep)locks[takeV?u:v]=name;
-            h.Send(next,1,h.clock.Revision,0,focused);
+            h.Send(next,2,h.clock.Revision,0,focused);
             h.OnClientDisconnect(next);
             Require(h.clock.EmergencyId==latest,"repeated recovery changed generation");
             if(mode=="C1-U-recover"){
                 locks.Clear();
                 var d=Pilot("D");h.OnClientAuthenticated(d);
-                var offer=d.Received.Where(m=>m.ModName==FuelState.Channel).ToArray();
-                Require(offer.Length==1 && offer[0].Data.SequenceEqual(h.frozen.Encode()) &&
+                h.Send(d,1,h.clock.Revision,0,Guid.Empty);
+                var offer=h.CheckDeliveries(d);
+                Require(offer.Length==1 && offer[0].State.Encode().SequenceEqual(h.frozen.Encode()) &&
                     h.frozen.Vessel==u,"reserved V delivered before authorization");
                 locks[v]="D";
-                h.Send(d,1,h.clock.Revision,0,v);
+                h.Send(d,2,h.clock.Revision,0,v);
                 h.OnClientDisconnect(d);
                 before=latest;
                 latest=h.clock.EmergencyId;
@@ -278,13 +284,14 @@ namespace Nsp.Time {
             // empty control enumeration explicitly to model update-only V.
             h.clock.Emergency(Now);
             h.FreezeLosses(c,h.seats[c],new Guid[0],Now);
+            h.Warn();
             h.seats[c].Interrupted=true;
             h.OnClientDisconnect(c);locks.Remove(v);
             long warning=h.clock.EmergencyId;
             Require(warning>first && h.vessel==v && h.frozen==null && !h.pausedLosses[warning].HasSample &&
                 h.pauseSources[v].SequenceEqual(source.Encode()),"update-only lock released V");
             var c2=Pilot("C");h.OnClientAuthenticated(c2);
-            Require(!c2.Received.Any(m=>m.ModName==FuelState.Channel),"reserved V released at login");
+            Require(!c2.Received.Any(m=>m.ModName==Wire.Recovery.Channel),"reserved V released at login");
             locks[v]="C";
             h.Send(c2,1,h.clock.Revision,0,v);
             h.OnClientDisconnect(c2);
@@ -296,8 +303,7 @@ namespace Nsp.Time {
             source.Released=h.frozen.Released;
             Require(h.pausedLosses[warning].Read().Encode().SequenceEqual(source.Encode()) &&
                 h.pausedLosses[first].Read().Encode().SequenceEqual(uBytes),"source changed during promotion");
-            source.Transfer=latest;
-            Require(h.frozen.Encode().SequenceEqual(source.Encode()),"wrong new warning envelope");
+            Require(h.frozen.Encode().SequenceEqual(source.Encode()),"wrong stable transfer after promotion");
             h.Send(a,2,warning,Wire.Resume,Guid.Empty);
             Require(h.clock.Paused && h.clock.EmergencyId==latest,"update-only warning resumed world");
             h.Send(a,3,latest,Wire.Resume,Guid.Empty);

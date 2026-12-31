@@ -60,7 +60,7 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             # During takeover the universe already has this craft. The packed
             # placeholder must not trigger a forced reload on other players.
             $mark='System.MessageSender.SendVesselMessage(FlightGlobals.ActiveVessel, true, BuildFlightReadyReason());'
-            @{ $mark = "if ($c.Paused && $c.Current?.Vessel == FlightGlobals.ActiveVessel.id) return;`n            $mark" }
+            @{ $mark = "if ($c.Paused && $c.Current?.Find(FlightGlobals.ActiveVessel.id) != null) return;`n            $mark" }
         }
         'VesselPositionMessageSender.cs' {
             $mark='if (!OrbitParametersAreOk(vessel)) return null;'

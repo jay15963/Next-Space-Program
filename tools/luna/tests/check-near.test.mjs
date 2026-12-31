@@ -115,6 +115,24 @@ bad('10.0000 PAIR ERROR k=1 post=0 reason=timeout')
 const B=ready('B'),C=ready('C')
 const refuse=(x,y=C)=>assert.equal(auditResume(x,y).valid,false)
 const filter=(s,key)=>s.split('\n').filter(l=>!l.includes(key)).join('\n')
+const previous='0.8000 HOLD 135.123457 role=B incident=7 warning=10 session=9007199254740992'+
+  ' scene=FLIGHT scale=0.000 link=False fresh=True focus='+upper+
+  ' clock=135.123457 rate=0 n=2 serial=70 rev=7 total=1 readyFrames=0'
+const revised=previous.replace('0.8000','1.2000').replace('warning=10','warning=11')
+  .replace('n=2 ','n=1 ').replace('serial=70 rev=7','serial=71 rev=8')
+const confirmed=B.replace(B.split('\n')[0],revised)
+const outage=previous+'\n'+confirmed
+assert.ok(auditResume(outage,C).valid)
+assert.equal(auditResume(outage,C).waits.B.supersededHolds,1)
+for(const [from,to] of [['rev=8','rev=9'],['n=1 ','n=2 '],['warning=10','warning=9'],
+  ['readyFrames=0','readyFrames=1'],['incident=7','incident=6'],['role=B','role=C'],
+  ['clock=135','clock=136'],['scale=0.000','scale=1.000'],['serial=71','serial=70'],
+  ['session=9007199254740992','session=9007199254740993'],[upper,lower],
+  ['resume 7 11','resume 7 10'],['fresh=True','fresh=False']]){
+  refuse(outage.replace(from,to))
+}
+refuse(previous+'\n1.1000 RELIEF PROOF role=B active=True incident=7 warning=10\n'+confirmed)
+refuse(B.replace('9.6000 cmd',previous.replace('0.8000','9.5000')+'\n9.6000 cmd'))
 assert.ok(auditResume(B,C).valid)
 assert.ok(auditResume(filter(B,'BLOCKED'),filter(C,'BLOCKED')).valid)
 refuse(filter(B,'active=True'))

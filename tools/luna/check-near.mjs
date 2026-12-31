@@ -78,6 +78,32 @@ export function auditResume(bText,cText){
     if(!start){bad(role+' missing PAIR START');return}
     const expected=start.f
     const same=f=>f.incident===expected.incident && f.warning===expected.warning
+    // A timed-out guest may leave the roster before either proof is offered.
+    // Only a leading, continuously frozen 2 -> 1 transition on the host can
+    // supersede that initial warning. All subsequent checks use the new one.
+    function initialWarning(){
+      if(role!=='B'||events[0]?.kind!=='HOLD'||same(events[0].f))return 0
+      const prior=events[0].f
+      if(!guid.test(prior.focus)||prior.focus===expected.booster||
+         !positive.test(prior.warning)||!positive.test(prior.rev)||
+         (BigInt(prior.warning)+1n).toString()!==expected.warning)return 0
+      let serial=0n
+      for(const {kind,f,line,index} of events){
+        if(kind!=='HOLD'||f.role!==role||f.incident!==expected.incident||f.session!==expected.session||
+           f.readyFrames!=='0'||f.scale!=='0.000'||f.rate!=='0'||f.link!=='False'||f.fresh!=='True'||
+           f.scene!=='FLIGHT'||f.focus!==prior.focus||f.total!=='1'||f.clock!==prior.clock||
+           line.split(' ')[2]!==f.clock||!/^\d+\.\d{6}$/.test(f.clock)||
+           !(Math.abs(+f.clock-expected.base)<=.00000051)||!positive.test(f.serial))return 0
+        const stamp=BigInt(f.serial)
+        if(same(f))return f.n==='1'&&stamp>serial&&
+          f.rev===(BigInt(prior.rev)+1n).toString()?index:0
+        if(f.n!=='2'||f.rev!==prior.rev||f.warning!==prior.warning||stamp<serial)return 0
+        serial=stamp
+      }
+      return 0
+    }
+    const initial=initialWarning()
+    if(initial)summary[role].supersededHolds=initial
     let active=false,paired=false,released=false
     for(const e of events){
       const {kind,f}=e
@@ -96,7 +122,7 @@ export function auditResume(bText,cText){
         paired=e===start;active=false
       }
       if(kind==='NEAR RESUME BLOCKED'||kind==='HOLD'){
-        if(!same(f)||f.role!==role||f.session!==expected.session)bad(role+' wait or hold changed context')
+        if((!same(f)&&e.index>=initial)||f.role!==role||f.session!==expected.session)bad(role+' wait or hold changed context')
         if(released)bad(role+' pause after release')
         if(kind==='NEAR RESUME BLOCKED'){
           if(!before)bad(role+' blocked at or after queued resume')

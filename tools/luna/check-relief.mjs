@@ -1,7 +1,8 @@
 // Offline only. QPC seconds align processes on one PC. Sessions are decimal strings,
 // never rounded JS numbers. Host line order is independent of client QPC.
 import {readdirSync,existsSync} from 'node:fs'
-import {join,resolve,basename} from 'node:path'
+import {join,basename} from 'node:path'
+import {roundFiles} from './round-files.mjs'
 import {pathToFileURL} from 'node:url'
 export const phases=['launch','split','cut','arm','resume','flight','final']
 const pilots=['B','C'], name=r=>'NSP_KSP'+(r==='A'?'113':r), count={A:12,B:5,C:12}, tanks={B:4,C:6}
@@ -10,28 +11,28 @@ import {uid,positive,same,close,fields,need,one,ordered,readText,jsonLines,sameS
 export {trace,inventory,layouts,localFreeze,checkSnapshot}
 
 import {stageRows,transitions} from './stages.mjs'
+import {auditSpent} from './spent-audit.mjs'
 const owner=(x,role,id)=>x?.id===id && x.own===name(role)&&x.upd===name(role)&&x.spec==='False'&&x.loaded==='True'
 const control=(m,role,id)=>m?.short===id.slice(0,8)&&m.owners===name(role)+'/'+name(role)&&m.spec==='False'&&m.fi==='True'&&+m.n===count[role]
 
 
 export function readRound(folder){
-  const lab=resolve(folder,'../..'),meta= readdirSync(folder).filter(f=>/^[ABC]-\d{6}\.client\.json$/.test(f))
+  const meta= readdirSync(folder).filter(f=>/^[ABC]-\d{6}\.client\.json$/.test(f))
     .map(f=>JSON.parse(readText(join(folder,f)))).sort((x,y)=>x.StartTicks.localeCompare(y.StartTicks))
   const data={host:readText(join(folder,'host-out.log')),links:{},clients:{},saved:{}}
   need(new Set(meta.map(x=>x.Number)).size===meta.length,'client PID reused')
   for(const m of meta){
     const role=m.Role,key=data.clients[role]?role+'2':role
     // Reconstruct only the expected local names. Never follow absolute paths from metadata.
-    const logName=root[role]+'-player-'+m.Tag+'.log',traceName='T-'+m.Number+'.log'
-    need(Object.hasOwn(root,role)&&!data.clients[key]&&key!=='A2'&&/^\d{6}$/.test(m.Tag)&&Number.isSafeInteger(m.Number)&&m.Number>0&&
-      m.Trace.replaceAll('\\','/').endsWith('/'+root[role]+'/'+traceName)&&m.Log.replaceAll('\\','/').endsWith('/'+logName),'bad client metadata '+key)
+    need(Object.hasOwn(root,role)&&!data.clients[key]&&key!=='A2','bad client metadata '+key)
+    const file=roundFiles(folder,m,root[role])
 
     need(key===role&&/^[A-Fa-f0-9]{64}$/.test(m.ClientSHA256)&&/^[A-Fa-f0-9]{64}$/.test(m.ProbeSHA256),'duplicate role or invalid build metadata')
     for(const prop of ['ClientSHA256','ProbeSHA256']){
       if(!data[prop])data[prop]=m[prop].toUpperCase()
       need(data[prop]===m[prop].toUpperCase(),'inconsistent '+prop)
     }
-    data.clients[key]={pid:m.Number,log:()=>readText(join(lab,logName)),text:()=>readText(join(lab,root[role],traceName))}
+    data.clients[key]={pid:m.Number,log:()=>readText(file.log),text:()=>readText(file.trace)}
   }
   for(const r of pilots)data.links[r]=jsonLines(readText(join(folder,r,'link.jsonl')))
   const dir=join(folder,'LMPServer','Universe','Vessels')
@@ -53,7 +54,7 @@ export function assemble(data,phase){
     need(!/Exploded!!|blast awesomeness|vessel [^\r\n]* crashed|crashed through terrain|NSP fuel matched=False/i.test(log),k+' explosion, crash or unmatched fuel')
     need(!sessions.has(r.session),'session reused '+k)
     sessions.add(r.session)
-    src[k]={...r,log,pid:file.pid,stages}
+    src[k]={...r,log,pid:file.pid,stages,text}
   }
   for(const r of pilots)net[r]=bridge(data.links[r],r,phase)
   need(net.B.seeds.up!==net.C.seeds.up&&net.B.seeds.down!==net.C.seeds.down,'bridge seeds reused')
@@ -200,10 +201,12 @@ export function interruption(ctx,text,phase){
   const pilotAt=C.single('PILOT').at
   ordered([pilotAt,brake.at,mark.at],'brake before cut')
   const coast=C.craft.filter(x=>x.at>=pilotAt&&x.at<brake.at)
-  need(coast.length>=100&&coast[0].at-pilotAt<1&&brake.at-coast.at(-1).at<1&&
-    coast.every((x,i)=>x.n==='12'&&owner(x,'C',id)&&+x.thrust===0&&+x.t===0&&
-      close(x.LF,coast[0].LF)&&close(x.Ox,coast[0].Ox)&&(!i||x.at-coast[i-1].at<1)),
-    'uncontrolled C or unrequested booster burn before BRAKE')
+  need(coast.length>=100,'too few C samples before BRAKE')
+  need(coast.every(x=>x.n==='12'&&owner(x,'C',id)),'C lost ownership before BRAKE')
+  need(coast.every(x=>+x.thrust===0&&+x.t===0&&close(x.LF,coast[0].LF)&&close(x.Ox,coast[0].Ox)),
+    'unrequested booster burn or changed fuel before BRAKE')
+  const maxGap=coast.reduce((gap,x,i)=>Math.max(gap,x.at-(i?coast[i-1].at:pilotAt)),brake.at-coast.at(-1).at)
+  need(maxGap<1,'C telemetry gap before BRAKE, '+maxGap.toFixed(4)+' s')
   result.coast={samples:coast.length,firstStage:+coast[0].stage,lastStage:+coast.at(-1).stage,
     seconds:coast.at(-1).ut-coast[0].ut,requestedAt:+brake.value,
     firstPositiveUT:C.craft.find(x=>x.at>=brake.at&&x.at<mark.at&&+x.thrust>1)?.ut}
@@ -457,7 +460,9 @@ export function finish(ctx,data){
   result.complete=true
   result.chargeParity=Object.values(result.saved).every(x=>close(x.charge,x.lastObservedCharge,2e-8))
   result.handoffParity=handoffParity(result.stages)
-  result.approved=result.handoffParity&&result.stageParity&&result.chargeParity&&result.stages.valid&&result.stages.launched&&
+  const {A,B,C}=src
+  result.spent=auditSpent({A:A.text,B:B.text,C:C.text,logs:{A:A.log,B:B.log,C:C.log}})
+  result.approved=result.spent.ok&&result.handoffParity&&result.stageParity&&result.chargeParity&&result.stages.valid&&result.stages.launched&&
     result.stages.boosterStages.length===0&&!!result.stages.firstLoaded
   result.exitUT=+end.ut
 }
@@ -480,6 +485,6 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     const result=verify(readRound(path),step)
     console.log(JSON.stringify(result,null,2))
     if(!result.complete)console.log('PARTIAL ONLY: final acceptance pending')
-    else if(!result.approved){console.error('FLIGHT OBSERVED: staging, instrumentation or charge unresolved');process.exitCode=2}
+    else if(!result.approved){console.error('FLIGHT OBSERVED: staging, spent decoupler, instrumentation or charge unresolved');process.exitCode=2}
   }catch(e){console.error('INCOMPLETE OR FAILED: '+e.message);process.exitCode=1}
 }

@@ -1,6 +1,7 @@
 // Read-only observation. Keep QPC and log order, including ties within one Unity frame.
 import {readFileSync,readdirSync} from 'node:fs'
-import {resolve,join} from 'node:path'
+import {join} from 'node:path'
+import {roundFiles} from './round-files.mjs'
 import {pathToFileURL} from 'node:url'
 const root={A:'KSP-113',B:'KSP-B',C:'KSP-C'}
 const hookNames=['FlightDriver.StartAndFocusVessel','ProtoVessel.Load','StageManager.RecalculateVesselStaging',
@@ -74,11 +75,11 @@ export function transitions(rows){
   return out
 }
 export function readStageFiles(folder){
-  const out={},lab=resolve(folder,'../..')
+  const out={}
   for(const name of readdirSync(folder).filter(s=>/^[ABC]-\d{6}\.client\.json$/.test(s))){
     const m=JSON.parse(readFileSync(join(folder,name),'utf8').replace(/^\uFEFF/,''))
     need(m.Role===name[0]&&Number.isSafeInteger(m.Number)&&m.Number>0&&!out[m.Role],'bad or repeated process')
-    const text=readFileSync(join(lab,root[m.Role],'T-'+m.Number+'.log'),'utf8')
+    const text=readFileSync(roundFiles(folder,m,root[m.Role]).trace,'utf8')
     out[m.Role]=stageRows(text)
   }
   return out

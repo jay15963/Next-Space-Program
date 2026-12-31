@@ -1,7 +1,8 @@
 // Offline only. QPC seconds align processes on one PC. Sessions are decimal strings,
 // never rounded JS numbers. Host line order is independent of client QPC.
 import {readdirSync} from 'node:fs'
-import {join,resolve,basename} from 'node:path'
+import {join,basename} from 'node:path'
+import {roundFiles} from './round-files.mjs'
 import {pathToFileURL} from 'node:url'
 export const phases=['launch','split','cut','C','B','resume','flight','final']
 const pilots=['B','C'], name=r=>'NSP_KSP'+(r==='A'?'113':r), count={B:5,C:12}, tanks={B:4,C:6}
@@ -44,19 +45,18 @@ const control=(m,role,id)=>m?.short===id.slice(0,8)&&m.owners===name(role)+'/'+n
 
 
 export function readRound(folder){
-  const lab=resolve(folder,'../..'),meta= readdirSync(folder).filter(f=>/^[ABC]-\d{6}\.client\.json$/.test(f))
+  const meta= readdirSync(folder).filter(f=>/^[ABC]-\d{6}\.client\.json$/.test(f))
     .map(f=>JSON.parse(readText(join(folder,f)))).sort((x,y)=>x.StartTicks.localeCompare(y.StartTicks))
   const data={host:readText(join(folder,'host-out.log')),links:{},clients:{},saved:{}}
   need(new Set(meta.map(x=>x.Number)).size===meta.length,'client PID reused')
   for(const m of meta){
     const role=m.Role,key=data.clients[role]?role+'2':role
     // Reconstruct only the expected local names. Never follow absolute paths from metadata.
-    const logName=root[role]+'-player-'+m.Tag+'.log',traceName='T-'+m.Number+'.log'
-    need(Object.hasOwn(root,role)&&!data.clients[key]&&key!=='A2'&&/^\d{6}$/.test(m.Tag)&&Number.isSafeInteger(m.Number)&&m.Number>0&&
-      m.Trace.replaceAll('\\','/').endsWith('/'+root[role]+'/'+traceName)&&m.Log.replaceAll('\\','/').endsWith('/'+logName),'bad client metadata '+key)
+    need(Object.hasOwn(root,role)&&!data.clients[key]&&key!=='A2','bad client metadata '+key)
+    const file=roundFiles(folder,m,root[role])
     need(m.ClientSHA256==='B502C63142A32FE82B3BE2FF8D53BC86A4D632C1386B5BB4CBA00A6AEB21E011'&&
       m.ProbeSHA256==='638F95F66A4725911DBB95F5D2641CCE43713FD9E880273E8BADCB5F867065D7','wrong build')
-    data.clients[key]={pid:m.Number,log:()=>readText(join(lab,logName)),text:()=>readText(join(lab,root[role],traceName))}
+    data.clients[key]={pid:m.Number,log:()=>readText(file.log),text:()=>readText(file.trace)}
   }
   for(const r of pilots)data.links[r]=jsonLines(readText(join(folder,r,'link.jsonl')))
   const dir=join(folder,'LMPServer','Universe','Vessels')

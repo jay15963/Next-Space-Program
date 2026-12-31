@@ -2,6 +2,8 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
+A [verificação do desacoplador](tests/p2-desacoplador.md) confirmou o defeito na réplica dos voos 58 e 66. No 61 o menu permaneceu desativado nas amostras, com lacuna de 1,57 s. Nos três resgates o host pousou enquanto o outro piloto permaneceu em órbita. A repetição do cadastro da nave antes da decolagem ainda exige tratamento. A conferência separa a falta de leituras de uma perda efetiva de controle.
+
 Nos [resgates por um terceiro piloto](tests/p2-resgate.md), o host assumiu o booster enquanto o convidado original permaneceu fora. O outro convidado retomou a partida da órbita. Os pousos foram a 0,818 e 0,823 m/s. O monitor confirmou a mudança 2 → 1 durante a reorganização local dos estágios, sem novo evento de estágio. O desacoplador gasto no servidor ainda aparecia disponível na primeira réplica. Houve diferença estimada de 1,113 s entre os relógios no segundo toque. O primeiro empuxo observado ocorreu a +1,08 e +1,06 s. T12 permanece parcial.
 
 No [voo 50](tests/p2-posicao-futura.md), o passo vertical bruto do convidado após 1 s foi de 2,798 m, ante 11,51 m no voo 31. Esse valor inclui o movimento das naves. A diferença entre os deslocamentos no instante de liberação foi de 0,076 m. A diferença lateral entre as separações dos centros chegou a 0,041 m. Ocorreu pausa de 94,56 s após corte de 47,62 s. O teste cobriu uma correção inicial de 8,15 m. Falta repetir o caso de 39 m e medir a diferença de altitude de até 7,08 m em voo livre.

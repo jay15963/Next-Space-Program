@@ -1,9 +1,18 @@
 // Test methods only. Never invoke the server entry point or initialize networking.
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Threading;
+using LmpCommon.Message.Data.Vessel;
+using LmpCommon.Message.Client;
+using LmpCommon.Message.Interface;
+using Server.Client;
 using Server.Context;
+using Server.Message;
 using Server.System;
 using Server.System.Vessel;
 
@@ -24,6 +33,126 @@ internal static class HostHookTests
         if (!ok) throw new Exception(error);
     }
 
+    private static ClientStructure LocalPeer()
+    {
+        // Do not run ClientStructure's constructor: it starts a send worker.
+        // The real sync handler only enqueues messages on this in-memory peer.
+        var peer = (ClientStructure)FormatterServices.GetUninitializedObject(typeof(ClientStructure));
+        peer.PlayerName = "LocalSyncFixture";
+        typeof(ClientStructure).GetField("<SendMessageQueue>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)
+            .SetValue(peer, new ConcurrentQueue<IServerMessageBase>());
+        return peer;
+    }
+
+    private static void CheckVesselSyncBytes()
+    {
+        var peer = LocalPeer();
+        var queue = peer.SendMessageQueue;
+        var sync = typeof(VesselMsgReader).GetMethod("HandleVesselsSync", BindingFlags.NonPublic | BindingFlags.Static);
+        var request = (VesselSyncMsgData)Activator.CreateInstance(typeof(VesselSyncMsgData), true);
+        var utf8 = new UTF8Encoding(false, true);
+        Check(VesselStoreSystem.CurrentVessels.IsEmpty, "Sync fixture requires an empty vessel store");
+        var id = Guid.NewGuid();
+        try
+        {
+            foreach (string name in new[] { "Orbital", "Estação São João 🚀" })
+            {
+                string craft = Craft(id, 91).Replace("name = Test", "name = " + name);
+                VesselStoreSystem.CurrentVessels[id] = new Server.System.Vessel.Classes.Vessel(craft);
+                string expected = VesselStoreSystem.GetVesselInConfigNodeFormat(id);
+                Check(expected.Contains(name), "Vessel text lost the fixture name before sync");
+                sync.Invoke(null, new object[] { peer, request });
+                Check(queue.TryDequeue(out var message) && queue.IsEmpty, "Expected one vessel sync reply");
+                var proto = (VesselProtoMsgData)message.Data;
+                Check(proto.VesselId == id && proto.NumBytes == utf8.GetByteCount(expected) &&
+                      proto.Data.Length == proto.NumBytes &&
+                      utf8.GetString(proto.Data, 0, proto.NumBytes) == expected,
+                      "Truncated vessel sync reply: declared " + proto.NumBytes + ", encoded " + utf8.GetByteCount(expected));
+            }
+        }
+        finally { VesselStoreSystem.CurrentVessels.TryRemove(id, out _); }
+        Console.WriteLine("PASS sync queue: ASCII, accented names and supplementary Unicode");
+    }
+
+    private static void CheckShadow(string universe)
+    {
+        var marker = Path.Combine(universe,"NSP-Fleet.shadow");
+        var output = new StringWriter();
+        var console = Console.Out;
+        var reader = new VesselMsgReader();
+        var peer = LocalPeer();
+        var factory = ServerContext.ClientMessageFactory;
+        var main = Guid.NewGuid();
+        var child = Guid.NewGuid();
+        void Send(VesselBaseMsgData data) =>
+            reader.HandleMessage(peer,factory.CreateNew<VesselCliMsg>(data));
+        void Split()
+        {
+            var d = factory.CreateNewMessageData<VesselDecoupleMsgData>();
+            d.GameTime=10; d.VesselId=main; d.NewVesselId=child; d.PartFlightId=6;
+            Send(d);
+        }
+        void Proto(Guid id,int first,int count,double at=11)
+        {
+            var p = factory.CreateNewMessageData<VesselProtoMsgData>();
+            p.GameTime=at; p.VesselId=id;
+            p.Data=Encoding.UTF8.GetBytes(Craft(id,Enumerable.Range(first,count).ToArray()));
+            p.NumBytes=p.Data.Length;
+            Send(p);
+        }
+        try
+        {
+            Console.SetOut(output);
+            Split();
+            Check(!output.ToString().Contains("[NSP.Fleet]"),"Observer active without marker");
+            VesselStoreSystem.CurrentVessels[main] = new Server.System.Vessel.Classes.Vessel(
+                Craft(main,Enumerable.Range(1,17).ToArray()));
+            var a = Guid.NewGuid(); var b = Guid.NewGuid(); var c = Guid.NewGuid();
+            VesselStoreSystem.CurrentVessels[a] = new Server.System.Vessel.Classes.Vessel(Craft(a,21,22,23));
+            VesselStoreSystem.CurrentVessels[b] = new Server.System.Vessel.Classes.Vessel(Craft(b,24,25,26));
+            File.WriteAllText(marker,"");
+            VesselStoreSystem.LoadExistingVessels();
+            Proto(child,6,12); // child arrives before structural notification
+            Split();
+            Split();
+            Proto(main,1,5);
+            Check(SpinWait.SpinUntil(() => VesselStoreSystem.VesselExists(child) &&
+                !VesselStoreSystem.GetVesselInConfigNodeFormat(main).Contains("uid = 6"),5000),
+                "Observer blocked Luna's stock proto handling");
+            var couple=factory.CreateNewMessageData<VesselCoupleMsgData>();
+            couple.GameTime=12; couple.VesselId=a; couple.CoupledVesselId=b;
+            couple.PartFlightId=23; couple.CoupledPartFlightId=24;
+            Send(couple);
+            Proto(a,21,6,13);
+            Check(SpinWait.SpinUntil(() => !VesselStoreSystem.VesselExists(b) &&
+                VesselStoreSystem.GetVesselInConfigNodeFormat(a).Contains("uid = 26"),5000),
+                "Observer changed stock coupling");
+            var undock=factory.CreateNewMessageData<VesselUndockMsgData>();
+            undock.GameTime=14; undock.VesselId=a; undock.NewVesselId=c; undock.PartFlightId=24;
+            Send(undock);
+            Proto(c,24,3,15);
+            Proto(a,21,3,15.5);
+            Check(SpinWait.SpinUntil(() => VesselStoreSystem.VesselExists(c) &&
+                !VesselStoreSystem.GetVesselInConfigNodeFormat(a).Contains("uid = 26"),5000),
+                "Observer changed stock undocking");
+            var trace = output.ToString().Split('\n').Where(s=>s.StartsWith("[NSP.Fleet]")).ToArray();
+            Check(trace.Length==7 && trace[0].Contains("observer ready") && trace[1].Contains("intent kind=Decouple")
+                && trace[2].Contains("observed kind=Decouple group=1 revision=1 parts=17->5+12")
+                && trace[4].Contains("observed kind=Couple group=2 revision=1 parts=3+3->6")
+                && trace[6].Contains("observed kind=Undock group=2 revision=2 parts=6->3+3"),
+                "Unexpected observer result: "+string.Join(" | ",trace));
+            Check(!File.Exists(Path.Combine(universe,"NSP-Checkpoint.bin")), "Observer wrote a checkpoint");
+        }
+        finally
+        {
+            Console.SetOut(console);
+            File.Delete(marker);
+            VesselStoreSystem.CurrentVessels.Clear();
+            VesselStoreSystem.LoadExistingVessels();
+        }
+        Console.WriteLine("PASS Luna message reader: 5+12, inverted delivery, duplicate, independent couple and undock");
+    }
+
     public static void Main()
     {
         string universe = ServerContext.UniverseDirectory;
@@ -33,11 +162,13 @@ internal static class HostHookTests
         string snapshot = Path.Combine(universe, "NSP-Checkpoint.bin");
         string vessels = Path.Combine(universe, "Vessels");
         Directory.CreateDirectory(vessels);
-        File.WriteAllText(Path.Combine(universe, "NSP-Parts.txt"), "1.2.3.4.5.6");
 
         // No settings or parts catalog are loaded in this isolated method test.
         Server.Settings.Structures.GeneralSettings.SettingsStore.ModControl = false;
         VesselStoreSystem.LoadExistingVessels();
+        CheckVesselSyncBytes();
+        CheckShadow(universe);
+        File.WriteAllText(Path.Combine(universe, "NSP-Parts.txt"), "1.2.3.4.5.6");
         Guid a = Guid.NewGuid(), b = Guid.NewGuid();
         string small = Path.Combine(vessels, b + ".txt");
         VesselDataUpdater.RawConfigNodeInsertOrUpdate(a, Craft(a, 1, 2, 3));

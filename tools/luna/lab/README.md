@@ -8,6 +8,14 @@ O [registro experimental](FleetLedger.cs) aceita uma divisão de uma nave em dua
 
 Execute `pwsh -NoProfile -File tools/luna/lab/Test-FleetLedger.ps1` para testar grupos independentes, 3+3 e 5+12 peças, reordenação, repetição concorrente e falhas na segunda saída. O [armazenamento experimental](FleetStore.cs) guarda os recibos por sessão e geração num arquivo independente. Ao reabrir, confere a integridade e reproduz cada operação desde a composição inicial. Um único gravador confirma por substituição atômica em disco local. Uma falha de gravação exige reabrir o arquivo e repetir a mesma operação. Os testes simulam interrupção de processo, não perda de energia. Há limites de 8 MiB, 1.024 naves, 65.536 peças e 4.096 recibos. Ainda falta compactar o histórico. Este núcleo ainda não substitui o cadastro em disco de seis peças, não altera o Luna e não trata tripulação ou estoque.
 
+### T04.3 no servidor de laboratório
+
+O gerador valida a sequência de instruções do Luna 0.29.2 e corrige o tamanho da resposta de sincronização. A fila passa a usar a quantidade de bytes UTF-8 do próprio pacote. O teste usa o método real com uma fila em memória e verifica nomes ASCII, acentuados e com um caractere fora do plano básico do Unicode.
+
+Em uma cópia recém-gerada, crie o arquivo vazio `Universe/NSP-Fleet.shadow` antes de abrir o servidor para ativar a observação. Sem ele, o observador permanece desligado. Procure a linha de inicialização e conte as linhas de conclusão em `[NSP.Fleet]`. Um aviso de intenção sozinho não confirma que os conjuntos de peças correspondem. Confira separadamente as composições nos clientes e no servidor.
+
+O observador lê mensagens antes do tratamento normal do Luna. Ele mantém em memória as peças de cada conjunto e as revisões das operações que conseguiu correlacionar. Atende apenas às naves de teste de 3, 5, 6, 12 e 17 peças. Conserva até 16 amostras por ID, até 128 IDs e 256 eventos, com uma janela de 10 s de tempo do jogo para observar os resultados. As chaves valem nessa execução. O observador não valida permissões, não decide conflitos de pilotagem e não grava ou restaura naves. A confirmação das duas saídas no receptor, a geração após F9 e o protocolo persistente continuam pendentes.
+
 ## Testes sem o jogo
 
 Use PowerShell 7 na raiz do projeto. A primeira verificação usa classes C# e arquivos sintéticos. A segunda exercita os métodos reais do servidor sem iniciar a rede. Cada pasta de saída deve ser nova.

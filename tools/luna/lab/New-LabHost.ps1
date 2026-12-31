@@ -62,6 +62,9 @@ $lines += '/r:"' + $Source + '\Server.dll"'
 $lines += '/r:"' + $Source + '\LunaConfigNode.dll"'
 $lines += '/out:"' + $Output + '\Nsp.Checkpoint.dll"'
 $lines += '"' + $PSScriptRoot + '\CheckpointBridge.cs"'
+foreach ($name in 'FleetLedger.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs') {
+    $lines += '"' + $PSScriptRoot + '\' + $name + '"'
+}
 $lines += '"' + $Checkpoint + '"'
 $lines | Set-Content -LiteralPath "$Output\checkpoint.rsp" -Encoding utf8BOM
 & $Compiler "@$Output\checkpoint.rsp"
@@ -123,5 +126,54 @@ if ($instructions[$next].OpCode.Name -ne 'pop' -or $instructions[$next+1].OpCode
     throw 'Unexpected proto insertion method'
 }
 Add-LabCall $body ($next+1) 'Capture'
+
+# The shadow ignores all events unless Universe/NSP-Fleet.shadow exists.
+# It has no return value, no transport and no access to the sender.
+$shadow = $bridge.Module.GetType('Nsp.Server.FleetShadowBridge')
+$start = $shadow.Methods | Where-Object Name -eq Start
+$observe = $shadow.Methods | Where-Object Name -eq Observe
+$load = $store.Methods | Where-Object Name -eq 'LoadExistingVessels'
+$returns = @($load.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ret' })
+if ($returns.Count -ne 1 -or $load.Body.Instructions[-1] -ne $returns[0] -or
+    $start.FullName -ne 'System.Void Nsp.Server.FleetShadowBridge::Start()' -or
+    $observe.FullName -ne 'System.Void Nsp.Server.FleetShadowBridge::Observe(System.Object)') {
+    throw 'Unexpected shadow callback or load sequence'
+}
+# Leave all branches targeting the old return instruction intact.
+$returns[0].OpCode = [Mono.Cecil.Cil.OpCodes]::Call
+$returns[0].Operand = $hostModule.Import($start)
+$load.Body.Instructions.Add([Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ret))
+$reader = $hostModule.GetType('Server.Message.VesselMsgReader')
+$handle = $reader.Methods | Where-Object Name -eq 'HandleMessage'
+$ops = $handle.Body.Instructions
+if ($ops[2].OpCode.Name -ne 'isinst' -or $ops[2].Operand.FullName -ne 'LmpCommon.Message.Data.Vessel.VesselBaseMsgData' -or
+    $ops[3].OpCode.Name -ne 'stloc.0' -or $ops[4].OpCode.Name -ne 'ldloc.0') {
+    throw 'Unexpected Luna vessel message reader'
+}
+$ops.Insert(4, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
+$ops.Insert(5, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call, $hostModule.Import($observe)))
+
+# The 0.29.2 sync reply writes UTF-8 Data but uses the UTF-16 character
+# count as NumBytes. Read the exact byte count from that same outbound array.
+# Leave the earlier string emptiness guard and every other message untouched.
+$sync = $hostModule.GetType('Server.Message.VesselMsgReader').Methods | Where-Object Name -eq 'HandleVesselsSync'
+$ops = $sync.Body.Instructions
+$proto = 'LmpCommon.Message.Data.Vessel.VesselProtoMsgData'
+$length = @($ops | Where-Object { $_.OpCode.Name -eq 'stfld' -and $_.Operand.FullName -eq "System.Int32 $($proto)::NumBytes" })
+if ($length.Count -ne 1) { throw 'Expected one sync proto byte count' }
+$i = $ops.IndexOf($length[0])
+if ($i -lt 5 -or $ops[$i-5].OpCode.Name -ne 'callvirt' -or
+    $ops[$i-5].Operand.FullName -ne 'System.Byte[] System.Text.Encoding::GetBytes(System.String)' -or
+    $ops[$i-4].OpCode.Name -ne 'stfld' -or $ops[$i-4].Operand.FullName -ne "System.Byte[] $($proto)::Data" -or
+    $ops[$i-3].OpCode.Name -ne 'ldloc.s' -or $ops[$i-3].Operand.VariableType.FullName -ne $proto -or
+    $ops[$i-2].OpCode.Name -ne 'ldloc.s' -or $ops[$i-2].Operand.VariableType.FullName -ne 'System.String' -or
+    $ops[$i-1].OpCode.Name -ne 'callvirt' -or $ops[$i-1].Operand.FullName -ne 'System.Int32 System.String::get_Length()') {
+    throw 'Unexpected vessel sync UTF-8 encoding sequence'
+}
+# [proto] -> [proto, proto] -> [proto, Data] -> [proto, int32 length]
+$ops[$i-2] = [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Dup)
+$ops[$i-1] = [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldfld, $ops[$i-4].Operand)
+$ops.Insert($i, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldlen))
+$ops.Insert(($i+1), [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Conv_I4))
 $hostModule.Write("$Output\Server.dll")
 Get-FileHash -LiteralPath "$Output\Server.dll","$Output\Nsp.Checkpoint.dll"

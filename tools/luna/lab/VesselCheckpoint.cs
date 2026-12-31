@@ -135,7 +135,7 @@ namespace Nsp.Server
 
         // Read only direct PART.uid fields in Luna's flat ConfigNode output.
         // A nested MODULE's uid is not a flight ID.
-        private static bool Inspect(Guid key, byte[] bytes, out List<uint> ids, out bool transient)
+        internal static bool Inspect(Guid key, byte[] bytes, out List<uint> ids, out bool transient)
         {
             ids = new List<uint>();
             transient = false;

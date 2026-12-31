@@ -4,7 +4,8 @@
 param([string]$Output = [IO.Path]::GetTempPath())
 $ErrorActionPreference = 'Stop'
 $Output = (Resolve-Path -LiteralPath $Output).Path
-Add-Type -Path "$PSScriptRoot/FleetLedger.cs", "$PSScriptRoot/FleetLedgerTests.cs", "$PSScriptRoot/FleetStore.cs", "$PSScriptRoot/FleetStoreTests.cs"
+Add-Type -Path "$PSScriptRoot/FleetLedger.cs", "$PSScriptRoot/FleetLedgerTests.cs", "$PSScriptRoot/FleetStore.cs", "$PSScriptRoot/FleetStoreTests.cs", "$PSScriptRoot/VesselCheckpoint.cs", "$PSScriptRoot/FleetShadow.cs", "$PSScriptRoot/FleetShadowTests.cs"
 $count = [FleetLedgerTests]::Run()
 $count += [FleetLedgerTests]::RunStore($Output)
-Write-Output "T04.1 e T04.2 — $count cenários aprovados, sem iniciar o jogo ou o servidor."
+$count += [FleetLedgerTests]::RunShadow()
+Write-Output "T04.1 a T04.3 — $count cenários aprovados, sem iniciar o jogo ou o servidor."

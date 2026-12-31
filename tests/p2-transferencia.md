@@ -145,6 +145,34 @@ O teste limitou a cadência dos dois clientes entre a troca e o corte. Foram 29 
 
 Depois da retomada a ponte do convidado registrou até 1,816 s de espera. O relógio voltou a pausar com o convidado ainda conectado. A automação rejeitou a autorização anterior e exigiu outra sessão mesmo para quem permanecia no voo. O painel do jogo tem um caminho de confirmação em voo que a sonda ainda não exercita. A auditoria de retomada recusou o segundo incidente. O ensaio terminou em pausa, sem pouso nem órbita confirmados. O servidor também guardou o motor como habilitado, embora o convidado o visse desligado no corte. Isso não demonstra empuxo nem consumo adicional.
 
+## Entrega depois do último impacto
+
+No voo 132, o pedido de controle foi feito na primeira oportunidade. A sonda recusou a entrega porque exigia o nome do planeta num objeto da fila do Luna que conserva o índice do planeta e omite o nome. Não houve corte de rede. O host manteve a atualização durante os 500 passos de física e recebeu 21 impactos. A primeira folga geométrica positiva apareceu 0,30 s depois do último impacto, no fim do passo 248. O host registrou 16.611 exceções em `SpaceCenterBuildingCollider.OnMouseOver` na plataforma e no início do voo. A causa dessa falha de interface permanece aberta. O voo 136 não repetiu a exceção.
+
+Na repetição, a sonda exigiu que as duas naves, o índice recebido e a referência ao corpo celeste identificassem o mesmo Kerbin. Um nome presente e divergente continua sendo recusado. O pedido do convidado foi imediato. A requisição de controle só seguiu para o Luna após duas medições do host com o mesmo instante para os dois veículos, distâncias crescentes, margem para um passo de cada veículo e conferência local dos volumes de colisão. A sonda não desliga colisão nem calor. Esse comportamento ainda está restrito ao ensaio.
+
+| Etapa do voo 136 | Evidência |
+| --- | --- |
+| Pedido e confirmação | 2,620 s até liberar o pedido e mais 0,320 s de jogo até o piloto obter os dois controles |
+| Geometria | 1.000 leituras válidas em dez segundos. Dois pares de posições com idade de 239 ms. A menor folga do host até a troca foi 25,81 m além do alcance do jato nos 31 passos conferidos |
+| Impactos | 21 no host antes da prova, zero depois e zero no convidado |
+| Diferença física na entrega | Pico interpolado de 0,896 m, até 0,114 m nos 1,5 s seguintes. Diferença de orientação de até 10,63° |
+| Interrupção | A 28.811 m do terreno, 4,504 s após assumir. Isolamento de 60,194 s |
+| Pausa | Primeira observação no host em 1,825 s. O mesmo instante em 507 observações durante cerca de 102 s |
+| Retorno | Nova sessão. Seis recursos conferidos e aplicados uma vez. Deslocamento de 13,273 m corrigido antes da liberação, com resíduo de 0,14 mm |
+| Liberação de +1,04 a +1,06 s | A separação vertical observada em Update mudou 4,024 m no host e 3,951 m no convidado. A diferença foi de 7,26 cm, ou 1,00 cm usando as raízes das peças |
+| Janela comum de +1,06 a +15 s | 698 passos dinâmicos. Erro de até 5,14 cm na nave superior e 37,59 cm no booster. A diferença lateral inicial do booster atingiu 1,02 cm |
+| Frenagem e pouso | Frenagem iniciada a 2.845 m com velocidade vertical de −307,09 m/s. Toque a −0,822 m/s e velocidade lateral de 0,059 m/s, sem paraquedas |
+| Órbita e gravação | 80,072 × 83,339 km. Duas saídas, 17 peças e quatro baterias confirmadas em disco e no primeiro envio do servidor. O controle negativo do voo 87 foi rejeitado |
+
+O voo 136 tem 748 de 750 passos com as duas naves carregadas. A nave superior ainda não estava disponível no convidado nos dois primeiros passos. Também faltou uma leitura do quadro a +0,04 s. Os dois verificadores gerais continuam reprovando essas lacunas. Aos 16 s, fora da janela padrão de 15 s, a diferença física do booster chegou a 2,557 m. O limite de velocidade da compensação começou a reduzir a correção antes de 6 km e o limite de idade ganhou importância depois. No passo 800, os 8 m aplicados deixaram parte do movimento relativo de 10,58 m sem compensação.
+
+### Ignição e segunda pausa
+
+No voo 130 a divergência de ignição já existia antes da primeira entrega. O host manteve o motor habilitado e potência zero. O primeiro convidado continuou com motor desabilitado mesmo depois de receber os controles. Ao voltar, leu o estado de ignição do host. O [observador de ignição](../tools/luna/time/EngineWitness.cs) compara o pacote, a imagem validada, o estado guardado e a peça local. A observação só funciona no laboratório e não habilita o motor.
+
+O [painel](../tools/luna/time/PanelGuards/PanelTests.cs) confirmou em memória que uma segunda pausa no mesmo voo exige outro clique. O [servidor](../tools/luna/time/RecoveryHostTests.cs) antes rejeitava até uma prova nova se a sessão interrompida continuasse conectada. A correção exige que a prova esteja ligada à amostra entregue, à identidade da sessão e à nave ativa com ambas as travas. A perda de conexão antes da confirmação invalida o aviso anterior. Passaram 16 cenários de sessão, incluindo perda de controle, clique antigo, troca de foco e desconexão após a retomada. O voo 136 usou o servidor anterior. Ainda falta repetir a segunda pausa em jogo.
+
 ## Como conferir
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.

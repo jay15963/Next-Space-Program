@@ -64,3 +64,28 @@ test('rejects changed pilot, missing physical witness, failed reacquisition, and
   assert.throws(()=>compare([B,C.replace('REJOIN source=101001000000000002','REJOIN source=101001000000000003')]),/Rejoin/)
   assert.throws(()=>compare([B,C.replaceAll('PAIR 102.000000000','PAIR 102.000000001')]),/different post UT/)
 })
+
+test('returning booster changes meridian before the dynamic window',()=>{
+  const shift=f=>{
+    if(f.n!==12 || (f.role==='B' && f.k<23))return
+    f.pos='0,-0.04583,'+f.pos.split(',')[2]
+  }
+  const result=compare([trace('B',1,shift),trace('C',1,shift)]).flight
+  assert(result.bodies.boosterRoot.side.max<.001)
+  const m=result.arrival
+  assert.equal(m.samples,53)
+  assert(m.lateral.max>499 && m.lateral.max<501)
+  assert.equal(m.hostStep.at,.46)
+  assert(m.hostStep.max>499 && m.guestStep.max<.001)
+})
+test('early loss of the booster cannot silently become a good meridian',()=>{
+  const missing=f=>{
+    if(f.k!==3 || f.n!==12)return
+    Object.assign(f,{loaded:'False',packed:'True',root:0,com:'NA',phys:'NA',pos:'NA'})
+  }
+  const m=compare([trace('B',1,missing),trace('C')]).flight.arrival
+  assert.equal(m.samples,52)
+  assert.deepEqual(m.missing,[3])
+  assert.equal(m.complete,false)
+  assert.equal(m.adjacent,50)
+})

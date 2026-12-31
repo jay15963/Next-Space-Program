@@ -17,12 +17,20 @@ function one(text,token){
 }
 function post(text,role){
   let tag
-  const rows=new Map()
+  const rows=new Map(),early=new Map()
   for(const line of text.split(/\r?\n/)){
     if(!line.includes(' PAIR '))continue
     if(line.includes(' PAIR START ')){tag=fields(line);continue}
     if(!line.includes(' phase=post '))continue
     const ut=line.split(' ',3)[2],at=Number(ns(ut)-ns(tag.base)),i=Math.round(at/tick)
+    if(i>=1 && i<=first){
+      const f=fields(line)
+      if(f.n==='12' && f.loaded==='True' && f.pos && f.pos!=='NA' &&
+          f.own==='NSP_KSPC' && f.upd===f.own && f.id===tag.booster && at===tick*i){
+        assert(!early.has(i),'Repeated early booster')
+        early.set(i,{pos:f.pos.split(',').map(Number),R:+f.R})
+      }
+    }
     if(i<first||i>last)continue
     const f=fields(line), n=+f.n,who=n===5?'NSP_KSPB':'NSP_KSPC'
     assert(f.own===who&&f.upd===who,role+' lost authority at step '+i+' n='+n)
@@ -35,7 +43,7 @@ function post(text,role){
     rows.set(i,row)
   }
   assert.equal(rows.size,last-first+1,'Incomplete post window')
-  return {tag,rows}
+  return {tag,rows,early}
 }
 export function series(b,c){
   // Reuse cadence, coverage, resume proof, role, geometry, identity and time
@@ -73,7 +81,7 @@ export function series(b,c){
     rows.push(r)
   }
   assert(rows.length,'No four-way dynamic overlap')
-  return {base:B.tag.base,rows,wholeFlight:check.coverage}
+  return {base:B.tag.base,rows,wholeFlight:check.coverage,arrival:approach(B.early,C.early)}
 }
 function pearson(rows,X,Y){
   if(rows.length<3)return null
@@ -105,7 +113,25 @@ function correlated(segment,key){
   return {anti:pearson(segment,u,b),upperOpening:pearson(steps,u,o),minusBoosterOpening:pearson(steps,b,o),
     upperMinusOpening:metric(steps,r=>u(r)-o(r)),boosterPlusOpening:metric(steps,r=>o(r)-b(r))}
 }
-function summarize({base,rows,wholeFlight}){
+// Inspect the packed-to-dynamic transition separately. Do not hide a
+// sideways jump in the host merely because both screens agree afterwards.
+function approach(b,c){
+  const samples=[],steps=[],missing=[]
+  for(let i=1;i<=first;i++){
+    const x=b.get(i),y=c.get(i),t=i/50
+    if(!x||!y){missing.push(i);continue}
+    assert.equal(x.R,y.R,'Different radii on arrival')
+    samples.push({t,side:delta(y.pos,x.pos,x.R).side})
+    if(b.has(i-1)&&c.has(i-1))steps.push({t,
+      host:delta(b.get(i-1).pos,x.pos,x.R).side,
+      guest:delta(c.get(i-1).pos,y.pos,y.R).side})
+  }
+  return {samples:samples.length,adjacent:steps.length,missing,complete:!missing.length,
+    lateral:samples.length?metric(samples,r=>r.side):null,
+    hostStep:steps.length?metric(steps,r=>r.host):null,
+    guestStep:steps.length?metric(steps,r=>r.guest):null}
+}
+function summarize({base,rows,wholeFlight,arrival}){
   const r0=rows[0],r1=rows.at(-1)
   const bodies=Object.fromEntries(keys.map(k=>[k,{
     first:round(r0[k].alt),last:round(r1[k].alt),altitude:metric(rows,r=>r[k].alt),
@@ -113,7 +139,7 @@ function summarize({base,rows,wholeFlight}){
   }]))
   const segments=runs(rows).map(g=>({first:g[0].t,last:g.at(-1).t,n:g.length,
     roots:correlated(g,'Root'),physics:correlated(g,'Phys')}))
-  return {base,wholeFlight,expected:last-first+1,dynamic:rows.length,complete:rows.length===last-first+1,
+  return {base,wholeFlight,arrival,expected:last-first+1,dynamic:rows.length,complete:rows.length===last-first+1,
     bodies,segments}
 }
 export function compare(...pairs){

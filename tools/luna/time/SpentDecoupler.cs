@@ -11,6 +11,7 @@ namespace LmpClient.Nsp
     {
         private const string ChildReason = "Part decoupled (new vessel)";
         private const string ParentReason = "Part decoupled";
+        private const string DriftReason = "Part count drift (active vessel)";
         private static SpentDecoupler pending;
         private object ticket;
         private readonly Dictionary<uint,Part> parts = new Dictionary<uint,Part>();
@@ -18,13 +19,14 @@ namespace LmpClient.Nsp
         private readonly Dictionary<uint,uint> wire = new Dictionary<uint,uint>();
         private readonly HashSet<uint> lower = new HashSet<uint>();
         private HashSet<uint> childIds, parentIds;
+        private Dictionary<uint,uint> driftOwners;
         private Guid parentId, childId;
         private Vessel parent, child;
         private Part root;
         private ModuleDecouple module;
         private bool stageWitness;
         private string owner;
-        private double splitTime, childTime = -1, parentTime = -1;
+        private double splitTime, childTime = -1, parentTime = -1, driftTime = -1;
         private long session, revision;
 
         internal static void Clear() => pending = null;
@@ -263,7 +265,7 @@ namespace LmpClient.Nsp
             }
         }
 
-        private string CheckWire(ProtoVessel proto, bool isChild, Packet packet)
+        private string CheckWire(ProtoVessel proto, bool isChild, Packet packet, bool drift)
         {
             var list = proto?.protoPartSnapshots;
             if (list == null || list.Count != Count(isChild) ||
@@ -282,6 +284,10 @@ namespace LmpClient.Nsp
                     lower.Contains(p.flightID) != isChild || p.modules == null ||
                     !packet.Matches(index++,p.flightID,wire[p.flightID])) return "proto.parts";
                 if (p.persistentId == 0 || !used.Add(p.persistentId)) return "proto.remapped-id";
+                // The first parent image may have its own constructor remaps.
+                // A later snapshot may never reuse one for a different part.
+                if (driftOwners != null && driftOwners.TryGetValue(p.persistentId,out var ownerId) &&
+                    ownerId != p.flightID) return "proto.remapped-drift";
                 if (wire[p.flightID] != p.persistentId)
                 {
                     if (known.Contains(p.persistentId)) return "proto.remapped-alias";
@@ -309,10 +315,15 @@ namespace LmpClient.Nsp
             }
             if (spent != isChild) return "module.missing";
             // Both protos may get fresh local IDs from the KSP constructor.
-            // Compare the two validated sets and retain only the latest set
-            // for each side. A duplicate may be reconstructed with new IDs.
+            // Keep the latest canonical set per side and, independently, the
+            // intermediate mapping until the event is consumed or discarded.
             if ((isChild ? parentIds : childIds)?.Overlaps(used) == true) return "proto.remapped-pair";
-            if (isChild) childIds = used;
+            if (drift)
+            {
+                driftOwners = new Dictionary<uint,uint>();
+                foreach (var p in list) driftOwners.Add(p.persistentId,p.flightID);
+            }
+            else if (isChild) childIds = used;
             else parentIds = used;
             if (remapped > 0) Trace($"validated remaps count={remapped}");
             return null;
@@ -335,10 +346,23 @@ namespace LmpClient.Nsp
             if (!ordered) { Reject("order.pair"); return; }
             if (!(time >= w.splitTime && time <= w.splitTime+2 && time <= Planetarium.GetUniversalTime()))
                 { Reject("time.proto"); return; }
-            if (force || reason != (childPacket ? ChildReason : ParentReason))
+            // The active-vessel count check can publish the same upper tree
+            // before the delayed parent split. Its own FIFO must still deliver
+            // the canonical parent. The child FIFO may drain on either side.
+            bool drift = !childPacket && reason == DriftReason;
+            bool canonical = reason == (childPacket ? ChildReason : ParentReason);
+            if (force || (!canonical && !drift) || (drift && (w.parentTime >= 0 || w.driftTime >= 0)))
                 { Reject("proto.origin"); return; }
-            why = w.CheckWire(proto,childPacket,packet);
+            if (w.driftTime >= 0 && (childPacket ? time > w.driftTime : time < w.driftTime))
+                { Reject("order.drift"); return; }
+            why = w.CheckWire(proto,childPacket,packet,drift);
             if (why != null) { Reject(why + (childPacket ? " child" : " parent")); return; }
+            if (drift)
+            {
+                w.driftTime = time;
+                Trace("validated parent drift");
+                return;
+            }
             if (childPacket) w.childTime = time;
             else w.parentTime = time;
             Trace(childPacket ? "accepted child" : "accepted parent");

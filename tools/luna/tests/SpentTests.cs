@@ -25,6 +25,7 @@ public static partial class SpentTests
         internal ProtoVessel upper,lower;
         internal readonly int keep;
         internal const string Primary="Part decoupled", Secondary="Part decoupled (new vessel)";
+        internal const string DriftReason="Part count drift (active vessel)";
 
         internal Flight(int parent=5,int child=12)
         {
@@ -142,6 +143,25 @@ public static partial class SpentTests
         }
 
         internal void Pair(){Child(); Parent();}
+
+        // Capture the wire IDs, then simulate fresh constructor IDs without
+        // changing either the live parts or the fixture's next wire image.
+        internal void Image(bool child,double ut,string reason,uint remap=0,bool force=false,
+            Action<ConfigNode> raw=null,Action<ProtoVessel> built=null)
+        {
+            var proto=Proto(child?b:a);
+            using(var packet=SpentDecoupler.Packet.Open(proto.vesselID,ut,force,reason))
+            {
+                if(packet==null)return;
+                var node=ConfigNode.Make(child?lower:upper);
+                raw?.Invoke(node);
+                packet.Capture(node);
+                foreach(var p in proto.protoPartSnapshots)p.persistentId=2000+p.flightID+remap;
+                built?.Invoke(proto);
+                packet.Accept(proto);
+            }
+        }
+        internal void Drift(double ut=150.25)=>Image(false,ut,DriftReason);
 
         internal void Intact()
         {
@@ -330,6 +350,78 @@ public static partial class SpentTests
         },false);
     }
 
+    private static void DriftCases()
+    {
+        // 5+12, repeated prelaunch roster, then source UTs 128.50, 128.82,
+        // 128.98 shifted to the fixture's epoch. One FIFO per vessel.
+        var previousTime=UnityEngine.Time.realtimeSinceStartup;
+        foreach(var order in new[]{"CDP","DCP","DPC"})
+        {
+            var f=FromRoster();
+            f.Split();
+            foreach(var proto in new[]{f.upper,f.lower})
+                foreach(var p in proto.protoPartSnapshots)p.persistentId=2000+p.flightID;
+            foreach(char step in order)
+            {
+                if(step=='C')f.Image(true,149.92,Flight.Secondary,100000);
+                if(step=='D')f.Image(false,150.24,Flight.DriftReason,200000);
+                if(step=='P')f.Image(false,150.40,Flight.Primary,300000);
+                f.Intact();
+            }
+            Planetarium.ut=153;
+            Check(f.seat.Take(f.b.id) && f.dec.isDecoupled && !f.menu.active &&
+                !f.dec.stagingEnabled && !f.motor.ignited && !f.secondary.isDecoupled &&
+                f.root.persistentId==12006 && f.b.currentStage==2,"roster drift "+order);
+            Check(!SpentDecoupler.TryApply(f.b,f.original),"drift proof consumed "+order);
+        }
+        UnityEngine.Time.realtimeSinceStartup=previousTime;
+        var equal=new Flight();
+        equal.Split();equal.Drift(150.05);equal.Child();equal.Parent(150.05);
+        Check(SpentDecoupler.TryApply(equal.b,equal.original),"same stamp, distinct sources");
+        void Refuse(string label,Action<Flight> sequence)=>Reject("drift "+label,sequence,false);
+        // Follow invalid intermediate images with a good pair: rejecting only
+        // the extra image while keeping the old event alive would be unsafe.
+        void ThenPair(string label,Action<Flight> bad)=>Refuse(label,x=>{bad(x);x.Pair();});
+        Refuse("no canonical parent",x=>{x.Child();x.Drift();});
+        Refuse("no canonical child",x=>{x.Drift();x.Parent();});
+        Refuse("after parent",x=>{x.Pair();x.Drift(150.75);});
+        Refuse("same stamp after parent",x=>{x.Parent();x.Drift(150.55);x.Child();});
+        Refuse("repeated",x=>{x.Child();x.Drift();x.Drift();x.Parent();});
+        ThenPair("mistyped reason",x=>x.Image(false,150.25,Flight.DriftReason+" "));
+        ThenPair("wrong vessel",x=>x.Image(true,150.05,Flight.DriftReason));
+        ThenPair("forced",x=>x.Image(false,150.25,Flight.DriftReason,force:true));
+        ThenPair("before child",x=>x.Drift(150));
+        ThenPair("later than parent",x=>x.Drift(150.75));
+        ThenPair("before split",x=>x.Drift(149.5));
+        ThenPair("nonfinite",x=>x.Drift(double.NaN));
+        ThenPair("future",x=>x.Drift(151.5));
+        ThenPair("source deadline",x=>{Planetarium.ut=153;x.Drift(152);});
+        Refuse("split deadline",x=>{x.Child();x.Drift();x.Parent();Planetarium.ut=158;});
+        ThenPair("different pilot",x=>{LockSystem.LockQuery.control="C";x.Drift();LockSystem.LockQuery.control="A";});
+        ThenPair("different update owner",x=>{LockSystem.LockQuery.update="C";x.Drift();LockSystem.LockQuery.update="A";});
+        ThenPair("new session",x=>{ClockClient.Current.Session++;x.Drift();ClockClient.Current.Session--;});
+        ThenPair("new revision",x=>{ClockClient.Current.Revision++;x.Drift();ClockClient.Current.Revision--;});
+        ThenPair("stale clock",x=>{ClockClient.SecondsSinceFrame=1;x.Drift();ClockClient.SecondsSinceFrame=0;});
+        ThenPair("raw persistent ID",x=>x.Image(false,150.25,Flight.DriftReason,
+            raw:n=>n.parts[0].fields["persistentId"][0]="4444"));
+        ThenPair("raw root",x=>x.Image(false,150.25,Flight.DriftReason,raw:n=>n.fields["root"][0]="1"));
+        ThenPair("raw UID",x=>x.Image(false,150.25,Flight.DriftReason,raw:n=>n.parts[0].fields["uid"][0]="6"));
+        ThenPair("missing part",x=>x.Image(false,150.25,Flight.DriftReason,built:p=>p.protoPartSnapshots.RemoveAt(1)));
+        ThenPair("local ID alias",x=>x.Image(false,150.25,Flight.DriftReason,built:p=>p.protoPartSnapshots[0].persistentId=2006));
+        Refuse("child alias before drift",x=>{
+            x.Image(true,150.05,Flight.Secondary,100000);
+            x.Image(false,150.25,Flight.DriftReason,100005);x.Parent();
+        });
+        Refuse("child alias after canonical parent",x=>{
+            x.Image(false,150.25,Flight.DriftReason,100005);x.Parent();
+            x.Image(true,150.05,Flight.Secondary,100000);
+        });
+        Refuse("remap reassigned within parent",x=>{
+            x.Child();x.Image(false,150.25,Flight.DriftReason,100000);
+            x.Image(false,150.55,Flight.Primary,100001);
+        });
+    }
+
     private static void ControlCases()
     {
         const string yes="Controle do estágio confirmado.";
@@ -432,6 +524,7 @@ public static partial class SpentTests
         Reject("missing pair",x=>{},false);
         Reject("missing parent",x=>x.Child(),false);
         DrainOrderCases();
+        DriftCases();
         Reject("older parent",x=>{x.Child();x.Parent(150);},false);
         Reject("late stale child",x=>x.Child(149.80));
         Reject("old event",x=>{x.Child(149);x.Parent();},false);

@@ -5,11 +5,71 @@ using System.Collections.Generic;
 
 namespace UnityEngine { static class Time { public static float realtimeSinceStartup = 20; } }
 static class Planetarium { public static double ut=50; public static double GetUniversalTime()=>ut; }
-static class HighLogic { public static bool LoadedSceneIsFlight=true; }
+enum GameScenes { FLIGHT, SPACECENTER }
+static class HighLogic { public static GameScenes LoadedScene=GameScenes.FLIGHT; public static bool LoadedSceneIsFlight=true; }
 class ModuleCommand {}
+class Module { public Part part; }
+class ModuleDecouplerBase : Module { public bool isDecoupled=false; }
+class BaseEvent
+{
+    public string name="Decouple";
+    public List<BaseEvent> listParent;
+    public bool active=true;
+}
+class ModuleDecouple : ModuleDecouplerBase
+{
+    public readonly List<BaseEvent> Events=new List<BaseEvent>();
+    public ModuleDecouple(){Events.Add(new BaseEvent{listParent=Events});}
+}
+static class KSPUtil { public static string ApplicationRootPath="."; }
+class Motor : Module { public bool ignited=false; }
+class Values
+{
+    public string[] values={"True"};
+    internal string[] GetValues(string key)=>key=="isDecoupled" ? values : Array.Empty<string>();
+}
+class SnapshotModule { public string moduleName; public Values moduleValues=new Values(); }
+class ProtoPartSnapshot
+{
+    public Part partRef;
+    public ProtoVessel pVesselRef;
+    public uint flightID, persistentId;
+    public List<SnapshotModule> modules=new List<SnapshotModule>();
+}
+class ConfigNode
+{
+    public readonly Dictionary<string,string[]> fields=new Dictionary<string,string[]>();
+    public ConfigNode[] parts;
+    public string[] GetValues(string key)=>fields.TryGetValue(key,out var data)?data:Array.Empty<string>();
+    public ConfigNode[] GetNodes(string key)=>key=="PART" ? parts : Array.Empty<ConfigNode>();
+    public static ConfigNode Make(ProtoVessel proto)
+    {
+        var result=new ConfigNode{parts=new ConfigNode[proto.protoPartSnapshots.Count]};
+        result.fields["pid"]=new[]{proto.vesselID.ToString("N")};
+        result.fields["root"]=new[]{proto.rootIndex.ToString()};
+        for(int i=0;i<result.parts.Length;i++)
+        {
+            var p=proto.protoPartSnapshots[i];
+            var node=result.parts[i]=new ConfigNode();
+            node.fields["uid"]=new[]{p.flightID.ToString()};
+            node.fields["persistentId"]=new[]{p.persistentId.ToString()};
+        }
+        return result;
+    }
+}
+class ProtoVessel
+{
+    public Vessel vesselRef;
+    public Guid vesselID;
+    public int rootIndex=0;
+    public List<ProtoPartSnapshot> protoPartSnapshots=new List<ProtoPartSnapshot>();
+}
+static class LunaLog { internal static void Log(string line){} }
 class Part
 {
-    public uint flightID;
+    public ProtoPartSnapshot protoPartSnapshot;
+    public uint flightID, persistentId;
+    public List<Module> Modules=new List<Module>();
     public Vessel vessel;
     public object rb=new object();
     public bool core;
@@ -28,7 +88,7 @@ static class FlightInputHandler { public static Inputs state=new Inputs(); }
 class Vessel
 {
     public enum State { ALIVE, DEAD }
-    public enum Situations { FLYING, ORBITING }
+    public enum Situations { FLYING, ORBITING, PRELAUNCH }
     public Situations situation=Situations.FLYING;
     public object ReferenceTransform=new object();
     public Part rootPart=>parts.Count>0?parts[0]:null;
@@ -42,10 +102,12 @@ class Vessel
     public Guid id=Guid.NewGuid();
     public bool loaded=true, packed=false, isEVA=false;
     public List<Part> parts=new List<Part>();
+    public ProtoVessel protoVessel=null;
+    public int currentStage=2;
     public Inputs ctrlState=new Inputs();
     public void Add(uint id, bool command, double x)
     {
-        var p=new Part{vessel=this, flightID=id, core=command};
+        var p=new Part{vessel=this, flightID=id, persistentId=2000+id, core=command};
         p.transform.position.position=x;
         parts.Add(p);
     }
@@ -54,7 +116,8 @@ static class FlightGlobals
 {
     public static bool ready=true;
     public static Vessel ActiveVessel=new Vessel(), child=new Vessel();
-    public static Vessel FindVessel(Guid id)=>id==child.id?child:null;
+    public static List<Vessel> Vessels=new List<Vessel>{ActiveVessel,child};
+    public static Vessel FindVessel(Guid id)=>Vessels.Find(v=>v.id==id);
     public static void ForceSetActiveVessel(Vessel v)=>ActiveVessel=v;
 }
 namespace LmpClient.VesselUtilities
@@ -78,9 +141,10 @@ namespace LmpClient.Systems.Lock
             public static string control="A";
             public static bool ControlLockBelongsToPlayer(Guid id,string player)=>control==player;
             public static bool UpdateLockBelongsToPlayer(Guid id,string player)=>update==player;
-            public static string update="A";
+            public static string update="A", secondary=null;
+            public static string GetControlLockOwner(Guid id)=>control;
             public static bool ControlLockExists(Guid id)=>taken;
-            public static string GetUpdateLockOwner(Guid id)=>update;
+            public static string GetUpdateLockOwner(Guid id)=>id==FlightGlobals.child.id && secondary!=null?secondary:update;
         }
     }
 }
@@ -101,7 +165,13 @@ namespace LmpClient.Extensions
 }
 namespace LmpClient.Nsp
 {
-    static class ClockClient { public static bool HasClock=true, Paused=false, Warping=false; }
+    class World { public double Ut=12; public long Session=10, Revision=7; public int Rate=1; }
+    static class ClockClient
+    {
+        public static bool HasClock=true, Paused=false, Warping=false;
+        public static World Current=new World();
+        public static double SecondsSinceFrame=0;
+    }
     static class FlightChannel { public static bool owned=false; public static bool Own(Guid id)=>owned; }
     static class FlightKeys
     {

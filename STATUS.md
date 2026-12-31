@@ -2,7 +2,7 @@
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
-A [verificação do desacoplador](tests/p2-desacoplador.md) confirmou o defeito na réplica dos voos 58 e 66. No 61 o menu permaneceu desativado nas amostras, com lacuna de 1,57 s. Nos três resgates o host pousou enquanto o outro piloto permaneceu em órbita. A repetição do cadastro da nave antes da decolagem ainda exige tratamento. A conferência separa a falta de leituras de uma perda efetiva de controle.
+A [verificação do desacoplador](tests/p2-desacoplador.md) confirmou o defeito na réplica dos voos 58 e 66. No 61 o menu permaneceu desativado nas amostras, com lacuna de 1,57 s. Nos três resgates o host pousou enquanto o outro piloto permaneceu em órbita. A versão 72 acompanhou os 17 identificadores trocados na plataforma. O primeiro cálculo orbital inválido no convidado registrou um sobrevoo falso de Moho e bloqueou a confirmação do menu. A prioridade é proteger a primeira atualização do booster sem perder mudanças reais de esfera de influência. A conferência separa a falta de leituras de uma perda efetiva de controle.
 
 Nos [resgates por um terceiro piloto](tests/p2-resgate.md), o host assumiu o booster enquanto o convidado original permaneceu fora. O outro convidado retomou a partida da órbita. Os pousos foram a 0,818 e 0,823 m/s. O monitor confirmou a mudança 2 → 1 durante a reorganização local dos estágios, sem novo evento de estágio. O desacoplador gasto no servidor ainda aparecia disponível na primeira réplica. Houve diferença estimada de 1,113 s entre os relógios no segundo toque. O primeiro empuxo observado ocorreu a +1,08 e +1,06 s. T12 permanece parcial.
 

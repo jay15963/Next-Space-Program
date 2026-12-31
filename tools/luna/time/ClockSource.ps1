@@ -133,9 +133,33 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
                 $mark = "if ($c.ReportResources(FlightGlobals.ActiveVessel)) $mark"
             }
         }
+        'VesselProto.cs' {
+            $factory='public ProtoVessel CreateProtoVessel()'
+            $decode='var newProto = VesselSerializer.CreateSafeProtoVesselFromConfigNode(configNode, VesselId);'
+            @{
+                'public bool ForceReload;' = "public bool ForceReload;`n        internal string SplitReason;"
+                $factory = "$factory => CreateProtoVessel(null,null);`n`n        internal ProtoVessel CreateProtoVessel(LmpClient.Nsp.SpentDecoupler.Packet splitPacket, LmpClient.Nsp.SpentOrigin origin)"
+                $decode = "splitPacket?.Capture(configNode);`n            origin?.Capture(configNode);`n            $decode"
+            }
+        }
+        'VesselProtoQueue.cs' {
+            @{ 'value.ForceReload = msgData.ForceReload;' = "value.ForceReload = msgData.ForceReload;`n            value.SplitReason = msgData.Reason;" }
+        }
         'VesselProtoSystem.cs' {
             $consume='keyVal.Value.TryDequeue(out _);'
-            @{ $consume = "if (existingVessel == null && LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto)) continue;`n                    $consume" }
+            $stamp='var protoVessel = vesselProto.CreateProtoVessel();'
+            $validated='VesselsUnableToLoad.Remove(vesselId);'
+            @{
+                $consume = "if (existingVessel == null && LmpClient.Nsp.SplitSeat.WaitForSplit(vesselProto)) continue;`n                    $consume"
+                $stamp = "using var splitPacket = LmpClient.Nsp.SpentDecoupler.Packet.Open(vesselProto.VesselId, vesselProto.GameTime, vesselProto.ForceReload, vesselProto.SplitReason);`n                    var origin = willUseProtoSwap ? LmpClient.Nsp.SpentOrigin.Open(existingVessel,vesselProto.GameTime,vesselProto.SplitReason) : null;`n                    var protoVessel = vesselProto.CreateProtoVessel(splitPacket,origin);"
+                $validated = "$validated`n                    splitPacket?.Accept(protoVessel);"
+                'VesselSyncDiagnostics.LogProtoSwapped(vesselId, SafeName(protoVessel),' = "origin?.Swapped(existingVessel,protoVessel);`n                            VesselSyncDiagnostics.LogProtoSwapped(vesselId, SafeName(protoVessel),"
+                # KSP EventData inspects the target of each callback. Use the same
+                # VesselProtoSystem instance for registration and removal.
+                'protected override void OnEnabled()' = "private void NspTrackLoaded(Vessel vessel) => LmpClient.Nsp.SpentOrigin.Loaded(vessel);`n`n        protected override void OnEnabled()"
+                'base.OnEnabled();' = "base.OnEnabled();`n            GameEvents.onVesselLoaded.Add(NspTrackLoaded);"
+                'base.OnDisabled();' = "GameEvents.onVesselLoaded.Remove(NspTrackLoaded);`n            LmpClient.Nsp.SpentOrigin.Reset();`n            LmpClient.Nsp.SpentDecoupler.Clear();`n            base.OnDisabled();"
+            }
         }
         'VesselDecoupleEvents.cs' {
             $acquire = 'LockSystem.Singleton.AcquireUnloadedUpdateLock(part.vessel.id, true, true);'
@@ -147,9 +171,9 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
             $end = 'VesselDecoupleSystem.Singleton.IgnoreEvents = false;'
             $last = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = Guid.Empty;'
             @{
-                $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    $begin"
+                $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    var splitProof = LmpClient.Nsp.SpentDecoupler.Begin(vessel, protoPart.partRef, PartFlightId, NewVesselId, GameTime);`n                    $begin"
                 $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
-                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);"
+                'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    splitProof?.Separated(protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);"
                 $end = "} finally {`n                    $end"
                 $last = "$last`n                    }"
             }

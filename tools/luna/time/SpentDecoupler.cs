@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using LmpClient.Systems.Lock;
+using LmpClient.VesselUtilities;
+
+namespace LmpClient.Nsp
+{
+    // Unity thread. One spectator, one fresh binary split. No KSP actions.
+    // Observe only the validated snapshots. Do not retain pointers to Luna's queue.
+    internal sealed class SpentDecoupler
+    {
+        private const string ChildReason = "Part decoupled (new vessel)";
+        private const string ParentReason = "Part decoupled";
+        private static SpentDecoupler pending;
+        private object ticket;
+        private readonly Dictionary<uint,Part> parts = new Dictionary<uint,Part>();
+        private readonly Dictionary<uint,uint> persistent = new Dictionary<uint,uint>();
+        private readonly Dictionary<uint,uint> wire = new Dictionary<uint,uint>();
+        private readonly HashSet<uint> lower = new HashSet<uint>();
+        private HashSet<uint> childIds, parentIds;
+        private Guid parentId, childId;
+        private Vessel parent, child;
+        private Part root;
+        private ModuleDecouple module;
+        private string owner;
+        private double splitTime, childTime = -1, parentTime = -1;
+        private long session, revision;
+
+        internal static void Clear() => pending = null;
+
+        // A flag in an ordinary installation alone must not enable diagnostics.
+        // Called only on event transitions, never on an idle frame.
+        internal static void Trace(string reason)
+        {
+            if (System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"lab.test")) &&
+                System.IO.File.Exists(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,"nsp-spent.trace")))
+                LunaLog.Log("NSP spent " + reason);
+        }
+
+        private static SpentDecoupler Reject(string reason)
+        {
+            Clear();
+            Trace("reject " + reason);
+            return null;
+        }
+
+        internal static void Expire()
+        {
+            if (pending == null) return;
+            string reason = pending.Context();
+            if (reason != null) Reject(reason);
+        }
+
+        private static bool Ready(Vessel v)
+        {
+            return v != null && v.loaded && !v.packed && !v.isEVA && v.state != Vessel.State.DEAD &&
+                v.parts != null && v.rootPart != null;
+        }
+
+        private string Context()
+        {
+            double age = Planetarium.GetUniversalTime() - splitTime;
+            if (!(age >= 0 && age <= 8 && ClockClient.SecondsSinceFrame < 1)) return "time.window";
+            if (!ClockClient.HasClock || ClockClient.Current.Session != session || session <= 0 ||
+                ClockClient.Current.Revision != revision || ClockClient.Current.Rate != 1 ||
+                ClockClient.Paused || ClockClient.Warping) return "authority.session";
+            if (!HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || !VesselCommon.IsSpectating ||
+                FlightKeys.Joined != parentId || !Ready(parent) || parent != FlightGlobals.ActiveVessel ||
+                parent.id != parentId || FlightGlobals.FindVessel(parentId) != parent) return "authority.parent";
+            if (string.IsNullOrEmpty(owner) || LockSystem.LockQuery.GetControlLockOwner(parentId) != owner ||
+                LockSystem.LockQuery.GetUpdateLockOwner(parentId) != owner ||
+                LockSystem.LockQuery.ControlLockExists(childId)) return "authority.locks";
+            string lowerOwner = LockSystem.LockQuery.GetUpdateLockOwner(childId);
+            if (!string.IsNullOrEmpty(lowerOwner) && lowerOwner != owner) return "authority.child";
+            return null;
+        }
+
+        // No effect on the underlying event even when this optional witness fails.
+        internal static SpentDecoupler Begin(Vessel v, Part cut, uint id, Guid remote, double time)
+        {
+            Clear();
+            if (!ClockClient.HasClock || !Ready(v) || v.parts.Count < 2 || cut == null ||
+                id == 0 || cut.flightID != id || cut.vessel != v || cut == v.rootPart ||
+                remote == Guid.Empty || remote == v.id || FlightGlobals.FindVessel(remote) != null ||
+                v.id == Guid.Empty) return Reject("event.identity");
+            if (!(time > 0) || Planetarium.GetUniversalTime() - time > 1) return Reject("time.event");
+            var w = new SpentDecoupler {
+                parent = v, parentId = v.id, childId = remote, splitTime = time, root = cut,
+                owner = LockSystem.LockQuery.GetControlLockOwner(v.id),
+                session = ClockClient.Current.Session, revision = ClockClient.Current.Revision
+            };
+            var reason = w.Context();
+            if (reason != null) return Reject(reason);
+            var distinct = new HashSet<uint>();
+            foreach (var p in v.parts)
+            {
+                if (p == null || p.vessel != v || p.flightID == 0 || w.parts.ContainsKey(p.flightID) ||
+                    p.persistentId == 0 || !distinct.Add(p.persistentId)) return Reject("event.parts");
+                w.parts.Add(p.flightID,p);
+                w.persistent.Add(p.flightID,p.persistentId);
+                w.wire.Add(p.flightID,p.persistentId);
+            }
+            if (!w.parts.TryGetValue(id,out var original) || original != cut) return Reject("event.cut");
+            if (!w.UniqueModule(true) || w.module.isDecoupled) return Reject("module.initial");
+            if (!SpentOrigin.Resolve(v,cut,time,w.wire)) return Reject("origin.invalid");
+            return w;
+        }
+
+        private bool UniqueModule(bool capture)
+        {
+            if (root == null || root.Modules == null) return false;
+            ModuleDecouple one = null;
+            for (int i=0; i<root.Modules.Count; ++i)
+            {
+                var m = root.Modules[i];
+                if (m == null) return false;
+                if (!(m is ModuleDecouplerBase)) continue;
+                if (m.GetType() != typeof(ModuleDecouple) || one != null || m.part != root) return false;
+                one = (ModuleDecouple)m;
+            }
+            if (capture) module = one;
+            return one != null && one == module;
+        }
+
+        internal void Separated(Vessel result)
+        {
+            var reason = Context();
+            if (reason != null) { Reject(reason); return; }
+            if (result == null || result.id != childId || result == parent ||
+                result.parts == null || result.parts.Count == 0 || parent.parts.Count == 0 ||
+                result.parts.Count + parent.parts.Count != parts.Count || root == null ||
+                result.rootPart != root || root.vessel != result) { Reject("event.partition"); return; }
+            child = result;
+            foreach (var p in child.parts)
+                if (p == null || !lower.Add(p.flightID)) { Reject("event.childIds"); return; }
+            if (!MatchLive(child,true) || !MatchLive(parent,false)) { Reject("event.fleet"); return; }
+            pending = this;
+            Trace($"split part={root.flightID} count={parts.Count}->{parent.parts.Count}+{lower.Count}");
+        }
+
+        private int Count(bool isChild) => isChild ? lower.Count : parts.Count - lower.Count;
+
+        private bool MatchLive(Vessel v, bool isChild)
+        {
+            if (v.parts.Count != Count(isChild)) return false;
+            var seen = new HashSet<uint>();
+            foreach (var p in v.parts)
+            {
+                if (p == null || p.vessel != v || !seen.Add(p.flightID) ||
+                    !parts.TryGetValue(p.flightID, out var original) || original != p ||
+                    p.persistentId != persistent[p.flightID] || lower.Contains(p.flightID) != isChild) return false;
+            }
+            return v.rootPart != null && seen.Contains(v.rootPart.flightID) && parts[v.rootPart.flightID] == v.rootPart;
+        }
+
+        private string Both()
+        {
+            var reason = Context();
+            if (reason != null) return reason;
+            if (!Ready(child) || child.id != childId || FlightGlobals.FindVessel(childId) != child ||
+                child.rootPart != root || !MatchLive(parent,false) || !MatchLive(child,true)) return "event.fleet";
+            return UniqueModule(false) ? null : "module.changed";
+        }
+
+        // This receipt lives in one Unity queue iteration, never in the recycled
+        // VesselProto. KSP may legitimately replace persistentId during new
+        // ProtoVessel when an existing live part already owns the original id.
+        internal sealed class Packet : IDisposable
+        {
+            private readonly struct Pair
+            {
+                internal readonly uint Flight, Persistent;
+                internal Pair(uint flight, uint persistent) { Flight=flight; Persistent=persistent; }
+            }
+            private readonly Guid id;
+            private readonly double time;
+            private readonly bool force;
+            private readonly string reason;
+            private readonly object token = new object();
+            private Pair[] pairs;
+            private bool finished;
+
+            internal static Packet Open(Guid id, double time, bool force, string reason)
+            {
+                var w = pending;
+                if (w == null || (id != w.parentId && id != w.childId)) return null;
+                if (w.ticket != null) { Reject("proto.overlap"); return null; }
+                return new Packet(w,id,time,force,reason);
+            }
+
+            private Packet(SpentDecoupler w, Guid id, double time, bool force, string reason)
+            {
+                this.id=id;
+                this.time=time;
+                this.force=force;
+                this.reason=reason;
+                w.ticket=token;
+            }
+
+            private static string One(ConfigNode node,string key)
+            {
+                var values = node?.GetValues(key);
+                return values != null && values.Length == 1 ? values[0] : null;
+            }
+
+            internal void Capture(ConfigNode raw)
+            {
+                var w = pending;
+                if (finished || w == null || w.ticket != token) return;
+                if (pairs != null) { Reject("proto.duplicate-capture"); return; }
+                if (!Guid.TryParse(One(raw,"pid"),out var pid) || pid != id ||
+                    !int.TryParse(One(raw,"root"),out var rootIndex))
+                    { Reject("proto.raw-identity"); return; }
+
+                bool child = id == w.childId;
+                var nodes = raw.GetNodes("PART");
+                if (nodes == null || nodes.Length != w.Count(child) || rootIndex < 0 || rootIndex >= nodes.Length)
+                    { Reject("proto.raw-count"); return; }
+                var original = new Pair[nodes.Length];
+                var seen = new HashSet<uint>();
+                for (int i=0; i<nodes.Length; ++i)
+                {
+                    if (!uint.TryParse(One(nodes[i],"uid"),out var flight) ||
+                        !uint.TryParse(One(nodes[i],"persistentId"),out var persistent) ||
+                        !seen.Add(flight) || !w.wire.TryGetValue(flight,out var old) ||
+                        w.lower.Contains(flight) != child)
+                        { Reject("proto.raw-parts"); return; }
+                    if (old != persistent)
+                    {
+                        Trace($"origin mismatch part={flight} wire={persistent} expected={old} local={w.persistent[flight]}");
+                        Reject("proto.raw-pid"); return;
+                    }
+                    original[i]=new Pair(flight,persistent);
+                }
+                Part cut = child ? w.root : w.parent?.rootPart;
+                if (cut == null || cut.flightID != original[rootIndex].Flight)
+                    { Reject("proto.raw-root"); return; }
+                pairs=original;
+            }
+
+            internal bool Matches(int index,uint flight,uint original)
+            {
+                return pairs != null && index >= 0 && index < pairs.Length &&
+                    pairs[index].Flight == flight && pairs[index].Persistent == original;
+            }
+
+            internal void Accept(ProtoVessel proto)
+            {
+                var w = pending;
+                if (finished || w == null || w.ticket != token) return;
+                finished=true;
+                w.ticket=null;
+                if (pairs == null || proto == null) { Reject("proto.incomplete"); return; }
+                Observe(id,proto,time,force,reason,this);
+            }
+
+            public void Dispose()
+            {
+                if (!finished && pending?.ticket == token) Reject("proto.creation-or-validation");
+                finished=true;
+                pairs=null;
+            }
+        }
+
+        private string CheckWire(ProtoVessel proto, bool isChild, Packet packet)
+        {
+            var list = proto?.protoPartSnapshots;
+            if (list == null || list.Count != Count(isChild) ||
+                proto.vesselID != (isChild ? childId : parentId) || proto.rootIndex < 0 ||
+                proto.rootIndex >= list.Count || list[proto.rootIndex]?.flightID != (isChild ? root : parent.rootPart).flightID)
+                return "proto.identity";
+            var seen = new HashSet<uint>();
+            var used = new HashSet<uint>();
+            var known = new HashSet<uint>(persistent.Values);
+            known.UnionWith(wire.Values);
+            int index=0, remapped=0;
+            bool spent = false;
+            foreach (var p in list)
+            {
+                if (p == null || !seen.Add(p.flightID) || !parts.ContainsKey(p.flightID) ||
+                    lower.Contains(p.flightID) != isChild || p.modules == null ||
+                    !packet.Matches(index++,p.flightID,wire[p.flightID])) return "proto.parts";
+                if (p.persistentId == 0 || !used.Add(p.persistentId)) return "proto.remapped-id";
+                if (wire[p.flightID] != p.persistentId)
+                {
+                    if (known.Contains(p.persistentId)) return "proto.remapped-alias";
+                    ++remapped;
+                }
+                if (!isChild || p.flightID != root.flightID) continue;
+                foreach (var m in p.modules)
+                {
+                    if (m == null || string.IsNullOrEmpty(m.moduleName) ||
+                        m.moduleName == "ModuleAnchoredDecoupler") return "module.type";
+                    if (m.moduleName != "ModuleDecouple") continue;
+                    if (spent) return "module.duplicate";
+                    var flags = m.moduleValues?.GetValues("isDecoupled");
+                    if (flags == null || flags.Length != 1 || !bool.TryParse(flags[0],out spent))
+                        return "module.flag-invalid";
+                    if (!spent) return "module.flag-false";
+                }
+            }
+            if (spent != isChild) return "module.missing";
+            // Both protos may get fresh local IDs from the KSP constructor.
+            // Compare the two validated sets and retain only the latest set
+            // for each side. A duplicate may be reconstructed with new IDs.
+            if ((isChild ? parentIds : childIds)?.Overlaps(used) == true) return "proto.remapped-pair";
+            if (isChild) childIds = used;
+            else parentIds = used;
+            if (remapped > 0) Trace($"validated remaps count={remapped}");
+            return null;
+        }
+
+        // Luna drains one FIFO per GUID in unspecified dictionary order. The
+        // child must be stamped no later than the parent regardless of drain
+        // order. A replay cannot replace either stamp or extend the deadline.
+        private static void Observe(Guid id, ProtoVessel proto, double time, bool force, string reason, Packet packet)
+        {
+            var w = pending;
+            if (w == null || (id != w.parentId && id != w.childId)) return;
+            bool childPacket = id == w.childId;
+            double prior = childPacket ? w.childTime : w.parentTime;
+            double other = childPacket ? w.parentTime : w.childTime;
+            bool ordered = (prior < 0 || prior == time) &&
+                (other < 0 || (childPacket ? time <= other : other <= time));
+            var why = w.Both();
+            if (why != null) { Reject(why); return; }
+            if (!ordered) { Reject("order.pair"); return; }
+            if (!(time >= w.splitTime && time <= w.splitTime+2 && time <= Planetarium.GetUniversalTime()))
+                { Reject("time.proto"); return; }
+            if (force || reason != (childPacket ? ChildReason : ParentReason))
+                { Reject("proto.origin"); return; }
+            why = w.CheckWire(proto,childPacket,packet);
+            if (why != null) { Reject(why + (childPacket ? " child" : " parent")); return; }
+            if (childPacket) w.childTime = time;
+            else w.parentTime = time;
+            Trace(childPacket ? "accepted child" : "accepted parent");
+        }
+
+        private bool FleetIsUnique()
+        {
+            foreach (var other in FlightGlobals.Vessels)
+            {
+                if (other == null || other == parent || other == child) continue;
+                if (other.id == parentId || other.id == childId) return false;
+                if (other.loaded && other.parts != null)
+                {
+                    foreach (var p in other.parts)
+                        if (p != null && parts.ContainsKey(p.flightID)) return false;
+                }
+                else if (other.protoVessel?.protoPartSnapshots != null)
+                {
+                    foreach (var p in other.protoVessel.protoPartSnapshots)
+                        if (p != null && parts.ContainsKey(p.flightID)) return false;
+                }
+            }
+            return true;
+        }
+
+        // Last gate inside SplitSeat.Take, after Eligible and before changing focus.
+        // Never infer a spent flag from physical separation alone.
+        internal static bool TryApply(Vessel target, HashSet<uint> shared)
+        {
+            var w = pending;
+            Clear();
+            if (w == null) { Trace("reject event.missing"); return false; }
+            var why = w.ticket == null ? w.Both() : "proto.pending";
+            if (why == null && (target != w.child || shared == null || !shared.SetEquals(w.parts.Keys) ||
+                !w.FleetIsUnique())) why = "event.partition";
+            if (why == null && (w.childTime < 0 || w.parentTime < w.childTime)) why = "order.incomplete";
+            if (why == null && LockSystem.LockQuery.GetUpdateLockOwner(w.childId) != w.owner)
+                why = "authority.child";
+            if (why != null) { Reject(why); return false; }
+
+            var events = w.module.Events;
+            BaseEvent menu = null;
+            if (events != null)
+            {
+                foreach (var entry in events)
+                {
+                    if (entry == null || entry.name != "Decouple") continue;
+                    if (menu != null || entry.listParent != events) { Reject("module.menu"); return false; }
+                    menu = entry;
+                }
+            }
+            if (menu == null) { Reject("module.menu"); return false; }
+            if (w.module.isDecoupled && !menu.active) return false;
+            // Stock OnStart disables this same entry when the module is already spent.
+            // These two bool fields have no setter. No action, input or stage refresh.
+            w.module.isDecoupled = true;
+            menu.active = false;
+            Trace($"applied part={w.root.flightID}");
+            return true;
+        }
+    }
+}

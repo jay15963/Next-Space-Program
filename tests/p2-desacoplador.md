@@ -24,6 +24,22 @@ Em Relief66 o corte ocorreu com 103,362 kN. C travou localmente depois de 0,889 
 
 O desvio estimado de B em relação a A no contato foi +0,0015 s, com limites de −0,020 e +0,180 s. Houve um desvio estimado de −0,646 s aos 18,5 s após o toque. O arquivo final excedeu as últimas leituras em 0,043 e 0,063 unidades de carga elétrica em A e B. Os instantes são diferentes. Falta provar a conservação ao recarregar. Também permaneceu a mudança de índice de estágio de 2 para 1 durante a carga, sem segunda ação observada.
 
+## Cadastro repetido antes do lançamento
+
+O servidor pode enviar um segundo cadastro quando a nave já existe para B, mas C ainda não a incluiu na lista local. Em Relief66 o pedido de sincronização veio nessa janela. O segundo pacote tinha horário zero e não trazia motivo. O KSP reconstruiu os identificadores persistentes das 17 peças.
+
+A partir do cliente 72, um registro temporário liga cada identificador original à instância real da peça em C. Ele confere o cadastro anterior, o novo pacote bruto e o resultado do carregamento. Na separação, exige o mesmo conjunto, os objetos carregados, a sessão e a posse válidas. O lote expira em 300 segundos e só é usado uma vez. Uma terceira substituição de toda a nave ou um vínculo incompleto pode impedir a correção. A prova é local ao cliente. A identidade do emissor não é autenticada por esse mecanismo.
+
+O cliente mantém separadas a autorização da troca de piloto e a prova do estado do desacoplador. Uma falha na segunda não executa ação física. Só uma prova completa permite marcar a peça usada e desativar a entrada do menu. A mensagem de controle confirmado espera pelas permissões de controle e de atualização na mesma sessão. Atraso e disputa dessas duas permissões foram testados com simulações.
+
+Em Relief71 o registro de uma função estática no evento de carga derrubou a sessão antes da decolagem. O KSP consulta o objeto do delegado. A versão 72 usa a mesma instância ao adicionar e remover a função. O teste `Test-LoadedInstance.ps1` confere a ligação no binário via Mono.Cecil e rejeitou a versão 71 no controle negativo.
+
+Em Relief72 a sonda do convidado enviou um único pedido extra pela rotina normal do Luna durante a criação da nave. A segunda resposta chegou 201 ms depois da primeira. A atualização substituiu os 17 identificadores e a carga e a separação reconheceram as mesmas peças. O vínculo do desacoplador foi demonstrado antes da troca de piloto.
+
+**Na separação** a 25,3 km sobre Kerbin, o convidado calculou posição e velocidade não finitas para o booster. O KSP atribuiu um sobrevoo de Moho e um escape no laboratório. O aviso de mudança de esfera de influência acionou a proteção do relógio a 1×. O cliente recusou a prova do desacoplador e a opção de menu permaneceu ativa. A primeira posição recebida do booster só aparece depois do estado inválido. Esse resultado reprova o cenário mesmo com pouso.
+
+O corte da conexão ocorreu a 323,666 m e 103,382 kN. A pausa foi observada pelo host após 2,024 s e B pediu a retomada após 23,330 s de pausa observada. A compensação usou a amostra de 80 ms antes do corte, a 331,851 m. A recebeu os seis recursos e registrou empuxo de 103,181 kN a +1,06 s de jogo. A velocidade vertical de contato foi 0,823 m/s. O servidor guardou 12 peças em solo e cinco na órbita de 78,791 × 83,334 km. A diferença estimada de relógio no toque foi −0,007 s, com limites de −0,040 e +0,160 s. As 286 leituras comparáveis da janela não apresentaram lacuna acima de 500 ms. A paridade de estágio e carga elétrica continua pendente.
+
 ## Reprodução
 
 Os registros de cada rodada ficam em `network/traces`, fora do repositório. Ao auditar uma rodada antiga sem esse diretório, os leitores usam a estrutura anterior. Se o arquivo de uma sonda faltar dentro de um arquivo de rodada existente, interromper a leitura. O sistema pode reutilizar o número de processo de outro teste.

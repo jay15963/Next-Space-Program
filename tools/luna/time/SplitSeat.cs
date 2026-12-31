@@ -21,6 +21,7 @@ namespace LmpClient.Nsp
 
         private readonly HashSet<uint> before = new HashSet<uint>();
         private Guid parent, taking;
+        private long takingSession;
         private float until, deadline;
         private double earliest;
         internal bool Waiting => taking != Guid.Empty;
@@ -78,14 +79,22 @@ namespace LmpClient.Nsp
         internal string Tick(float now)
         {
             var v = HighLogic.LoadedSceneIsFlight && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
+            SpentDecoupler.Expire();
             if (Waiting)
             {
-                if (v != null && v.id == taking && FlightChannel.Own(taking))
+                // Control and Update are separate Luna grants. A partial grant
+                // must neither confirm ownership nor look like a competing pilot.
+                var player = LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName;
+                bool mine = LockSystem.LockQuery.ControlLockBelongsToPlayer(taking, player);
+                bool expired = now > deadline || !ClockClient.HasClock ||
+                    ClockClient.Current.Session != takingSession;
+                if (!expired && mine && v != null && v.id == taking && FlightChannel.Own(taking) &&
+                    LockSystem.LockQuery.UpdateLockBelongsToPlayer(taking, player))
                 {
                     taking = Guid.Empty;
                     return "Controle do estágio confirmado.";
                 }
-                if (now > deadline || LockSystem.LockQuery.ControlLockExists(taking))
+                if (expired || (!mine && LockSystem.LockQuery.ControlLockExists(taking)))
                 {
                     taking = Guid.Empty;
                     return "Controle não confirmado. Confira quem assumiu o estágio.";
@@ -144,7 +153,9 @@ namespace LmpClient.Nsp
         {
             var child = FlightGlobals.FindVessel(id);
             if (!Eligible(child)) return false;
+            SpentDecoupler.TryApply(child,before);
             taking = id;
+            takingSession = ClockClient.Current.Session;
             deadline = UnityEngine.Time.realtimeSinceStartup + 5;
             FlightKeys.Joined = Guid.Empty;
             FlightKeys.Reset();

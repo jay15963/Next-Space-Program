@@ -95,8 +95,12 @@ public static class SplitTests
         Check(split.Take(b.id) && split.Waiting && FlightGlobals.ActiveVessel==b,"claim");
         Check(FlightKeys.Joined==Guid.Empty && FlightKeys.Crew==0 &&
             FlightInputHandler.state.mainThrottle==0 && b.ctrlState.wheelThrottle==0,"no input bleed");
+        LockSystem.LockQuery.taken=true;
+        LockSystem.LockQuery.control="B";
         FlightChannel.owned=true;
-        split.Tick(21);
+        Check(split.Tick(21)==null && split.Waiting,"control before update");
+        LockSystem.LockQuery.update="B";
+        Check(split.Tick(21.1f)=="Controle do estágio confirmado.","both permissions");
         Check(!split.Waiting && !split.Take(b.id),"single acquisition");
         Console.WriteLine("PASS early snapshot, safe separation, focus and control transfer");
         return 0;

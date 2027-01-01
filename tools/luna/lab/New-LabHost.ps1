@@ -62,7 +62,7 @@ $lines += '/r:"' + $Source + '\Server.dll"'
 $lines += '/r:"' + $Source + '\LunaConfigNode.dll"'
 $lines += '/out:"' + $Output + '\Nsp.Checkpoint.dll"'
 $lines += '"' + $PSScriptRoot + '\CheckpointBridge.cs"'
-foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs') {
+foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs', 'SplitPublication.cs') {
     $lines += '"' + $PSScriptRoot + '\' + $name + '"'
 }
 $lines += '"' + $Checkpoint + '"'
@@ -169,6 +169,55 @@ if ($ops[2].OpCode.Name -ne 'isinst' -or $ops[2].Operand.FullName -ne 'LmpCommon
 }
 $ops.Insert(4, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
 $ops.Insert(5, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call, $hostModule.Import($observe)))
+
+# Stage the split before stock insertion AND before any message relay.
+$split = $bridge.Module.GetType('Nsp.Server.SplitPublication')
+$filter = $split.Methods | Where-Object Name -eq Handle
+$depart = $split.Methods | Where-Object Name -eq Depart
+$reset = $split.Methods | Where-Object Name -eq Reset
+$disconnect = $hostModule.GetType('Server.Client.ClientConnectionHandler').Methods | Where-Object Name -eq DisconnectClient
+if ($filter.FullName -ne 'System.Boolean Nsp.Server.SplitPublication::Handle(System.Object,System.Object)' -or
+    $reset.FullName -ne 'System.Void Nsp.Server.SplitPublication::Reset()' -or
+    $depart.FullName -ne 'System.Void Nsp.Server.SplitPublication::Depart(System.Object)' -or
+    !$disconnect.IsStatic -or $disconnect.Parameters[0].ParameterType.FullName -ne 'Server.Client.ClientStructure') {
+    throw 'Unexpected split callback signature'
+}
+$continue = $ops[6]
+$ops.Insert(6, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldarg_1))
+$ops.Insert(7, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
+$ops.Insert(8, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call, $hostModule.Import($filter)))
+$ops.Insert(9, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Brfalse, $continue))
+$ops.Insert(10, [Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ret))
+$disconnect.Body.Instructions.Insert(0,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldarg_0))
+$disconnect.Body.Instructions.Insert(1,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$hostModule.Import($depart)))
+$load.Body.Instructions.Insert(0,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$hostModule.Import($reset)))
+
+# An early docking proto can only be retried after stock removal of its partner.
+$afterCouple = $split.Methods | Where-Object Name -eq AfterCouple
+$couple = @($ops | Where-Object { $_.OpCode.Name -eq 'call' -and $_.Operand.Name -eq 'HandleVesselCouple' })
+if ($couple.Count -ne 1 -or $afterCouple.FullName -ne 'System.Void Nsp.Server.SplitPublication::AfterCouple(System.Object,System.Object)') {
+    throw 'Unexpected coupling hook'
+}
+$index = $ops.IndexOf($couple[0])+1
+$ops.Insert($index,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldarg_1))
+$ops.Insert(($index+1),[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
+$ops.Insert(($index+2),[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$hostModule.Import($afterCouple)))
+
+# The dictionary swap requires all structural writers to use BackupLock,
+# including the basic host. The ordered profile adds the other eight writers.
+. "$PSScriptRoot\Add-OrderedWriters.ps1"
+$gate = $store.Fields | Where-Object Name -eq BackupLock
+$backup = ($store.Methods | Where-Object Name -eq BackupVessels).Body.Instructions
+if (!$gate.IsPrivate -or !$gate.IsStatic -or !$gate.IsInitOnly -or $backup[1].Operand -ne $gate -or
+    $backup[7].Operand.Name -ne 'Enter' -or $backup[$backup.Count-3].Operand.Name -ne 'Exit') {
+    throw 'Unexpected structural writer monitor'
+}
+$gate.IsAssembly = $true
+$raw = $updater.Methods | Where-Object Name -eq RawConfigNodeInsertOrUpdate
+foreach ($method in $raw,$remove,$handle) {
+    if ($method -ne $handle) { Set-LabInlineWriter $method }
+    Add-LabWriterGuard $method $gate $backup[7].Operand $backup[$backup.Count-3].Operand
+}
 
 # The 0.29.2 sync reply writes UTF-8 Data but uses the UTF-16 character
 # count as NumBytes. Read the exact byte count from that same outbound array.

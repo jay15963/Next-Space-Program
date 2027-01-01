@@ -10,6 +10,7 @@ param(
     [switch]$ObserverPrototype,
     [switch]$SharedTimePrototype,
     [switch]$LoopbackLab,
+    [switch]$Radmin,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -28,6 +29,21 @@ $Output = (New-Item -ItemType Directory -Path $Output).FullName
 
 # Respect the upstream list of C# files. Do not execute project build events.
 $plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
+$radminCount = 0
+$radminSources = @(
+    'Time\LunaNetworkTime.cs'
+    'Utilities\UpdateHandler.cs'
+    'Network\NetworkConnection.cs'
+    'Network\NetworkMain.cs'
+    'Network\NetworkReceiver.cs'
+    'Network\NetworkSender.cs'
+    'Network\NetworkServerList.cs'
+)
+if ($Radmin) {
+    # Reuse the local NTP suppression and all established gameplay hooks.
+    $LoopbackLab = $SharedTimePrototype = $ObserverPrototype = $DockingPrototype = $true
+    . "$PSScriptRoot\lan\RadminSource.ps1"
+}
 $patched = 0
 $localClockCount = 0
 $dockSources = @(
@@ -116,8 +132,18 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             $full = New-NspClockSource $full $Output
             $clockCount++
         }
+        if ($Radmin -and $name -in $radminSources) {
+            $full = New-NspRadminSource $full $Output
+            $radminCount++
+        }
         $full
     }
+}
+if ($Radmin) {
+    if ($radminCount -ne $radminSources.Count) { throw 'Missing Radmin sources' }
+    $files+=Join-Path $PSScriptRoot 'lan\LanClock.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\LanTarget.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
 }
 if ($LoopbackLab -and $localClockCount -ne 1) { throw 'Missing local clock patch' }
 if ($patched -ne 1) { throw 'Expected one compatibility check' }
@@ -149,6 +175,7 @@ if ($SharedTimePrototype) {
     }
 }
 $lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
+if ($Radmin) { $lines+='/define:NSP_RADMIN_CLIENT' }
 $lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})
 $lines+=@($files|ForEach-Object {'"'+$_+'"'})
 $lines|Set-Content -LiteralPath "$Output\build.rsp" -Encoding utf8BOM

@@ -1,10 +1,10 @@
 # QA • Rodada 1 dos itens 1 e 2
 
-Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo foi aberto. Um servidor descartável rodou só em 127.0.0.1, com clientes sintéticos. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
+Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Um servidor descartável rodou só em 127.0.0.1, com clientes sintéticos e depois com uma cópia do KSP em um PC. Nada foi testado entre dois PCs. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
 
 | Achado | Gravidade | Evidência | Situação |
 |---|---|---|---|
-| Saída voluntária durante a pausa de emergência devolve combustível | Alta | Host real em memória e servidor real em loopback com clientes sintéticos | Corrigido |
+| Saída voluntária durante a pausa de emergência devolve combustível | Alta | Host em memória, servidor real em loopback e jogo em um PC | Corrigido |
 | Piloto perdido até 0,5 s após a separação deixa peças em duas naves | Crítica | Métodos oficiais do armazenamento, sem servidor | Aberto, área de T04 |
 | Pausa antes do primeiro par de posições libera o ponto já recusado | Alta se ocorrer em voo | Política real com dublês do KSP | Aberto, contraria um teste atual |
 | Relógios distintos descartam a entrega voluntária dos tanques | Média | Fontes reais do cliente com relógio simulado | Aberto, item 4 |
@@ -69,6 +69,26 @@ O resto na versão corrigida são pacotes que chegaram depois de o servidor para
 
 [Start-ExitLab](../../tools/luna/tests/qa/Start-ExitLab.ps1) conduz o mesmo caso com um jogo real e o parceiro sintético, em um PC. O foguete fica preso ao chão pelo peso e queima na plataforma, com a bolha de segurança do Luna desligada na cópia. O roteiro foi ensaiado com um jogo simulado, passou com a correção e acusou a falha em `1771a01`. Ele não prova o comportamento em voo nem substitui os dois PCs.
 
+## No jogo, em um PC
+
+KSP 1.12.5 build 3190 em cópia descartável, sem as expansões, com o cliente do laboratório compilado nessa máquina, .NET 6.0.36 e a revisão `4366736`. Os três ensaios sintéticos passaram antes no mesmo Windows. A nave tinha Mk1-3, Rockomax X200-32 e Poodle, com o parceiro sintético no lugar do segundo jogador.
+
+| Momento | LiquidFuel | Origem |
+|---|---:|---|
+| Penúltima leitura da queima | 1333,41052951198 | Servidor |
+| Gravado ao fechar a janela na pausa | 1333,2794231522162 | Servidor, `paused=True` |
+| Primeiro passo após voltar e acelerar | 1333,1483167924523 | Jogo reaberto |
+| Gravado ao fechar com o motor ligado, sem pausa | 1256,9755217696484 | Servidor, `paused=False` |
+
+O jogo voltou com o valor gravado. O consumo do primeiro passo ao religar é igual ao do último passo antes da pausa, 0,1311063597638622, sem diferença na precisão dupla. A mesma tentativa em `1771a01` não foi feita no jogo, só no servidor com clientes sintéticos.
+
+O roteiro marcou a volta como falha, com zero de combustível. Foi um erro do parceiro. Com a nave ainda carregando, o primeiro relatório de recursos do Luna sai vazio, e ele somou a lista vazia como tanque zerado. O ensaio simulado passou a enviar esse relatório, repetiu a falsa falha e passou com o parceiro corrigido. Um relatório vazio não altera o arquivo do servidor.
+
+Observações sem correção proposta:
+
+- A pausa encontrou o relógio do piloto 0,83 s atrás do servidor, depois de quadros de até 0,9 s na troca de janela. A data avançou esse trecho na pausa sem consumo. O valor mostrado na tela no congelamento não foi capturado.
+- `SafetyBubbleSystem.FillUpPositions`, código original do Luna, lança `NullReferenceException` ao entrar. A hipótese é um local de lançamento das expansões ausentes. Não foi testado com elas, e a bolha estava desligada no ensaio.
+
 ## Como repetir
 
 `$server` é a pasta LMPServer do pacote oficial 0.29.2, com o SHA-256 indicado no [preparo do cliente](../../tools/luna/README.md). Sem ela, o primeiro comando usa o modelo e o segundo pula a separação.
@@ -91,4 +111,4 @@ O servidor local precisa do .NET 6.0.36 em `$runtime`, do código do Cecil 0.11.
 
 - Os testes de voo arquivados 132, 153 e 162 não estão no clone. `Test-ExitImage` e `Test-Readback` não foram repetidos.
 - Nos testes em memória, os escritores ordenados são representados pelo marcador e pela trava. O binário transformado só roda no ensaio em loopback.
-- Faltam no jogo a saída durante a pausa com nova entrada, a comparação entre nave, servidor e observador e qualquer validação em dois PCs.
+- Faltam no jogo a saída na pausa em voo, com estágios e com outro participante real, a comparação com um observador e qualquer validação em dois PCs.

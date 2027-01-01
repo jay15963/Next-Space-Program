@@ -141,9 +141,15 @@ internal static class LoopbackExit
             Mod(FuelState.Channel, f.Encode());
             if (final || Now < nextReport) return;
             nextReport = Now + .1;
+            Report(f.Tanks);
+        }
+
+        // A ship that is still loading reports no resources at all.
+        internal void Report(params FuelState.Tank[] tanks)
+        {
             var data = Out.CreateNewMessageData<VesselResourceMsgData>();
-            data.VesselId = Ship; data.GameTime = Frame.Ut; data.ResourcesCount = f.Tanks.Length;
-            data.Resources = f.Tanks.Select(t => new VesselResourceInfo {
+            data.VesselId = Ship; data.GameTime = Frame.Ut; data.ResourcesCount = tanks.Length;
+            data.Resources = tanks.Select(t => new VesselResourceInfo {
                 PartFlightId = t.Part, ResourceName = t.Name, Amount = t.Amount, FlowState = true }).ToArray();
             Send(Out.CreateNew<VesselCliMsg>(data));
         }
@@ -210,7 +216,9 @@ internal static class LoopbackExit
         bool asked = false;
         a.Fuel = m =>
         {
-            double lf = m.Resources.Take(m.ResourcesCount).Where(r => r.ResourceName == "LiquidFuel").Sum(r => r.Amount);
+            var tanks = m.Resources.Take(m.ResourcesCount).Where(r => r.ResourceName == "LiquidFuel").ToArray();
+            if (tanks.Length == 0) return; // still loading, not an empty tank
+            double lf = tanks.Sum(r => r.Amount);
             if (m.VesselId != ship) { ship = m.VesselId; last = double.NaN; seen = 0; burnFrom = 0; }
             if (lf < last - 1e-6) { spentAt = Now; if (burnFrom == 0) burnFrom = Now; }
             else if (Now - spentAt > 3) burnFrom = 0;
@@ -251,6 +259,8 @@ internal static class LoopbackExit
             ship = b.Ships.Keys.First();
             fuel = Saved(b.Ships[ship], "LiquidFuel");
             b.Take(ship, null);
+            b.Report();
+            b.Wait(2.5);
         }
         for (double end = Now + 4; Now < end; b.Wait(.05)) b.Burn(fuel, false);
         double start = Now;

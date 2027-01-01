@@ -8,12 +8,15 @@ namespace LmpClient.Systems.VesselProtoSys
     // No payload is exposed until the proposed partition is complete.
     internal sealed class NspFleet<T>
     {
+        internal const int MaxParts = 65536;
+
         internal sealed class Snapshot
         {
             internal Guid Id;
             internal uint[] Parts;
             internal double Time;
             internal T Payload;
+            internal bool ForceReload;
         }
 
         private readonly HashSet<uint> expected;
@@ -24,29 +27,34 @@ namespace LmpClient.Systems.VesselProtoSys
 
         internal NspFleet(IEnumerable<uint> ids)
         {
-            var list = ids.ToArray();
-            expected = new HashSet<uint>(list);
-            if (expected.Count != 6 || list.Length != 6 || expected.Contains(0))
-                throw new ArgumentException("Expected six distinct flight IDs");
+            if (ids == null) throw new ArgumentNullException(nameof(ids));
+            expected = new HashSet<uint>();
+            foreach (var part in ids)
+                if (part == 0 || !expected.Add(part) || expected.Count > MaxParts)
+                    throw new ArgumentException("Invalid protected flight IDs");
+            if (expected.Count < 2) throw new ArgumentException("A split requires at least two parts");
         }
 
         internal bool Contains(uint part) => expected.Contains(part);
+        internal bool Protected(Guid id) => applied.ContainsKey(id) || retired.Contains(id);
+        internal bool ValidSubset(uint[] ids) => ids != null && ids.Length > 0 &&
+            ids.Length <= expected.Count && ids.All(Contains) && new HashSet<uint>(ids).Count == ids.Length;
         internal bool OldSplit(double time, Guid child) =>
             time <= watermark || retired.Contains(child) || applied.ContainsKey(child);
 
-        internal Snapshot[] Stage(Guid id, uint[] parts, double time, T data)
+        internal Snapshot[] Stage(Guid id, uint[] parts, double time, T data, bool forceReload = false)
         {
-            if (parts == null || id == Guid.Empty || retired.Contains(id) || time < 0 || double.IsNaN(time) ||
-                double.IsInfinity(time) || (parts.Length != 3 && parts.Length != 6) ||
-                !parts.All(Contains) || parts.Distinct().Count() != parts.Length) return null;
+            if (id == Guid.Empty || retired.Contains(id) || time < 0 || double.IsNaN(time) ||
+                double.IsInfinity(time) || !ValidSubset(parts)) return null;
 
             bool same = applied.TryGetValue(id, out var last) && Same(last.Parts, parts);
             if (time <= watermark && !same) return null;
             if (same && time <= last.Time) return null;
             if (pending.TryGetValue(id, out var prev) && prev.Time > time) return null;
 
-            var next = new Snapshot { Id = id, Time = time, Payload = data, Parts = parts };
-            if (parts.Length == 6)
+            var next = new Snapshot { Id = id, Time = time, Payload = data,
+                Parts = (uint[])parts.Clone(), ForceReload = forceReload };
+            if (parts.Length == expected.Count)
             {
                 if (applied.Count > 0 && !applied.ContainsKey(id)) return null;
                 if (pending.Values.Any(p => p.Time > time)) return null;
@@ -68,9 +76,12 @@ namespace LmpClient.Systems.VesselProtoSys
                     pending.Remove(other.Id);
                 }
             }
-            if (pending.Count >= 2 && !pending.ContainsKey(id)) return null;
-            pending[id] = next;
-            var peer = pending.Values.FirstOrDefault(p => p.Id != id && !p.Parts.Intersect(parts).Any());
+            // Subsets are unique and drawn from expected. Disjointness alone
+            // is insufficient when neither side has a prescribed length.
+            var peer = pending.Values.FirstOrDefault(p => p.Id != id &&
+                p.Parts.Length + parts.Length == expected.Count && !p.Parts.Intersect(parts).Any());
+            if (pending.Count >= 2 && !pending.ContainsKey(id) && peer == null) return null;
+            if (peer == null || pending.Count < 2 || pending.ContainsKey(id)) pending[id] = next;
             if (peer == null || (applied.Count == 1 && !applied.ContainsKey(peer.Id) &&
                                 !applied.ContainsKey(id))) return null;
             return new[] { next, peer };
@@ -89,6 +100,7 @@ namespace LmpClient.Systems.VesselProtoSys
             watermark = Math.Max(watermark, snapshots.Max(s => s.Time));
         }
 
-        private static bool Same(uint[] a, uint[] b) => a.Length == b.Length && a.All(b.Contains);
+        internal static bool Same(uint[] a, uint[] b) =>
+            a.Length == b.Length && new HashSet<uint>(a).SetEquals(b);
     }
 }

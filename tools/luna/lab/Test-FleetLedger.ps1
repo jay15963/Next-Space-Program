@@ -8,4 +8,4 @@ Add-Type -Path "$PSScriptRoot/FleetLedger.cs", "$PSScriptRoot/FleetLedgerTests.c
 $count = [FleetLedgerTests]::Run()
 $count += [FleetLedgerTests]::RunStore($Output)
 $count += [FleetLedgerTests]::RunShadow()
-Write-Output "T04.1 a T04.3 — $count cenários aprovados, sem iniciar o jogo ou o servidor."
+Write-Output "T04.1 a T04.4 — $count cenários aprovados, sem iniciar o jogo ou o servidor."

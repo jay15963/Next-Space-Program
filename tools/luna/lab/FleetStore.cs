@@ -46,6 +46,14 @@ namespace Nsp.Server
                 catch { store.Dispose(); throw; }
             }
 
+            // Seed revision zero from an offline six-part checkpoint. Never
+            // overwrite a ledger, infer receipts or promote a shadow event.
+            internal static Store Import(string universe, string file, Guid session, long generation)
+            {
+                var baseline = VesselCheckpoint.ReadComposition(universe);
+                return Create(file, session, generation, baseline);
+            }
+
             internal static Store Open(string file, Guid session, long generation)
             {
                 var store = new Store(file);
@@ -65,6 +73,30 @@ namespace Nsp.Server
                     if (saving) throw new InvalidOperationException("Recursive fleet read");
                     return Live.Read();
                 }
+            }
+
+            // For the host's post-acceptance path only. The caller must hold
+            // its ordering lock through the authority checks and publication.
+            // A shadow observation is never a source of accepted payloads.
+            internal Result ConfirmAccepted(Guid session, long generation, Guid operation,
+                IDictionary<Guid, long> expected, IDictionary<Guid, byte[]> accepted,
+                Func<Guid, long, bool> authorized)
+            {
+                if (expected == null || accepted == null ||
+                    !((expected.Count == 1 && accepted.Count == 2) ||
+                      (expected.Count == 2 && accepted.Count == 1))) return new Result(Status.Invalid);
+                var inputs = new Dictionary<Guid, long>(expected);
+                var outputs = new Dictionary<Guid, uint[]>();
+                foreach (var entry in accepted)
+                {
+                    if (entry.Value == null || entry.Value.Length > 8 * 1024 * 1024 ||
+                        !VesselCheckpoint.Inspect(entry.Key, (byte[])entry.Value.Clone(),
+                            out var parts, out var transient) || transient) return new Result(Status.Invalid);
+                    outputs.Add(entry.Key, parts.ToArray());
+                }
+                if (authorized == null || !inputs.All(x => authorized(x.Key, x.Value)))
+                    return new Result(Status.PrepareFailed);
+                return Confirm(session, generation, operation, inputs, outputs);
             }
 
             internal Result Confirm(Guid session, long generation, Guid operation,

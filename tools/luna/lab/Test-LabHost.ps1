@@ -17,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $test = (Resolve-Path -LiteralPath $Output).Path
 $refs = Get-Content -LiteralPath "$test\checkpoint.rsp" | Where-Object { $_ -match '^/r:' -and $_ -notlike '*\Server.dll"' }
 $refs += '/r:"' + $test + '\Server.dll"'
+$refs += '/r:"' + $test + '\Nsp.Checkpoint.dll"'
 $refs | Set-Content -LiteralPath "$test\tests.rsp" -Encoding utf8BOM
 & $Compiler "@$test\tests.rsp" /nologo /nostdlib+ /target:exe "/out:$test\HostHookTests.dll" "$PSScriptRoot\HostHookTests.cs"
 if ($LASTEXITCODE) { throw 'Could not compile host method tests' }

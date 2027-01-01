@@ -16,6 +16,10 @@ Em uma cópia recém-gerada, crie o arquivo vazio `Universe/NSP-Fleet.shadow` an
 
 O observador lê mensagens antes do tratamento normal do Luna. Ele mantém em memória as peças de cada conjunto e as revisões das operações que conseguiu correlacionar. Atende apenas às naves de teste de 3, 5, 6, 12 e 17 peças. Conserva até 16 amostras por ID, até 128 IDs e 256 eventos, com uma janela de 10 s de tempo do jogo para observar os resultados. As chaves valem nessa execução. O observador não valida permissões, não decide conflitos de pilotagem e não grava ou restaura naves. A confirmação das duas saídas no receptor, a geração após F9 e o protocolo persistente continuam pendentes.
 
+## Confirmação explícita no laboratório
+
+Os testes de T04.4 chamam `CheckpointBridge.ImportFleet` para importar a composição de seis peças do checkpoint em um cadastro novo, sem sobrescrever o anterior. `ConfirmFleet` compara a composição planejada, o checkpoint e o armazenamento do Luna. A chamada exige sessão, geração, operação estável, revisões e autorização de todas as entradas. O ensaio cobre 3+3, união, separação, repetição imediata e recarga. Uma repetição antiga após a composição mudar ainda pode retornar zero antes da consulta ao recibo. Os testes invocam a ponte explicitamente. A integração ao voo e a recuperação conjunta do cadastro e dos arquivos de naves continuam abertas.
+
 ## Testes sem o jogo
 
 Use PowerShell 7 na raiz do projeto. A primeira verificação usa classes C# e arquivos sintéticos. A segunda exercita os métodos reais do servidor sem iniciar a rede. Cada pasta de saída deve ser nova.

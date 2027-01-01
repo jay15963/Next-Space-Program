@@ -62,7 +62,7 @@ $lines += '/r:"' + $Source + '\Server.dll"'
 $lines += '/r:"' + $Source + '\LunaConfigNode.dll"'
 $lines += '/out:"' + $Output + '\Nsp.Checkpoint.dll"'
 $lines += '"' + $PSScriptRoot + '\CheckpointBridge.cs"'
-foreach ($name in 'FleetLedger.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs') {
+foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs') {
     $lines += '"' + $PSScriptRoot + '\' + $name + '"'
 }
 $lines += '"' + $Checkpoint + '"'

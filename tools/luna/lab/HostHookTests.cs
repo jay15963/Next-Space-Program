@@ -15,6 +15,9 @@ using Server.Context;
 using Server.Message;
 using Server.System;
 using Server.System.Vessel;
+using Bridge = Nsp.Server.CheckpointBridge;
+using Parts = System.Collections.Generic.Dictionary<System.Guid, uint[]>;
+using Inputs = System.Collections.Generic.Dictionary<System.Guid, long>;
 
 internal static class HostHookTests
 {
@@ -178,10 +181,20 @@ internal static class HostHookTests
         Check(File.Exists(small), "Missing projection");
         Console.WriteLine("PASS 3+3 at proto insertion and backup");
 
+        var session = Guid.NewGuid();
+        var merge = Guid.NewGuid();
+        var inputs = new Inputs { { a,0 }, { b,0 } };
+        Bridge.ImportFleet(session,1);
+        var target = new Parts { { a,new uint[]{1,2,3,4,5,6} } };
+        long Confirm(Func<Guid,long,bool> allowed) => Bridge.ConfirmFleet(session,1,merge,inputs,target,allowed);
+        bool Allow(Guid id,long rev) => (id==a || id==b) && rev==0;
+        Check(Confirm(Allow)==0, "old composition confirmed a future merge");
+
         // Force inverted arrival: the new vessel appears before the other is removed.
         VesselDataUpdater.RawConfigNodeInsertOrUpdate(a, Craft(a, 1, 2, 3, 4, 5, 6));
         Check(SpinWait.SpinUntil(() => VesselStoreSystem.GetVesselInConfigNodeFormat(a).Contains("uid = 6"), 5000),
               "New proto missing");
+        Check(Confirm(Allow)==0,"overlapping vessels confirmed");
         VesselStoreSystem.RemoveVessel(b);
         Check(SpinWait.SpinUntil(() => !File.Exists(small), 5000), "File removal failed");
 
@@ -191,6 +204,11 @@ internal static class HostHookTests
         Check(VesselStoreSystem.CurrentVessels.Count == 1 &&
               VesselStoreSystem.GetVesselInConfigNodeFormat(a).Contains("uid = 6"), "Stale projection");
         Console.WriteLine("PASS 6 before removal, reload without next backup");
+        string fleet = Path.Combine(universe,"NSP-Fleet.bin");
+        var before = File.ReadAllBytes(fleet);
+        Check(Confirm((id,rev)=>id==a)==0 && File.ReadAllBytes(fleet).SequenceEqual(before),
+            "one missing approval changed the ledger");
+        Check(Confirm(Allow)==1 && Confirm(Allow)==1, "merge not committed exactly once");
 
         // Recover the last complete assembly when an interrupted split loses
         // half of the active store before a regular Luna backup.
@@ -212,5 +230,15 @@ internal static class HostHookTests
         Check(VesselStoreSystem.CurrentVessels.Count == 2 &&
               VesselStoreSystem.GetVesselInConfigNodeFormat(b).Contains("uid = 6"), "Missing second ship");
         Console.WriteLine("PASS removal before merged proto retained 3+3");
+        var split = Guid.NewGuid();
+        var divided = new Parts { { a,new uint[]{1,2,3} }, { b,new uint[]{4,5,6} } };
+        long Separate(long version) => Bridge.ConfirmFleet(session,1,split,new Inputs {{a,version}},divided,
+            (id,rev)=>id==a);
+        divided[b][2]=5;
+        Check(Separate(1)==0,"confirmed an unexpected output roster");
+        divided[b][2]=6;
+        Check(Separate(0)==0 && Separate(1)==2 && Separate(1)==2 && Confirm(Allow)==0,
+            "split receipt, stale replay or revision mismatch");
+        Console.WriteLine("PASS durable 3+3 -> 6 -> 3+3 with explicit host approval and reload");
     }
 }

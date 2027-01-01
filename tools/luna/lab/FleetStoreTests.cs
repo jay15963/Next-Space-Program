@@ -132,10 +132,80 @@ public static partial class FleetLedgerTests
         Throws<InvalidDataException>(() => Store.Open(file, Session, Gen).Dispose());
     }
 
+    private static void ImportCheckpoint(string folder)
+    {
+        var source = Directory.CreateDirectory(Path.Combine(folder, "legacy")).FullName;
+        var scope = Path.Combine(source, "NSP-Parts.txt");
+        var snapshot = Path.Combine(source, "NSP-Checkpoint.bin");
+        var file = Path.Combine(folder, "imported.bin");
+        void Reject()
+        {
+            Throws<InvalidDataException>(() => Store.Import(source,file,Session,Gen).Dispose());
+            Check(!File.Exists(file) && !File.Exists(file+".lock"), "invalid import created files");
+        }
+        Reject();
+        File.WriteAllText(scope,"1.2.3.4.5.6");
+        Reject();
+        var pair = new System.Collections.Generic.Dictionary<Guid,byte[]> {
+            { A, Wire(A,Range(1,3)) }, { B, Wire(B,Range(4,3)) } };
+        Nsp.Server.VesselCheckpoint.Save(source,pair);
+        var original = File.ReadAllBytes(snapshot);
+        File.WriteAllBytes(snapshot,original.Take(original.Length-1).ToArray());
+        Reject();
+        File.WriteAllBytes(snapshot,original);
+        File.WriteAllText(scope,"1.2.3.4.5.7");
+        Reject();
+        File.WriteAllText(scope,"1.2.3.4.5.6");
+        var vessels = Directory.CreateDirectory(Path.Combine(source,"Vessels")).FullName;
+        var stale = Path.Combine(vessels,A+".txt");
+        File.WriteAllText(stale,"incomplete");
+        var merged = new System.Collections.Generic.Dictionary<Guid,byte[]> { { A,Wire(A,Range(1,6)) } };
+        bool Allow(Guid id,long revision) => revision==0 && (id==A || id==B);
+        var inputs = new Inputs { { A,0 }, { B,0 } };
+        using (var f = Store.Import(source,file,Session,Gen))
+        {
+            var s=f.Read();
+            Check(s.Revision==0 && s.Parts.Count==2 && s.Parts[A].SequenceEqual(Range(1,3)) &&
+                s.Parts[B].SequenceEqual(Range(4,3)), "wrong baseline");
+            var old = File.ReadAllBytes(file);
+            Expect(f.ConfirmAccepted(Session,Gen,Id(77),inputs,merged,null),Status.PrepareFailed);
+            Expect(f.ConfirmAccepted(Session,Gen,Id(77),inputs,merged,(id,rev)=>id==A),Status.PrepareFailed);
+            Check(File.ReadAllBytes(file).SequenceEqual(old), "rejected authority changed file");
+        }
+        using (var f = Store.Open(file,Session,Gen))
+        {
+            var s=f.Read();
+            Check(s.Revision==0 && s.Versions[A]==0 && s.Versions[B]==0, "rejected merge persisted");
+            Expect(f.ConfirmAccepted(Session,Gen,Id(77),inputs,merged,Allow), Status.Committed,1);
+        }
+        Throws<IOException>(()=>Store.Import(source,file,Session,Gen).Dispose());
+        using (var f = Store.Open(file,Session,Gen))
+            Expect(f.ConfirmAccepted(Session,Gen,Id(77),inputs,merged,Allow), Status.Replay,1);
+        Check(File.ReadAllBytes(snapshot).SequenceEqual(original) && File.ReadAllText(stale)=="incomplete" &&
+            Directory.GetFiles(vessels).Length==1, "import overwrote original universe");
+        Nsp.Server.VesselCheckpoint.Save(source,new System.Collections.Generic.Dictionary<Guid,byte[]> {
+            { A,Wire(A,Range(1,6)) } });
+        using (var f=Store.Import(source,Path.Combine(folder,"merged.bin"),Session,Gen))
+        {
+            var s=f.Read();
+            Check(s.Parts.Count==1 && s.Parts[A].SequenceEqual(Range(1,6)), "single ship import");
+            var second=pair[B];
+            foreach (var bad in new[] { null, new byte[0], Wire(C,Range(4,3)),
+                Wire(B,Range(4,3),"Disengage"), Wire(B,Range(3,3)), Wire(B,Range(4,2)) })
+            {
+                pair[B]=bad;
+                Expect(f.ConfirmAccepted(Session,Gen,Id(78),One(A,0),pair,Allow),Status.Invalid);
+                Check(f.Read().Revision==0 && f.Read().Parts.Count==1,"half split published");
+            }
+            pair[B]=second;
+            Expect(f.ConfirmAccepted(Session,Gen,Id(78),One(A,0),pair,Allow),Status.Committed,1);
+        }
+    }
+
     public static int RunStore(string output)
     {
         var folder = Directory.CreateDirectory(Path.Combine(output, "fleet-" + Guid.NewGuid().ToString("N"))).FullName;
-        var cases = new Action<string>[] { Durability, Interruptions, Corruption };
+        var cases = new Action<string>[] { Durability, Interruptions, Corruption, ImportCheckpoint };
         foreach (var test in cases)
         {
             test(folder);

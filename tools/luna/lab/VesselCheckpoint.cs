@@ -54,16 +54,41 @@ namespace Nsp.Server
             return Restore(universe, null);
         }
 
+        private static Dictionary<Guid, byte[]> ReadSnapshot(string universe, HashSet<uint> scope)
+        {
+            var path = Path.Combine(universe, SnapshotName);
+            if (scope == null || !File.Exists(path)) return null;
+            if (new FileInfo(path).Length > 2 * MaxRecord + 128) throw Invalid();
+            var selected = Decode(File.ReadAllBytes(path));
+            if (!Complete(scope, selected)) throw Invalid();
+            return selected;
+        }
+
+        // Import the authoritative snapshot only. The per-vessel projection
+        // may be stale or partially restored. Never run Restore to read it.
+        internal static Dictionary<Guid, uint[]> ReadComposition(string universe)
+        {
+            lock (Gate)
+            {
+                var selected = ReadSnapshot(universe, Scope(universe)) ?? throw Invalid();
+                var result = new Dictionary<Guid, uint[]>();
+                foreach (var entry in selected)
+                {
+                    if (!Inspect(entry.Key, entry.Value, out var ids, out var transient) || transient)
+                        throw Invalid();
+                    result.Add(entry.Key, ids.ToArray());
+                }
+                return result;
+            }
+        }
+
         internal static bool Restore(string universe, Action<string> fault)
         {
             lock (Gate)
             {
                 var scope = Scope(universe);
-                var path = Path.Combine(universe, SnapshotName);
-                if (scope == null || !File.Exists(path)) return false;
-                if (new FileInfo(path).Length > 2 * MaxRecord + 128) throw Invalid();
-                var selected = Decode(File.ReadAllBytes(path));
-                if (!Complete(scope, selected)) throw Invalid();
+                var selected = ReadSnapshot(universe, scope);
+                if (selected == null) return false;
 
                 var folder = Path.Combine(universe, "Vessels");
                 Directory.CreateDirectory(folder);

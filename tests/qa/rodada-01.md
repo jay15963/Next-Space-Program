@@ -1,10 +1,10 @@
 # QA • Rodada 1 dos itens 1 e 2
 
-Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo, servidor ou conexão foi iniciado. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
+Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo foi aberto. Um servidor descartável rodou só em 127.0.0.1, com clientes sintéticos. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
 
 | Achado | Gravidade | Evidência | Situação |
 |---|---|---|---|
-| Saída voluntária durante a pausa de emergência devolve combustível | Alta | Host real em memória, com e sem as classes oficiais de nave do Luna | Corrigido |
+| Saída voluntária durante a pausa de emergência devolve combustível | Alta | Host real em memória e servidor real em loopback com clientes sintéticos | Corrigido |
 | Piloto perdido até 0,5 s após a separação deixa peças em duas naves | Crítica | Métodos oficiais do armazenamento, sem servidor | Aberto, área de T04 |
 | Pausa antes do primeiro par de posições libera o ponto já recusado | Alta se ocorrer em voo | Política real com dublês do KSP | Aberto, contraria um teste atual |
 | Relógios distintos descartam a entrega voluntária dos tanques | Média | Fontes reais do cliente com relógio simulado | Aberto, item 4 |
@@ -55,6 +55,20 @@ Um clone novo no PC do responsável por QA, com KSP 1.12.5 build 3190 da Steam, 
 - O cliente do laboratório compilou contra os assemblies do jogo com as opções `-ObserverPrototype -SharedTimePrototype -LoopbackLab`. O Roslyn foi o do Visual Studio 18 Community, informado em `-Compiler`, porque os scripts procuram os Build Tools 2022.
 - `Test-LoadedInstance` não concluiu. O `Mono.Cecil` dessa cópia do jogo não oferece `Dispose`, o que indica uma versão anterior à 0.11.5 exigida por [Add-OrderedWriters](../../tools/luna/lab/Add-OrderedWriters.ps1). O preparo do laboratório não pode contar com a DLL da cópia padrão em qualquer instalação. Nenhum jogo foi aberto com esse cliente.
 
+## Servidor real em loopback
+
+[Test-LoopbackExit](../../tools/luna/tests/qa/Test-LoopbackExit.ps1) liga o servidor do laboratório em 127.0.0.1 com escritores ordenados e o plugin. Dois [clientes sintéticos](../../tools/luna/tests/qa/LoopbackExit.cs) usam o transporte e as mensagens do próprio Luna, na cadência do cliente do jogo. O piloto queima, o parceiro some sem aviso, a partida pausa e o piloto sai. Uma sessão nova pede as naves ao servidor e compara o combustível.
+
+| Três repetições no Linux | Devolvido na volta | Leituras perdidas |
+|---|---:|---:|
+| `1771a01`, saída na pausa | 8,04 a 8,30 de LiquidFuel, 1,2 a 1,3 s de queima | 58 a 60 |
+| Corrigido, saída na pausa | 0,14 a 0,28, até 0,04 s de queima | 1 a 2 |
+| Corrigido, saída normal | 0 | 0 |
+
+O resto na versão corrigida são pacotes que chegaram depois de o servidor parar o universo. O valor devolvido na versão antiga depende do instante do último relatório do Luna e vai até 2,5 s de queima. Os binários do servidor reproduziram os dois SHA-256 fixados em [New-LabHost](../../tools/luna/lab/New-LabHost.ps1) e [Add-OrderedWriters](../../tools/luna/lab/Add-OrderedWriters.ps1), com o `Mono.Cecil` 0.11.5 compilado do código marcado no repositório oficial. O Linux não tinha o .NET 6, então a verificação de versão do servidor foi retirada só na cópia executada. Não há física nem KSP neste ensaio.
+
+[Start-ExitLab](../../tools/luna/tests/qa/Start-ExitLab.ps1) conduz o mesmo caso com um jogo real e o parceiro sintético, em um PC. O foguete fica preso ao chão pelo peso e queima na plataforma, com a bolha de segurança do Luna desligada na cópia. O roteiro foi ensaiado com um jogo simulado, passou com a correção e acusou a falha em `1771a01`. Ele não prova o comportamento em voo nem substitui os dois PCs.
+
 ## Como repetir
 
 `$server` é a pasta LMPServer do pacote oficial 0.29.2, com o SHA-256 indicado no [preparo do cliente](../../tools/luna/README.md). Sem ela, o primeiro comando usa o modelo e o segundo pula a separação.
@@ -64,10 +78,17 @@ pwsh -NoProfile -File tools/luna/tests/qa/Test-PausedExit.ps1 -Server $server
 pwsh -NoProfile -File tools/luna/tests/qa/Test-OpenCases.ps1 -Server $server
 ```
 
+O servidor local precisa do .NET 6.0.36 em `$runtime`, do código do Cecil 0.11.5 em `$cecil` e do Roslyn em `$csc`. `$lab` é uma pasta nova fora do repositório, e `-OldTime` compila também a versão de controle.
+
+```powershell
+./tools/luna/tests/qa/New-ExitLab.ps1 -ServerRelease $server -Runtime $runtime -CecilSource $cecil -Compiler $csc -Output $lab -OldTime $base/tools/luna/time
+./tools/luna/tests/qa/Test-LoopbackExit.ps1 -Lab $lab -Dotnet $runtime/dotnet.exe -Output $resultados
+```
+
 `-TimeSource` executa o primeiro teste contra outra revisão de `tools/luna/time`. O segundo só relata os casos abertos. Com `-RequireFix`, cada caso aberto vira falha para quem assumir a correção.
 
 ## Limites
 
 - Os testes de voo arquivados 132, 153 e 162 não estão no clone. `Test-ExitImage` e `Test-Readback` não foram repetidos.
-- O servidor com escritores ordenados foi representado pelo marcador e pela trava. O binário transformado não foi carregado.
+- Nos testes em memória, os escritores ordenados são representados pelo marcador e pela trava. O binário transformado só roda no ensaio em loopback.
 - Faltam no jogo a saída durante a pausa com nova entrada, a comparação entre nave, servidor e observador e qualquer validação em dois PCs.

@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Collections.Generic;
 using LmpCommon.Message.Data.Vessel;
 using LmpCommon.Message.Interface;
+using LmpCommon.Time;
 using Server.Client;
 using Server.System;
 using Locks = Server.System.LockSystem;
@@ -66,7 +67,9 @@ namespace Nsp.Time
                 seat.ExitVessel = vessel;
                 // Only the last live reading under uninterrupted ownership can
                 // corroborate a burn. A replacement still permits the EC-only path.
-                if (incoming.Final && prior != null && !prior.Final && prior.Vessel == incoming.Vessel &&
+                // Keep it for live readings too. A pause can make any of them the
+                // last one, because a stopped client never sends a final reading.
+                if (prior != null && !prior.Final && prior.Vessel == incoming.Vessel &&
                     prior.Session == incoming.Session && prior.Revision <= incoming.Revision &&
                     prior.Ut <= incoming.Ut && incoming.Ut - prior.Ut <= 2 &&
                     prior.Revision >= keyFloor && prior.Seq == seat.LastFuel &&
@@ -92,12 +95,30 @@ namespace Nsp.Time
             }
         }
 
+        // During an emergency pause the universe is stopped and the client
+        // sends no final reading. CapturePauseSamples has already checked the
+        // owner, sequence, revision and age of the last live one. Copy it: the
+        // seat and the pause sources must keep the original.
+        private static FuelState FrozenExit(FuelState live) => new FuelState {
+            Session = live.Session, Seq = live.Seq, Revision = live.Revision,
+            Vessel = live.Vessel, Ut = live.Ut, Tanks = live.Tanks,
+            Final = true, Transfer = -1, Released = LunaNetworkTime.UtcNow.Ticks
+        };
+
         // No commands, player-provided paths, file writes or numerical
         // integration. Luna's normal backup and sync read the same image.
         partial void CommitExit(ClientStructure client, Seat departing)
         {
             if (publication == null) return;
-            var f = departing.Fuel;
+            FuelState live, f;
+            bool frozenExit;
+            lock (gate)
+            {
+                f = live = departing.Fuel;
+                frozenExit = live != null && !live.Final && live.Transfer == 0 &&
+                    clock != null && clock.Paused && departing.PauseSource == live.Vessel;
+                if (frozenExit) f = FrozenExit(live);
+            }
             if (f == null || !f.Final || f.Transfer != -1 || f.Released <= 0) return;
             var id = f.Vessel;
             try
@@ -105,13 +126,15 @@ namespace Nsp.Time
                 lock (publication)
                 {
                     bool authorized() =>
-                        clock != null && !clock.Paused && client.Authenticated && departing.Linked &&
+                        // A pause can outlast any reading. Resuming clears its source.
+                        clock != null && client.Authenticated && departing.Linked && (frozenExit ?
+                            clock.Paused && departing.PauseSource == id :
+                            !clock.Paused && Now >= departing.FuelTime && Now - departing.FuelTime <= 6) &&
                         departing.Leaving && !departing.Interrupted &&
                         seats.TryGetValue(client,out var current) && ReferenceEquals(current,departing) &&
-                        ReferenceEquals(departing.Connection,client) && ReferenceEquals(f,departing.Fuel) &&
+                        ReferenceEquals(departing.Connection,client) && ReferenceEquals(live,departing.Fuel) &&
                         f.Session == departing.Session && f.Seq == departing.LastFuel &&
-                        f.Revision >= keyFloor && f.Revision <= clock.Revision &&
-                        Now >= departing.FuelTime && Now - departing.FuelTime <= 6 && departing.ActiveVessel == id &&
+                        f.Revision >= keyFloor && f.Revision <= clock.Revision && departing.ActiveVessel == id &&
                         departing.ExitVessel != null && departing.ExitControl != null && departing.ExitUpdate != null &&
                         !VesselContext.RemovedVessels.ContainsKey(id) && OwnsBoth(client,id) &&
                         ReferenceEquals(Locks.LockQuery.GetControlLock(id),departing.ExitControl) &&
@@ -126,7 +149,7 @@ namespace Nsp.Time
                         return;
                     }
                     var sample = departing.ExitPrior;
-                    Log($"exit inventory vessel={id:N} seq={f.Seq} prior={sample?.Seq} priorUT={sample?.Ut:R} priorLF={sample?.Total("LiquidFuel"):R} priorOx={sample?.Total("Oxidizer"):R} LF={f.Total("LiquidFuel"):R} Ox={f.Total("Oxidizer"):R}");
+                    Log($"exit inventory vessel={id:N} paused={frozenExit} seq={f.Seq} prior={sample?.Seq} priorUT={sample?.Ut:R} priorLF={sample?.Total("LiquidFuel"):R} priorOx={sample?.Total("Oxidizer"):R} LF={f.Total("LiquidFuel"):R} Ox={f.Total("Oxidizer"):R}");
                     var next = ExitImage.Prepare(id,previous,f,sample);
                     lock (gate)
                     {

@@ -78,6 +78,11 @@ namespace LmpClient.Nsp {
         public static bool StaleFrame(Vessel v,Orbit o,double t)=>false;
     }
     public static class SurfaceReplica {
+        // SurfaceGuards tests the actual pairing policy. Drive its result here
+        // to verify the generated positioner's ordering against SplitOrbit.
+        internal static Func<Vessel,VesselPositionUpdate,VesselPositionUpdate,float,double,bool> FirstPosition;
+        internal static bool DeferFirstPosition(Vessel ship,VesselPositionUpdate from,VesselPositionUpdate to,float fraction,double now)
+            => FirstPosition?.Invoke(ship,from,to,fraction,now) ?? false;
         public static bool Align(Vessel v,VesselPositionUpdate a,VesselPositionUpdate b,CelestialBody c,float t,double now,ref Vector3d pos)=>false;
         public static void AfterPosition(Vessel v){}
     }

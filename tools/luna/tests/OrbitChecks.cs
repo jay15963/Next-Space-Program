@@ -39,6 +39,37 @@ public static class OrbitChecks
     }
 
     private static void Pose(Vessel v,VesselPositionUpdate packet) => v.SetVesselPosition(packet,packet,1);
+
+    private static void DeferredPosition()
+    {
+        var d=SplitChild();
+        var v=d.vessel;
+        var from=Packet(v);
+        var to=Packet(v);
+        to.GameTimeStamp+=.02;
+        int calls=0;
+        SurfaceReplica.FirstPosition=(ship,a,b,fraction,now)=>{
+            Check(ship==v && a==from && b==to && fraction==.25f && now==Planetarium.Now,
+                  "first position guard receives original pair, fraction and UT");
+            return ++calls==1;
+        };
+        try {
+            v.SetVesselPosition(from,to,.25f);
+            Check(calls==1 && d.orbit.Writes==0 && v.protoVessel.Count==0 && !SplitOrbit.Ready(v),
+                  "held pair cannot write or certify the orbit");
+            d.Tick();
+            Check(d.Checks==1 && d.InvalidSOI==0 && d.Predicted==0 && !SplitOrbit.Ready(v),
+                  "held position keeps physical SOI checks");
+            var before=d.orbit.Writes;
+            v.SetVesselPosition(from,to,.25f);
+            Check(calls==2 && d.orbit.Writes==before+1 && v.protoVessel.Count==1 && SplitOrbit.Ready(v),
+                  "released pair writes and certifies once");
+            d.Tick();
+            Check(d.Predicted==1 && d.InvalidSOI==0,"released position enables valid prediction");
+        }
+        finally { SurfaceReplica.FirstPosition=null; }
+    }
+
     public static string Run()
     {
         // The original upstream client has a queue but no applied orbit. Its Start
@@ -161,6 +192,7 @@ public static class OrbitChecks
         d.updateMode=OrbitDriver.UpdateMode.UPDATE;
         Pose(v,Packet(v));d.Tick();
         Check(d.Predicted==1 && d.InvalidSOI==0,"standard UPDATE orbit retained");
+        DeferredPosition();
         return count+" assertions passed. Control invalid checks="+old.InvalidSOI;
     }
 }

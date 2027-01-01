@@ -1,0 +1,44 @@
+# Roteiro da dupla
+
+Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-regras.md) e os [critérios de aceitação](../tests/aceitacao.md). A tabela ordena as entregas técnicas. Os números T continuam identificando os cenários oficiais.
+
+| Ordem | Entrega | Estado na base inicial da dupla |
+|---|---|---|
+| 1 | Corrigir o teste de órbita | [Corrigido em teste isolado](../tests/rodada-01-02.md). Reter e liberar a posição estão cobertos. |
+| 2 | Corrigir as recusas de gravação das naves | [Correção verificada sem jogo](../tests/rodada-01-02.md) para as três saídas estudadas. Falta saída real em queima, novo ingresso e conferência no cliente. |
+| 3 | Generalizar a acoplagem para naves de qualquer tamanho | Próxima entrega de desenvolvimento. T04 ainda usa grupos fixos no jogo. |
+| 4 | Habilitar a partida entre computadores diferentes | T01, T02, T03, T12 e T14. Medir relógios distintos, atraso e quedas. |
+| 5 | EVA e troca de tripulação | T05. Conservar assentos, inventário e identidades. |
+| 6 | F5 e F9 globais | T10. Somente o host restaura. Rejeitar eventos da geração anterior. |
+| 7 | Regras do FMRS | T11. Solo, entrada durante recuperação e bloqueio de ações em grupo. |
+| 8 | Agências, economia, ciência e contratos | T06 e T07. Aplicar cada débito ou recompensa uma vez. |
+| 9 | Integrar o Homestead Lite | T08 e T09. Aguardar a validação da base. |
+
+## Como as branches se encontram
+
+- `main` contém a base comum. A partir desta entrega, as duas equipes propõem mudanças por pull request para `main`.
+- `dev/roadmap-nsp` implementa o próximo item. A primeira área reservada é o núcleo de T04, incluindo o receptor, os checkpoints e o registro de frota.
+- `qa/regressoes-nsp` reproduz bugs, amplia a cobertura e corrige defeitos específicos. Começar pelos itens 1 e 2 com testes próprios em `tools/luna/tests/qa/` e registros em `tests/qa/`. A IA de QA pode usar o [prompt de início](prompt-qa.txt).
+- Cada pessoa trabalha no seu clone. No começo de uma rodada, conferir a branch, o estado local, o commit de origem e as mudanças de `origin/main`. Não substituir trabalho local para atualizar. Se não houver commits próprios pendentes, atualizar por avanço direto com `git merge --ff-only origin/main`.
+- Antes de tocar em área compartilhada, combinar entre os responsáveis o cenário, os arquivos, o responsável e a ordem dos merges. Registrar o acordo no PR ou repassar o texto entre os dois. Sem canal disponível, limitar-se aos arquivos exclusivos e entregar a proposta. Uma IA não acompanha a conversa da outra.
+- Se QA encontrar um defeito no módulo em desenvolvimento, preparar primeiro um teste isolado que o reproduza e avisar a outra frente. Após a divisão ficar definida, um único responsável altera cada arquivo. Para risco de duplicação ou perda de estado, interromper a integração afetada até corrigir e repetir o teste.
+- Antes de integrar, trazer a versão mais recente da main para a branch de trabalho, revisar o diff e repetir os testes afetados. Anotar os dois hashes e quem revisou. Fazer merge depois do acordo dos dois responsáveis e da autorização para publicar. Se a outra mudança entrar antes, atualizar e testar de novo. Preservar as branches e não forçar o histórico.
+
+## Primeira verificação em um clone novo
+
+Na raiz, com Node.js 20 ou superior e PowerShell 7, executar os comandos separadamente. Esses testes podem começar sem instalar KSP.
+
+```powershell
+node tools/check-docs.mjs
+node --test tools/luna/tests/*.test.mjs
+pwsh -NoProfile -File tools/luna/time/SurfaceGuards/Test-Surface.ps1
+pwsh -NoProfile -File tools/luna/time/Test-ExitStore.ps1
+pwsh -NoProfile -File tools/luna/time/Test-ExitStore.ps1 -Ordered
+pwsh -NoProfile -File tools/luna/lab/Test-FleetLedger.ps1
+```
+
+Se a versão do Node não expandir o curinga, fornecer a lista de arquivos obtida com `Get-ChildItem`. Para testes com dependências, ver [preparo do cliente](../tools/luna/README.md), [laboratório do host](../tools/luna/lab/README.md) e [rodada de regressão](../tests/rodada-01-02.md). O clone traz código e testes. Cada participante prepara suas próprias dependências e cópias descartáveis.
+
+## Passagem curta
+
+Enviar o hash inicial e o final, item e cenário, arquivos reservados ou alterados, passos para reproduzir, resultado esperado e observado, teste que falhava antes, resultado após a correção, limitações e ordem de integração proposta. Usar o [modelo de PR](../.github/pull_request_template.md). Sempre indicar quando um teste só usou simulação ou processos no mesmo PC.

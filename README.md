@@ -2,7 +2,9 @@
 
 Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
-**Fase atual • protótipo de compatibilidade**
+**P2 • tempo e pilotagem compartilhada em laboratório, com protótipos de P3**
+
+Comece pelo [roteiro da dupla](docs/roadmap.md) e pelo [estado do projeto](STATUS.md). Os [itens 1 e 2](tests/rodada-01-02.md) foram verificados sem abrir o jogo. A próxima entrega é generalizar a acoplagem. Para começar a revisão independente, use o [prompt de QA](docs/prompt-qa.txt).
 
 O [primeiro ensaio](tests/p1-retooled.md) demonstrou conexão, lançamento e reconexão com três instâncias locais. As divergências do [primeiro teste de acoplagem](tests/p1-acoplagem.md) deixaram de aparecer no [cenário de seis peças](tests/p1-recuperacao.md). O servidor experimental recuperou esse conjunto após uma interrupção deliberada. O [cliente experimental](tools/luna/README.md) permite investigar o Retooled 1.13.0.11134. A campanha multiplayer completa ainda está em desenvolvimento. A base escolhida é o [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer). A [compatibilidade com a Lite](docs/compatibilidade.md) ainda precisa ser testada. A partida de uso diário fica fora do projeto.
 

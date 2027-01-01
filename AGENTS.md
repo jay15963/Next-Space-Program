@@ -17,6 +17,8 @@
 
 ## Trabalho em equipe
 
+Consulte o [roteiro da dupla](docs/roadmap.md) para a divisão entre desenvolvimento e QA. As duas frentes partem de `main`, usam branches separadas e combinam a ordem de integração. Não presuma que o outro agente recebeu uma mensagem. Resuma as reservas de arquivos e os resultados para os responsáveis.
+
 - O coordenador delimita uma alteração verificável. Quando houver autorização para delegar, informe objetivo, IDs, arquivos exclusivos, leituras, ações proibidas e evidência esperada. Ver [fluxo de agentes](docs/agentes.md).
 - Um responsável por arquivo editável em cada rodada. Se outra pessoa alterou a mesma área, releia o diff e coordene a integração. Não reverta nem esconda o trabalho alheio para limpar o estado do Git.
 - Não atribua resultados a agentes que não executaram a tarefa. Quem integra confere o diff real, as interfaces e os testes. Diferencie autorrevisão de revisão independente.

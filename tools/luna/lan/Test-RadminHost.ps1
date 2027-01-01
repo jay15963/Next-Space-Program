@@ -114,6 +114,9 @@ $clock = [Mono.Cecil.AssemblyDefinition]::ReadAssembly("$folder\Plugins\Nsp.Cloc
 $checkpoint = [Mono.Cecil.AssemblyDefinition]::ReadAssembly("$folder\Nsp.Checkpoint.dll")
 try {
     $module = $server.MainModule
+    $disconnect = ($module.GetType('Server.Client.ClientConnectionHandler').Methods | Where-Object Name -eq DisconnectClient).Body.Instructions
+    Confirm-HostTest ($disconnect[0].OpCode.Name -eq 'ldarg.0' -and
+        $disconnect[1].Operand.FullName -eq 'System.Void Nsp.Server.SplitPublication::Depart(System.Object)') 'descartar separação pendente antes da saída'
     $ops = ($module.GetType('Server.Server.LidgrenServer').Methods | Where-Object Name -eq SetupLidgrenServer).Body.Instructions
     Confirm-HostTest ($ops[0].Operand.Name -eq 'get_Config' -and
         $ops[1].Operand.FullName -eq 'System.Net.IPAddress Nsp.Lan.RadminGuard::Verify()' -and
@@ -143,9 +146,15 @@ $refs = foreach ($file in Get-ChildItem -LiteralPath "$Runtime\shared\Microsoft.
 }
 $refs += '/r:"' + $folder + '\Server.dll"'
 $refs += '/r:"' + $folder + '\LunaConfigNode.dll"'
+$refs += '/r:"' + $folder + '\Nsp.Checkpoint.dll"'
 $refs | Set-Content -LiteralPath "$root\sync.rsp" -Encoding utf8BOM
 & $Compiler "@$root\sync.rsp" /nologo /nostdlib+ /target:exe "/out:$folder\FleetSyncTests.dll" "$PSScriptRoot\FleetSyncTests.cs"
 if ($LASTEXITCODE) { throw 'Falha ao compilar o teste da sincronização.' }
 & "$Runtime\dotnet.exe" exec --runtimeconfig "$folder\Server.runtimeconfig.json" "$folder\FleetSyncTests.dll"
 if ($LASTEXITCODE) { throw 'Falha na sincronização de naves.' }
+& $Compiler "@$root\sync.rsp" /nologo /nostdlib+ /target:exe "/out:$folder\HostHookTests.dll" "$PSScriptRoot\..\lab\HostHookTests.cs"
+if ($LASTEXITCODE) { throw 'Falha ao compilar o teste de separação.' }
+$null = New-Item -ItemType File -Path "$folder\NSP-HookTest.flag"
+& "$Runtime\dotnet.exe" exec --runtimeconfig "$folder\Server.runtimeconfig.json" "$folder\HostHookTests.dll" --check-split-window
+if ($LASTEXITCODE) { throw 'Falha na separação com os gravadores ordenados.' }
 Write-Output "PASS T01 host Radmin offline. $script:checks verificações com adaptador simulado. Servidor não iniciado."

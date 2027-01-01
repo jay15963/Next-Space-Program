@@ -40,11 +40,22 @@ namespace Nsp.Server
         public static long ConfirmFleet(Guid session, long generation, Guid operation,
             IDictionary<Guid, long> expected, IDictionary<Guid, uint[]> planned, Func<Guid, long, bool> authorized)
         {
-            if (authorized == null || expected == null || expected.Count < 1 || expected.Count > 2 ||
+            if (operation == Guid.Empty || authorized == null || expected == null ||
+                expected.Count < 1 || expected.Count > 2 ||
                 planned == null || expected.Count + planned.Count != 3) return 0;
             lock (Gate)
             {
+                if (!File.Exists(FleetPath)) return 0;
                 var inputs = new Dictionary<Guid, long>(expected);
+                using var store = FleetLedger.Store.Open(FleetPath,session,generation);
+                long? previous = store.ReceiptFor(operation,inputs,planned);
+                if (previous.HasValue)
+                {
+                    if (previous.Value == 0) return 0;
+                    foreach (var input in inputs)
+                        if (!authorized(input.Key,input.Value)) return 0;
+                    return previous.Value;
+                }
                 var checkpoint = VesselCheckpoint.ReadComposition(ServerContext.UniverseDirectory);
                 if (inputs.Count + checkpoint.Count != 3) return 0;
                 foreach (var id in inputs.Keys)
@@ -60,12 +71,9 @@ namespace Nsp.Server
                         ids.Count != ship.Value.Length || !new HashSet<uint>(ids).SetEquals(ship.Value)) return 0;
                     outputs.Add(ship.Key,bytes);
                 }
-                using (var store = FleetLedger.Store.Open(FleetPath, session, generation))
-                {
-                    var result = store.ConfirmAccepted(session,generation,operation,inputs,outputs,authorized);
-                    return result.Code == FleetLedger.Status.Committed || result.Code == FleetLedger.Status.Replay
-                        ? result.Revision : 0;
-                }
+                var result = store.ConfirmAccepted(session,generation,operation,inputs,outputs,authorized);
+                return result.Code == FleetLedger.Status.Committed || result.Code == FleetLedger.Status.Replay
+                    ? result.Revision : 0;
             }
         }
 

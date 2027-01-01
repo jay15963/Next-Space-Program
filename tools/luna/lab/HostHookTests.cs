@@ -156,6 +156,105 @@ internal static class HostHookTests
         Console.WriteLine("PASS Luna message reader: 5+12, inverted delivery, duplicate, independent couple and undock");
     }
 
+    // Exercise actual proto/couple/undock handlers and persistence, without a
+    // socket. Each run has its own scratch universe. The port location changes
+    // on undock, so the old input sizes are not a prediction of the outputs.
+    private static void VariableCycle(string parent, int left, int right, int keep)
+    {
+        string universe = Path.Combine(parent,$"pair-{left}-{right}");
+        string folder = Path.Combine(universe,"Vessels");
+        ServerContext.UniverseDirectory=universe;
+        VesselStoreSystem.VesselsPath=folder;
+        VesselStoreSystem.CurrentVessels.Clear();
+        Directory.CreateDirectory(folder);
+        var a=Guid.NewGuid(); var b=Guid.NewGuid(); var c=Guid.NewGuid(); var other=Guid.NewGuid();
+        var session=Guid.NewGuid();
+        var all=Enumerable.Range(1,left+right).Select(n=>n*7+4000).ToArray();
+        var first=all.Take(left).ToArray(); var second=all.Skip(left).ToArray();
+        var main=all.Take(keep).ToArray(); var child=all.Skip(keep).ToArray();
+        string payload(Guid id,int[] parts) => Craft(id,parts)
+            .Replace("uid = "+all[0]+"\n","uid = "+all[0]+"\n\tcrew = Test Pilot\n")
+            .Replace("uid = "+all.Last()+"\n","uid = "+all.Last()+"\n\tRESOURCE\n\t{\n\t\tname = ElectricCharge\n\t\tamount = 11.25\n\t\tmaxAmount = 15\n\t}\n");
+        var peer=LocalPeer();
+        var reader=new VesselMsgReader();
+        var factory=ServerContext.ClientMessageFactory;
+        void Send(VesselBaseMsgData data) => reader.HandleMessage(peer,factory.CreateNew<VesselCliMsg>(data));
+        void CheckExact(Guid id,int[] ids)
+        {
+            var text=VesselStoreSystem.GetVesselInConfigNodeFormat(id);
+            var expected=new Server.System.Vessel.Classes.Vessel(payload(id,ids)).ToString();
+            Check(text==expected && (!ids.Contains(all[0]) || text.Contains("Test Pilot")) &&
+                (!ids.Contains(all.Last()) || text.Contains("11.25")),"payload lost during restore");
+        }
+        void Proto(Guid id,int[] ids,double time)
+        {
+            var p=factory.CreateNewMessageData<VesselProtoMsgData>();
+            p.GameTime=time; p.VesselId=id;
+            p.Data=Encoding.UTF8.GetBytes(payload(id,ids));
+            p.NumBytes=p.Data.Length;
+            Send(p);
+            Check(SpinWait.SpinUntil(()=>VesselStoreSystem.CurrentVessels.TryGetValue(id,out var v) &&
+                v.Parts.GetAllValues().Count()==ids.Length,5000),"waiting for variable proto");
+        }
+        void Reload()
+        {
+            VesselStoreSystem.CurrentVessels.Clear();
+            VesselStoreSystem.LoadExistingVessels();
+        }
+        File.WriteAllText(Path.Combine(universe,"NSP-Parts.txt"),string.Join(".",all.Reverse()));
+        File.WriteAllText(Path.Combine(universe,"NSP-Fleet.shadow"),"");
+        VesselStoreSystem.LoadExistingVessels();
+        Proto(other,new[]{9},1);
+        Proto(a,first,1);
+        Proto(b,second,1);
+        VesselStoreSystem.BackupVessels();
+        Bridge.ImportFleet(session,1);
+        string checkpoint=Path.Combine(universe,"NSP-Checkpoint.bin");
+        var before=File.ReadAllBytes(checkpoint);
+        var merge=Guid.NewGuid();
+        var target=new Parts {{a,all.Select(i=>(uint)i).ToArray()}};
+        var inputs=new Inputs {{a,0},{b,0}};
+        bool Both(Guid id,long rev) => (id==a||id==b) && rev==0;
+        long Join() => Bridge.ConfirmFleet(session,1,merge,inputs,target,Both);
+        var couple=factory.CreateNewMessageData<VesselCoupleMsgData>();
+        couple.GameTime=2;couple.VesselId=a;couple.CoupledVesselId=b;
+        couple.PartFlightId=(uint)first.Last();couple.CoupledPartFlightId=(uint)second.First();
+        Send(couple);
+        Check(SpinWait.SpinUntil(()=>!File.Exists(Path.Combine(folder,b+".txt")),5000),"removal not settled");
+        Check(Join()==0 && File.ReadAllBytes(checkpoint).SequenceEqual(before),"early couple published");
+        Proto(a,all,3);
+        Bridge.Capture();
+        Check(Join()==1 && Join()==1,"variable merge not committed once");
+        Reload();
+        CheckExact(a,all); CheckExact(other,new[]{9});
+        Check(!VesselStoreSystem.VesselExists(b),"absorbed ship reappeared");
+        var merged=File.ReadAllBytes(checkpoint);
+        var split=factory.CreateNewMessageData<VesselUndockMsgData>();
+        split.GameTime=4;split.VesselId=a;split.NewVesselId=c;split.PartFlightId=(uint)child.First();
+        Send(split);
+        Proto(c,child,5);
+        Bridge.Capture();
+        Check(File.ReadAllBytes(checkpoint).SequenceEqual(merged),"published overlapping child");
+        Proto(a,main,5.5);
+        Bridge.Capture();
+        var plan=new Parts {{a,main.Select(i=>(uint)i).ToArray()},{c,child.Select(i=>(uint)i).ToArray()}};
+        Check(Bridge.ConfirmFleet(session,1,Guid.NewGuid(),new Inputs {{a,1}},plan,
+            (v,rev)=>v==a && rev==1)==2,"variable split failed");
+        Reload();
+        Check(VesselStoreSystem.CurrentVessels.Count==3,"unexpected hull count");
+        CheckExact(a,main); CheckExact(c,child); CheckExact(other,new[]{9});
+        var saved=File.ReadAllBytes(checkpoint);
+        var ledger=Path.Combine(universe,"NSP-Fleet.bin");
+        var file=File.ReadAllBytes(ledger);
+        Array.Reverse(target[a]);
+        Check(Join()==1 && Bridge.ConfirmFleet(session,1,merge,inputs,target,(id,rev)=>id==a)==0,
+            "historical retry bypassed authority or lost receipt");
+        target[a][0]=9;
+        Check(Join()==0 && File.ReadAllBytes(checkpoint).SequenceEqual(saved) &&
+            File.ReadAllBytes(ledger).SequenceEqual(file),"replay rewrote a later state");
+        Console.WriteLine($"PASS Luna {left}+{right} -> {all.Length} -> {keep}+{child.Length}, reload, detached ship and late receipt");
+    }
+
     public static void Main()
     {
         string universe = ServerContext.UniverseDirectory;
@@ -237,8 +336,12 @@ internal static class HostHookTests
         divided[b][2]=5;
         Check(Separate(1)==0,"confirmed an unexpected output roster");
         divided[b][2]=6;
-        Check(Separate(0)==0 && Separate(1)==2 && Separate(1)==2 && Confirm(Allow)==0,
+        Check(Separate(0)==0 && Separate(1)==2 && Separate(1)==2 && Confirm(Allow)==1,
             "split receipt, stale replay or revision mismatch");
         Console.WriteLine("PASS durable 3+3 -> 6 -> 3+3 with explicit host approval and reload");
+        VariableCycle(universe,1,1,1);
+        VariableCycle(universe,4,2,5);
+        VariableCycle(universe,5,12,14);
+        VariableCycle(universe,127,1031,23);
     }
 }

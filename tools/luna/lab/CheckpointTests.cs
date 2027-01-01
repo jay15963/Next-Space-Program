@@ -184,6 +184,74 @@ public static class CheckpointTests
         Check(File.ReadAllBytes(FileOf(dir, First)).SequenceEqual(conflict), "overwrote unrelated ship");
     }
 
+    private static void VariableGroups()
+    {
+        // Non-consecutive IDs, different port sizes, either dominant vessel.
+        foreach (var size in new[] { (1,1), (1,5), (4,2), (5,12), (73,2), (257,1031), (1,65535) })
+        {
+            var dir = Case();
+            var ids = Enumerable.Range(0,size.Item1+size.Item2).Select(i=>uint.MaxValue-(uint)i*3).ToArray();
+            File.WriteAllText(Path.Combine(dir,Scope),string.Join(".",ids.Reverse()));
+            var left = Ship(First,string.Join(".",ids.Take(size.Item1)));
+            var right = Ship(Second,string.Join(".",ids.Skip(size.Item1)));
+            var unrelated = Ship(Asteroid,"8");
+            File.WriteAllBytes(FileOf(dir,Asteroid),unrelated);
+            var pair = new Dictionary<Guid,byte[]> { { Second,right }, { First,left }, { Asteroid,unrelated } };
+            VesselCheckpoint.Save(dir,pair);
+            var split = File.ReadAllBytes(Path.Combine(dir,Snapshot));
+            var group = VesselCheckpoint.ReadComposition(dir);
+            Check(group.Count==2 && group[First].SequenceEqual(ids.Take(size.Item1)) &&
+                group[Second].SequenceEqual(ids.Skip(size.Item1)), "invalid split "+size);
+            Check(VesselCheckpoint.Restore(dir), "no initial projection");
+            // A merged proto with the old child still visible must not replace the pair.
+            var merged = Ship(Second,string.Join(".",ids));
+            pair[Second]=merged;
+            VesselCheckpoint.Save(dir,pair);
+            Check(split.SequenceEqual(File.ReadAllBytes(Path.Combine(dir,Snapshot))), "overlap");
+            pair.Remove(First);
+            Throws<Interrupted>(()=>VesselCheckpoint.Save(dir,pair,Fail("flushed")));
+            Check(split.SequenceEqual(File.ReadAllBytes(Path.Combine(dir,Snapshot))), "uncommitted union");
+            VesselCheckpoint.Save(dir,pair);
+            Throws<Interrupted>(()=>VesselCheckpoint.Restore(dir,Fail("projected")));
+            Check(VesselCheckpoint.Restore(dir) && !File.Exists(FileOf(dir,First)) &&
+                merged.SequenceEqual(File.ReadAllBytes(FileOf(dir,Second))), "dominant vessel or partial merge");
+            pair[First]=left;
+            pair[Second]=right;
+            VesselCheckpoint.Save(dir,pair);
+            Throws<Interrupted>(()=>VesselCheckpoint.Restore(dir,Fail("projected")));
+            Check(VesselCheckpoint.Restore(dir) && right.SequenceEqual(File.ReadAllBytes(FileOf(dir,Second))) &&
+                left.SequenceEqual(File.ReadAllBytes(FileOf(dir,First))) &&
+                unrelated.SequenceEqual(File.ReadAllBytes(FileOf(dir,Asteroid))), "split lost data");
+            Console.WriteLine($"PASS {size.Item1}+{size.Item2} -> {ids.Length} -> {size.Item1}+{size.Item2}");
+        }
+    }
+
+    private static void ScopeLimits()
+    {
+        var dir=Case();
+        string path=Path.Combine(dir,Scope);
+        foreach (var invalid in new[] {"", "1", "0.2", "5.5", "1..2", "1.4294967296",
+                string.Join(".",Enumerable.Range(1,65537))})
+        {
+            File.WriteAllText(path,invalid);
+            Throws<InvalidDataException>(()=>VesselCheckpoint.Save(dir,Parts(true)));
+            Check(!File.Exists(Path.Combine(dir,Snapshot)),"accepted invalid scope");
+        }
+        // A gap, an overlap, or a third nonempty output must not pass simply by size.
+        File.WriteAllText(path,"1.2.3.4.5.6.7");
+        var input=new Dictionary<Guid,byte[]> { { First,Ship(First,"1.2") } };
+        foreach (string ids in new[]{"3.4.5.6","2.4.5.6.7","3.3.5.6.7","3.4.5.6.8"})
+        {
+            input[Second]=Ship(Second,ids);
+            VesselCheckpoint.Save(dir,input);
+            Check(!File.Exists(Path.Combine(dir,Snapshot)),"invalid set");
+        }
+        input[Second]=Ship(Second,"3.4.5.6");
+        input[Asteroid]=Ship(Asteroid,"7");
+        VesselCheckpoint.Save(dir,input);
+        Check(!File.Exists(Path.Combine(dir,Snapshot)),"committed three outputs");
+    }
+
     public static int Main(string[] args)
     {
         root = Path.Combine(args.Length == 0 ? Path.GetTempPath() : args[0],
@@ -191,7 +259,7 @@ public static class CheckpointTests
         try
         {
             foreach (Action test in new Action[] { SaveInterruption, RestoreInterruption, MissingOrCorrupt,
-                                                  RejectPartialAndRepeated, StockFailureWindow })
+                                                  RejectPartialAndRepeated, StockFailureWindow, VariableGroups, ScopeLimits })
             {
                 test();
                 Console.WriteLine("PASS " + test.Method.Name);

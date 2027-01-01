@@ -1,6 +1,7 @@
 // Test methods only. Never invoke the server entry point or initialize networking.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -159,7 +160,7 @@ internal static class HostHookTests
     // Exercise actual proto/couple/undock handlers and persistence, without a
     // socket. Each run has its own scratch universe. The port location changes
     // on undock, so the old input sizes are not a prediction of the outputs.
-    private static void VariableCycle(string parent, int left, int right, int keep)
+    private static void VariableCycle(string parent, int left, int right, int keep, bool inspectWindow = false)
     {
         string universe = Path.Combine(parent,$"pair-{left}-{right}");
         string folder = Path.Combine(universe,"Vessels");
@@ -235,6 +236,20 @@ internal static class HostHookTests
         Proto(c,child,5);
         Bridge.Capture();
         Check(File.ReadAllBytes(checkpoint).SequenceEqual(merged),"published overlapping child");
+        if (inspectWindow)
+        {
+            // A joining player may sync after the child proto and before the parent.
+            // Preserve the evidence even if the final half of the pair never arrives.
+            var ids = new List<string>();
+            foreach (var id in new[] { a, c })
+                if (VesselStoreSystem.CurrentVessels.TryGetValue(id,out var vessel))
+                    ids.AddRange(vessel.Parts.GetAllValues().Select(p => p.Fields.GetSingle("uid").Value));
+            int unique = ids.Distinct().Count();
+            Console.WriteLine($"T04 split window parts={ids.Count} unique={unique} duplicates={ids.Count-unique} checkpoint=unchanged");
+            if (ids.Count != all.Length || !new HashSet<string>(ids).SetEquals(all.Select(i => i.ToString())))
+                Environment.ExitCode = 4;
+            return;
+        }
         Proto(a,main,5.5);
         Bridge.Capture();
         var plan=new Parts {{a,main.Select(i=>(uint)i).ToArray()},{c,child.Select(i=>(uint)i).ToArray()}};
@@ -255,7 +270,7 @@ internal static class HostHookTests
         Console.WriteLine($"PASS Luna {left}+{right} -> {all.Length} -> {keep}+{child.Length}, reload, detached ship and late receipt");
     }
 
-    public static void Main()
+    public static void Main(string[] args)
     {
         string universe = ServerContext.UniverseDirectory;
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "NSP-HookTest.flag")) ||
@@ -268,6 +283,11 @@ internal static class HostHookTests
         // No settings or parts catalog are loaded in this isolated method test.
         Server.Settings.Structures.GeneralSettings.SettingsStore.ModControl = false;
         VesselStoreSystem.LoadExistingVessels();
+        if (args.Contains("--check-split-window"))
+        {
+            VariableCycle(universe,5,12,5,true);
+            return;
+        }
         CheckVesselSyncBytes();
         CheckShadow(universe);
         File.WriteAllText(Path.Combine(universe, "NSP-Parts.txt"), "1.2.3.4.5.6");

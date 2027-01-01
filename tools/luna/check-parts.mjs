@@ -56,8 +56,11 @@ export function audit(trace, baseline) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [, , file, baseline] = process.argv
-  if (!file || !baseline) throw new Error('Usage: node check-parts.mjs probe.trace id1.id2.id3')
+  const [, , file, source, scope] = process.argv
+  if (!file || !source || (source === '--scope' && !scope))
+    throw new Error('Usage: node check-parts.mjs probe.trace id1.id2.id3 | --scope NSP-Parts.txt')
+  // Large groups exceed the Windows command line limit when passed inline.
+  const baseline = source === '--scope' ? readFileSync(scope, 'utf8').trim() : source
   const result = audit(readFileSync(file, 'utf8'), baseline)
   console.log(JSON.stringify(result, null, 2))
   if (result.bad) process.exitCode = 1

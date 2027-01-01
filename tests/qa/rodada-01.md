@@ -1,0 +1,65 @@
+# QA • Rodada 1 dos itens 1 e 2
+
+Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo, servidor ou conexão foi iniciado. O ambiente foi Linux com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
+
+| Achado | Gravidade | Evidência | Situação |
+|---|---|---|---|
+| Saída voluntária durante a pausa de emergência devolve combustível | Alta | Host real em memória, com e sem as classes oficiais de nave do Luna | Corrigido |
+| Piloto perdido até 0,5 s após a separação deixa peças em duas naves | Crítica | Métodos oficiais do armazenamento, sem servidor | Aberto, área de T04 |
+| Pausa antes do primeiro par de posições libera o ponto já recusado | Alta se ocorrer em voo | Política real com dublês do KSP | Aberto, contraria um teste atual |
+| Relógios distintos descartam a entrega voluntária dos tanques | Média | Fontes reais do cliente com relógio simulado | Aberto, item 4 |
+| Saída recusada inteira com Ablator, IntakeAir, RCS ou sólido em uso | Média, frequente em naves comuns | Host real em memória | Aberto, regra conservadora conhecida |
+| Observador recebe o inventário antes da recusa do host | Baixa isoladamente | Host real em memória | Confirmado, sem correção proposta |
+
+## Corrigido: saída voluntária durante a pausa
+
+B queima, C perde a conexão e a partida pausa. B escolhe sair. O cliente pausado não captura a leitura final, porque `FuelTransfer.Sample` devolve nulo durante a pausa, e [Departure](../../tools/luna/time/Departure.cs) envia só o aviso de saída. O host já guardava a última leitura autenticada, mas `CommitExit` exigia uma leitura final com o relógio correndo e retornava sem registro no log. O arquivo ficava com a última gravação de recursos do Luna, que o servidor aceita no máximo a cada 2,5 s.
+
+| Recurso | Armazenado antes da saída | Última leitura aceita | Em `1771a01` | Com a correção |
+|---|---:|---:|---:|---:|
+| LiquidFuel | 79,542924 | 76,542299 | 79,542924 | 76,542299 |
+| Oxidizer | 97,219129 | 93,551699 | 97,219129 | 93,551699 |
+| ElectricCharge | 950 | 948,5 | 950 | 948,5 |
+
+Os valores de combustível líquido são os do voo 162. Oxidante e carga são sintéticos.
+
+[ExitStore](../../tools/luna/time/ExitStore.cs) passa a usar a leitura que `CapturePauseSamples` validou na entrada da pausa. A leitura viva anterior continua sendo exigida para comprovar a queima, e `ExitImage` mantém todas as recusas. O piloto precisa conservar as mesmas duas travas e a mesma imagem da nave. Retomar a partida, outro piloto assumir, a nave ser trocada ou removida e a perda do transporte anulam a gravação. O formato das mensagens não mudou.
+
+O [teste](../../tools/luna/tests/qa/PausedExitTests.cs) falhou em 10 de 86 verificações na revisão inicial e passou em 86 com as classes `Vessel` e `LunaConfigNode` do pacote oficial. O modelo sem dependências soma cinco corridas durante a gravação, com 96 verificações.
+
+Ficam fora da correção o trecho queimado entre a última leitura e a chegada da pausa ao cliente, a nave do piloto perdido que nunca volta e a entrega a um observador durante a pausa.
+
+## Abertos
+
+**Separação incompleta no armazenamento.** O Luna envia o proto do estágio novo na hora e o da nave original depois de 0,5 s. O servidor apenas repassa o evento de separação. Se o piloto cair ou sair nesse intervalo, e ninguém mais corrigir a nave, a separação de 17 em 5 e 12 deixa 29 peças gravadas, 12 identificadores repetidos e 1.450 unidades de combustível no lugar de 850. O controle com o proto atrasado volta a 17 peças. A próxima sincronização enviaria as duas naves. Cabe à gravação conjunta das duas saídas em T04.
+
+**Pausa antes do primeiro par.** Atraso, repetição, inversão, ausência de segundo pacote e troca de piloto continuam recusando a posição antiga. Na pausa, `BeginPause` apaga essa recusa na retomada. Com a trava de controle do convidado e sem a de atualização, como no [voo 113](../p2-transferencia.md), não há âncora e o mesmo ponto é aplicado. Exige que o convidado trave antes do primeiro par e que alguém retome antes de o Luna encerrar o transporte, 30 s na configuração padrão. O caso `pause` de [SurfaceTests](../../tools/luna/time/SurfaceGuards/SurfaceTests.cs) espera o comportamento atual. Proposta: preservar a recusa quando ainda não há piloto remoto com as duas travas.
+
+**Relógios distintos.** O host carimba `Released` com o próprio relógio, e `CanTake` recusa qualquer valor à frente do relógio do observador, sem tolerância. Com 2 ms de rede, um observador 5 ms atrasado perde a entrega e assume com a réplica anterior. A diferença costuma ser o último trecho de queima, mas volta ao armazenamento pelo relatório seguinte do novo piloto. Cada processo consulta o horário por conta própria, e os ensaios em um PC escondem o desvio. `ClockClient.Recent` já tolera 1 s. Proposta: a mesma margem para o futuro, com a ordem das entregas decidida pelo carimbo do host. Teclas, menus e escape devolvem o carimbo do último quadro do host e não dependem dessa diferença.
+
+**Naves que nunca confirmam a saída.** O cliente omite Ablator e IntakeAir do inventário, e o host recusa a nave por ter um recurso não informado. MonoPropellant ou SolidFuel em consumo também recusam tudo. A bateria e o combustível ficam com o valor anterior. A nave de 17 peças dos ensaios não exercita esses casos.
+
+**Ordem de entrega ao observador.** A hipótese se confirmou. `TransferFuel` envia a leitura final antes de `CommitExit`. Não convém inverter agora: nas recusas conservadoras a leitura do piloto é a correta, e o armazenamento do Luna aceita em seguida o relatório comum do novo piloto, mesmo com valor maior. Inverter a ordem devolveria consumo ao sucessor sem impedir um valor indevido.
+
+## Descartado
+
+- Sobras de mensagens recicladas no servidor. `WriteResourceDataToFile` percorre o vetor inteiro, mas o servidor não recicla mensagens de recursos. Verificado por leitura.
+- Teclas recusadas por relógio adiantado. O convidado usa o carimbo do host, não o próprio relógio. Verificado por leitura.
+- Posição antiga aplicada entre a chegada da pausa e o congelamento. O cliente trata a mensagem e congela no mesmo quadro. Verificado por leitura.
+
+## Como repetir
+
+`$server` é a pasta LMPServer do pacote oficial 0.29.2, com o SHA-256 indicado no [preparo do cliente](../../tools/luna/README.md). Sem ela, o primeiro comando usa o modelo e o segundo pula a separação.
+
+```powershell
+pwsh -NoProfile -File tools/luna/tests/qa/Test-PausedExit.ps1 -Server $server
+pwsh -NoProfile -File tools/luna/tests/qa/Test-OpenCases.ps1 -Server $server
+```
+
+`-TimeSource` executa o primeiro teste contra outra revisão de `tools/luna/time`. O segundo só relata os casos abertos. Com `-RequireFix`, cada caso aberto vira falha para quem assumir a correção.
+
+## Limites
+
+- Os testes de voo arquivados 132, 153 e 162 não estão no clone. `Test-ExitImage` e `Test-Readback` não foram repetidos.
+- O servidor com escritores ordenados foi representado pelo marcador e pela trava. O binário transformado não foi carregado.
+- Faltam no jogo a saída durante a pausa com nova entrada, a comparação entre nave, servidor e observador e qualquer validação em dois PCs.

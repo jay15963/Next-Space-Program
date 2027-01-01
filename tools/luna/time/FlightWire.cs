@@ -87,8 +87,11 @@ namespace Nsp.Time
         }
         internal long Session, Seq, Revision, Transfer, Released;
         internal bool Final;
+        // Residual one-way skew after mapping the receiver onto host UTC.
+        // Control must retire the actual stamp even if local UTC trails it.
+        internal const long DeliverySkew = 10 * TimeSpan.TicksPerMillisecond;
         internal bool CanTake(long latestLock, long now) =>
-            Final && Transfer == -1 && Released > latestLock && Released <= now &&
+            Final && Transfer == -1 && Released > latestLock && Released - now <= DeliverySkew &&
             now - Released < 2 * TimeSpan.TicksPerSecond;
         internal Guid Vessel;
         internal double Ut;

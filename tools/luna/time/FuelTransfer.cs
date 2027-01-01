@@ -195,6 +195,7 @@ namespace LmpClient.Nsp
         {
             if (!ClockClient.HasClock || id == Guid.Empty) return;
             long now = LunaNetworkTime.UtcNow.Ticks;
+            long consumed = Math.Max(LastControl(id), now);
             var slot = Find(id,ClockClient.Current);
             if (own && slot != null)
                 Reconcile(FlightGlobals.FindVessel(id),slot.Delivery.State,slot,true);
@@ -203,10 +204,12 @@ namespace LmpClient.Nsp
                 var f = voluntary[i];
                 if (f.Vessel != id) continue;
                 voluntary.RemoveAt(i);
+                // Even a decision in favour of another pilot consumes the sample.
+                consumed = Math.Max(consumed, f.Released);
                 if (own && !ClockClient.Paused && f.CanTake(LastControl(id),now))
                     Reconcile(FlightGlobals.FindVessel(id),f,null,true);
             }
-            lastControl[id] = now;
+            lastControl[id] = consumed;
         }
 
         internal static FuelState Checkpoint(Guid id, long transfer) =>

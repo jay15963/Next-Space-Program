@@ -245,7 +245,25 @@ Do segundo ao último passo, o maior erro foi de 0,155 m no host e 0,491 m no co
 
 Frenagem a 2.845,5 m do solo, descida a 307,06 m/s e contato vertical a −0,822 m/s. A nave pousada conservou 12 peças. As cinco restantes ficaram em órbita de 79,177 × 83,336 km. A gravação de ambos os pilotos usou o mesmo instante do jogo. O [teste de releitura](../tools/luna/time/ExitChecks/Test-Readback.ps1) conferiu as duas saídas, 17 peças e quatro baterias no disco e na primeira resposta de sincronização. O controle com recursos desatualizados foi rejeitado.
 
+## Voo 162 • recarga da nave durante o desacoplamento
+
+O convidado não chegou a assumir o booster. Antes da separação, os clientes registraram o mesmo número de mensagem do relógio com 4,8 ms de diferença local. O convidado estava cerca de 0,96 s atrás no jogo. A resposta à tecla de estágio levou 150 ms no host e 743 ms no convidado. Isso mede o caminho completo da aplicação. Não permite identificar uma perda de pacote específica.
+
+O servidor registrou 17 peças divididas em cinco e 12. No convidado, chegou primeiro a redução periódica do estágio superior. A imagem do booster veio 99 ms depois, com o mesmo horário de jogo. Cerca de 517 ms após o primeiro recebimento, o Luna recarregou o estágio superior com cinco peças e, 35 ms depois, carregou o booster de forma independente. Durante a recarga houve uma correção do relógio de +2,267579 s. Faltou o registro da separação nas 17 peças originais. O controle continuou com o host. Os 22 impactos do jato registrados no host foram posteriores à falha. As duas cópias foram encerradas antes de qualquer corte. A rodada não mede a retomada.
+
+A ordem exata de entrada do evento de separação na fila do cliente não foi registrada. O Luna usa filas diferentes para processar os eventos e as imagens completas. Uma atualização que substitui a nave de 17 peças pela de cinco pode retirar o desacoplador antes de o evento usá-lo. A [proteção de carregamento](../tools/luna/time/SplitSeat.cs) mantém temporariamente a imagem reduzida na fila original. Exige a nave ativa compartilhada, o mesmo controlador remoto nas duas travas, voo a 1×, relógio recente e um subconjunto estrito das peças que ainda inclua a raiz. O limite é 250 ms de tempo real e menos de um segundo de idade no jogo. A espera termina se a estrutura mudar, a autorização deixar de valer ou o prazo expirar. Só o evento real pode comprovar a separação.
+
+Os [testes de fila](../tools/luna/tests/QueueOrderTests.cs) simulam as duas ordens de chegada, ambas as imagens com o mesmo horário e a confirmação do estágio superior meio segundo depois. Conferem a divisão em cinco e 12 peças, uma aplicação, o prazo e a recusa de posse sem prova.
+
+## Voo 164 • encerrado na primeira pausa
+
+O convidado assumiu o booster com as duas travas e 12 peças. A ignição na primeira entrega continuou divergente. A conexão foi interrompida 4,504 s depois, em subida a 28.976 m do solo. A pausa no host veio após 1,877 s e a sessão do convidado expirou. A execução foi encerrada nesse ponto para limitar o consumo de recursos. Não houve reconexão nem pouso nesta rodada. O log não indica que a espera pela redução do pai tenha sido necessária. A ordem do voo 162 permanece comprovada em memória. O ajuste de velocidade do primeiro passo ainda requer confirmação em voo. Houve exceções em SpaceCenterBuildingCollider.OnMouseOver no host que precisam de triagem. As duas cópias do laboratório foram restauradas.
+
 ## Como conferir
+
+Nos voos 156 e 159, o [verificador da segunda retomada](../tools/luna/check-release.mjs) aceita os dois arquivos Z com as 83 colunas da sonda do laboratório. Requer o cliente do estágio superior primeiro, o convidado que recuperou o booster depois, 150 passos consecutivos, leitura antes da física, recebimento de posição, escrita, leitura depois da física e ligação a cada quadro exibido. A janela começa no último estado congelado medido. Não cobre toda a interrupção, nem comprova sozinha que o aviso chegou. Conferir separadamente o envio no servidor, a recepção, a validação e a ativação nos dois clientes.
+
+O comando retorna 0 quando passam os dois critérios, 1 quando há falha ou resultado parcial e 2 quando a evidência é inconclusiva. O resultado geral dos voos 156 e 159 é 1. Só o 159 passou no critério dos passos. Os testes sintéticos não dependem do jogo.
 
 Com os arquivos de texto arquivados de B e da segunda sessão C2, use os [passos de física](../tools/luna/check-near.mjs), os [quadros](../tools/luna/check-update.mjs) e a [diferença entre as posições físicas](../tools/luna/check-phase.mjs). Os registros, identificadores e capturas dos voos ficam fora do Git.
 
@@ -256,6 +274,8 @@ node tools/luna/check-update.mjs $B110 $C2_110
 node tools/luna/check-phase.mjs $B105 $C2_105 $B110 $C2_110
 node tools/luna/check-phase.mjs --through-16 $B159 $C2_159
 node tools/luna/check-repeat.mjs --round $network159
+node tools/luna/check-release.mjs $Z_B159 $Z_C2_159
+node --test tools/luna/tests/check-release.test.mjs
 pwsh -NoProfile -File tools/luna/time/SurfaceGuards/Test-Surface.ps1
 ```
 

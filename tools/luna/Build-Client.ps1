@@ -87,7 +87,17 @@ $clockSources = @(
     'Systems\TimeSync\TimeSyncSystem.cs'
 )
 $clockCount = 0
-if ($SharedTimePrototype) { . "$PSScriptRoot\time\ClockSource.ps1" }
+$crewSources = @(
+    'Systems\VesselCrewSys\VesselCrewEvents.cs'
+    'Systems\VesselCrewSys\VesselCrewSystem.cs'
+    'Systems\VesselRemoveSys\VesselRemoveEvents.cs'
+    'Systems\KerbalSys\KerbalSystem.cs'
+)
+$crewCount = 0
+if ($SharedTimePrototype) {
+    . "$PSScriptRoot\time\ClockSource.ps1"
+    . "$PSScriptRoot\crew\CrewSource.ps1"
+}
 $observerCount = 0
 if ($ObserverPrototype) {
     $DockingPrototype = $true
@@ -132,6 +142,10 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             $full = New-NspClockSource $full $Output
             $clockCount++
         }
+        if ($SharedTimePrototype -and $name -in $crewSources) {
+            $full = New-NspCrewSource $full $Output
+            $crewCount++
+        }
         if ($Radmin -and $name -in $radminSources) {
             $full = New-NspRadminSource $full $Output
             $radminCount++
@@ -166,6 +180,8 @@ if ($ObserverPrototype) {
 }
 if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
+    if ($crewCount -ne $crewSources.Count) { throw 'Unexpected number of crew sources' }
+    $files+=Join-Path $PSScriptRoot 'crew\CrewClient.cs'
     $files+=Join-Path $PSScriptRoot 'time\FarSurface.cs'
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
     $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'

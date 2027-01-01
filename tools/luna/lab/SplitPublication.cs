@@ -58,7 +58,7 @@ namespace Nsp.Server
 
         public static void Reset()
         {
-            lock (Gate) { Pending.Clear(); Published.Clear(); EarlyJoins.Clear(); }
+            lock (Gate) { Pending.Clear(); Published.Clear(); EarlyJoins.Clear(); CrewPublication.Reset(); }
         }
 
         // Endpoint equality is not connection identity. The same address can
@@ -67,6 +67,7 @@ namespace Nsp.Server
         {
             lock (Gate)
             {
+                CrewPublication.Depart(pilot);
                 foreach (var key in EarlyJoins.Where(e => ReferenceEquals(e.Value.Pilot,pilot)).Select(e=>e.Key).ToArray())
                     EarlyJoins.Remove(key);
                 foreach (var entry in Pending.Values.Where(p => ReferenceEquals(p.Pilot,pilot)).ToArray())
@@ -76,6 +77,7 @@ namespace Nsp.Server
 
         private static void Cancel(Guid id)
         {
+            CrewPublication.Cancel(id);
             foreach (var p in Pending.Values.Where(x => x.Parent == id || x.Signals.ContainsKey(id)
                 || x.Images.ContainsKey(id)).ToArray()) Pending.Remove(p.Parent);
         }
@@ -94,6 +96,7 @@ namespace Nsp.Server
                 Pending.Remove(p.Parent);
             foreach (var key in EarlyJoins.Where(e=>Environment.TickCount64-e.Value.Started > 15000).Select(e=>e.Key).ToArray())
                 EarlyJoins.Remove(key);
+            if (msg is VesselRemoveMsgData removal && CrewPublication.Remove(client,removal)) return true;
             if (msg is VesselRemoveMsgData || msg is VesselCoupleMsgData)
             {
                 Cancel(msg.VesselId);
@@ -147,7 +150,7 @@ namespace Nsp.Server
             return true;
         }
 
-        private static HashSet<uint> Parts(Hull v)
+        internal static HashSet<uint> Parts(Hull v)
         {
             var ids = new HashSet<uint>();
             foreach (var part in v.Parts.GetAllValues())
@@ -189,7 +192,8 @@ namespace Nsp.Server
                 if (mine == null) return true;
                 if (!tagged)
                 {
-                    if (ids.IsSubsetOf(mine)) return false;
+                    if (ids.IsSubsetOf(mine))
+                        return CrewPublication.Proto(client,proto,bytes,hull,ids.Count == mine.Count);
                     // Session watermarks disappear at restart. A stale pre-split
                     // parent still cannot claim parts that now belong to a child.
                     foreach (var other in Store.CurrentVessels)
@@ -206,7 +210,7 @@ namespace Nsp.Server
                         }
                         return true;
                     }
-                    return false;
+                    return CrewPublication.Proto(client,proto,bytes,hull,false);
                 }
                 if (!ids.IsProperSubsetOf(mine)) return true;
                 p = Open(client,id,hull);
@@ -224,7 +228,7 @@ namespace Nsp.Server
                     if (p == null) return true;
                     break;
                 }
-                if (p == null) return false;
+                if (p == null) return CrewPublication.Proto(client,proto,bytes,null,false);
             }
             if (p == null || !ids.IsProperSubsetOf(p.Parts)) return true;
             if (p.Images.TryGetValue(id,out var old) && old.Message.GameTime >= proto.GameTime) return true;
@@ -235,7 +239,7 @@ namespace Nsp.Server
             return true;
         }
 
-        private static VesselProtoMsgData Copy(VesselProtoMsgData proto,byte[] bytes)
+        internal static VesselProtoMsgData Copy(VesselProtoMsgData proto,byte[] bytes)
         {
             var copy = ServerContext.ServerMessageFactory.CreateNewMessageData<VesselProtoMsgData>();
             copy.VesselId = proto.VesselId;
@@ -296,6 +300,7 @@ namespace Nsp.Server
                     .Except(ModFileSystem.ModControl.AllowedParts).Any()) return;
                 next[entry.Key] = v;
             }
+            if (!CrewPublication.SplitSafe(original,p.Images.Keys.Select(id => next[id]))) return;
             Interlocked.Exchange(ref Store.CurrentVessels,next);
             Pending.Remove(p.Parent);
             foreach (var entry in p.Images) Published[entry.Key] = entry.Value.Message.GameTime;

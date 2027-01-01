@@ -19,6 +19,7 @@ namespace Nsp.Server
             lock (Gate)
             {
                 VesselCheckpoint.Restore(ServerContext.UniverseDirectory);
+                CrewPublication.Restore();
             }
         }
 

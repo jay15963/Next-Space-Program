@@ -65,6 +65,8 @@ $lines += '"' + $PSScriptRoot + '\CheckpointBridge.cs"'
 foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetShadowBridge.cs', 'SplitPublication.cs') {
     $lines += '"' + $PSScriptRoot + '\' + $name + '"'
 }
+$lines += '"' + $PSScriptRoot + '\..\crew\CrewPublication.cs"'
+$lines += '"' + $PSScriptRoot + '\..\crew\CrewJournal.cs"'
 $lines += '"' + $Checkpoint + '"'
 $lines | Set-Content -LiteralPath "$Output\checkpoint.rsp" -Encoding utf8BOM
 & $Compiler "@$Output\checkpoint.rsp"

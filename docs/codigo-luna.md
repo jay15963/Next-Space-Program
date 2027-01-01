@@ -10,6 +10,8 @@ O código próprio do Next Space Program fica em [tools/luna](../tools/luna/READ
 | Salvamento no host | [CheckpointBridge.cs](../tools/luna/lab/CheckpointBridge.cs) e [VesselCheckpoint.cs](../tools/luna/lab/VesselCheckpoint.cs) | [New-LabHost.ps1](../tools/luna/lab/New-LabHost.ps1) usa Mono.Cecil para inserir chamadas em uma cópia de Server.dll e gera Nsp.Checkpoint.dll. |
 | Observação e recibos | [FleetShadow.cs](../tools/luna/lab/FleetShadow.cs), [FleetLedger.cs](../tools/luna/lab/FleetLedger.cs) e [FleetStore.cs](../tools/luna/lab/FleetStore.cs) | O observador correlaciona mensagens sem alterar a partida. A confirmação persistente das manobras ainda exige chamada explícita do host de teste. |
 
+O [perfil Radmin](../tools/luna/lan/README.md) combina a transformação do cliente em [RadminSource.ps1](../tools/luna/lan/RadminSource.ps1) com os vínculos do servidor em [HostProfile.ps1](../tools/luna/lan/HostProfile.ps1). [LanClock.cs](../tools/luna/lan/LanClock.cs) mede o tempo do servidor. [FleetSync.cs](../tools/luna/lan/FleetSync.cs) filtra a resposta com as naves que faltam ao cliente.
+
 ## Como conferir a versão de desenvolvimento
 
 Se você já está trabalhando na branch de QA, pode comparar as mudanças sem modificar seu trabalho. Em um clone com as referências remotas disponíveis, use

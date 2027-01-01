@@ -1,5 +1,7 @@
 # Estado do projeto
 
+O [item 4](tests/rodada-04.md) está preparado para um ensaio em Sandbox com dois computadores. [Montagem e comparação](tools/luna/lan/README.md) verificadas sem iniciar a rede. O próximo passo é medir entrada, relógio, controles e reconexão em repouso no Radmin. T04 continua bloqueado para queda durante separação. O host Radmin retém naves sobrepostas na sincronização, mas a duplicação transitória ainda existe na memória do servidor.
+
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 
 O [item 3](tests/rodada-03.md) removeu as quantidades fixas de peças nos caminhos de T04. A proteção cobre um grupo cadastrado em Sandbox. Os métodos do Luna passaram com uniões de até 1.158 peças sintéticas, separação em nova proporção e recarga. O [mapa dos fontes](docs/codigo-luna.md) mostra onde entram as modificações.

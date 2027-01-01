@@ -2,6 +2,17 @@
 
 Objetivo • observar um voo em conjunto e conseguir desfazê-lo com segurança. Execute somente quando houver um protótipo e duas pessoas ou instâncias disponíveis. Duas instâncias na mesma máquina são uma simulação local e precisam ser identificadas como tal.
 
+## Primeiro ensaio disponível no item 4
+
+Siga o [guia do Radmin](../tools/luna/lan/README.md) e leia as [limitações](rodada-04.md). Rode esta sequência curta antes do plano completo.
+
+1. A e B comparam os perfis. Em uma cópia descartável, introduzir um arquivo de configuração de teste diferente em B e confirmar que o verificador recusa o resumo de A. Voltar à cópia idêntica.
+2. A abre um universo novo e B entra. Registrar o indicador de sincronização e comparar UT por 60 s em 1×. Anotar atraso e diferença máxima. Parar diante de divergência crescente ou falta de relógio.
+3. Em uma nave parada, testar entradas simultâneas, soltar controles e transferir o comando. Comparar os tanques antes e depois. Verificar a interrupção do warp pelo alarme de B.
+4. Com a nave em repouso, B sai e retorna. Depois ambos saem. Conferir se a data do universo se mantém enquanto a sessão está vazia e se a retomada preserva as naves. Não simular queda durante a separação até resolver a sobreposição de T04.
+
+A sequência completa abaixo é um plano futuro. F5 e F9 globais dependem do item 6.
+
 ## Preparar
 
 - Usar instâncias descartáveis, campanha nova e cópia de segurança fora das pastas ativas. Nunca selecionar a carreira habitual.

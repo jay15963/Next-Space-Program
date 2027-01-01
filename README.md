@@ -6,6 +6,8 @@ Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5
 
 **[Onde está o código e como o NSP modifica o Luna](docs/codigo-luna.md)**
 
+O [item 4](tests/rodada-04.md) prepara o primeiro ensaio pelo Radmin VPN. Consulte o [guia para montar e comparar os dois PCs](tools/luna/lan/README.md). A conexão física ainda precisa ser testada. Há um defeito aberto no intervalo entre as duas atualizações de uma separação.
+
 O [item 3](tests/rodada-03.md) generalizou a acoplagem no laboratório. Para testar essa revisão com PowerShell 7, execute `pwsh -NoProfile -File tools/luna/Test-DockingBase.ps1` na raiz do projeto. Confira o [roteiro da dupla](docs/roadmap.md), o [estado do projeto](STATUS.md) e o [prompt de QA](docs/prompt-qa.txt).
 
 O [primeiro ensaio](tests/p1-retooled.md) demonstrou conexão, lançamento e reconexão com três instâncias locais. As divergências do [primeiro teste de acoplagem](tests/p1-acoplagem.md) deixaram de aparecer no [cenário de seis peças](tests/p1-recuperacao.md). O servidor experimental recuperou esse conjunto após uma interrupção deliberada. O [cliente experimental](tools/luna/README.md) permite investigar o Retooled 1.13.0.11134. A campanha multiplayer completa ainda está em desenvolvimento. A base escolhida é o [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer). A [compatibilidade com a Lite](docs/compatibilidade.md) ainda precisa ser testada. A partida de uso diário fica fora do projeto.

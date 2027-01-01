@@ -1,6 +1,6 @@
 # QA • Rodada 1 dos itens 1 e 2
 
-Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo, servidor ou conexão foi iniciado. O ambiente foi Linux com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
+Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Nenhum jogo, servidor ou conexão foi iniciado. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
 
 | Achado | Gravidade | Evidência | Situação |
 |---|---|---|---|
@@ -46,6 +46,14 @@ Ficam fora da correção o trecho queimado entre a última leitura e a chegada d
 - Sobras de mensagens recicladas no servidor. `WriteResourceDataToFile` percorre o vetor inteiro, mas o servidor não recicla mensagens de recursos. Verificado por leitura.
 - Teclas recusadas por relógio adiantado. O convidado usa o carimbo do host, não o próprio relógio. Verificado por leitura.
 - Posição antiga aplicada entre a chegada da pausa e o congelamento. O cliente trata a mensagem e congela no mesmo quadro. Verificado por leitura.
+
+## Execução no Windows
+
+Um clone novo no PC do responsável por QA, com KSP 1.12.5 build 3190 da Steam, sem mods. A instalação do jogo foi apenas lida.
+
+- Os testes de entrada, as regressões sem jogo e os de QA passaram. Os 661 testes em Node, as 64 asserções de órbita e as 86 verificações da saída na pausa repetiram o resultado do Linux. A revisão inicial falhou nas mesmas 10 verificações, com os valores escritos com vírgula decimal. O texto do teste passou a independer do idioma.
+- O cliente do laboratório compilou contra os assemblies do jogo com as opções `-ObserverPrototype -SharedTimePrototype -LoopbackLab`. O Roslyn foi o do Visual Studio 18 Community, informado em `-Compiler`, porque os scripts procuram os Build Tools 2022.
+- `Test-LoadedInstance` não concluiu. O `Mono.Cecil` dessa cópia do jogo não oferece `Dispose`, o que indica uma versão anterior à 0.11.5 exigida por [Add-OrderedWriters](../../tools/luna/lab/Add-OrderedWriters.ps1). O preparo do laboratório não pode contar com a DLL da cópia padrão em qualquer instalação. Nenhum jogo foi aberto com esse cliente.
 
 ## Como repetir
 

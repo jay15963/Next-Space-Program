@@ -111,9 +111,9 @@ namespace Nsp.Time
                 var now = Store.CurrentVessels[v];
                 if (commit)
                 {
-                    Test(QaAmount(v, QaTank, "LiquidFuel") == QaLast, $"{mode}: LiquidFuel saved {QaAmount(v, QaTank, "LiquidFuel"):R}, last reading {QaLast:R}");
-                    Test(QaAmount(v, QaTank, "Oxidizer") == QaOx(QaLast), $"{mode}: Oxidizer saved {QaAmount(v, QaTank, "Oxidizer"):R}, last reading {QaOx(QaLast):R}");
-                    Test(QaAmount(v, QaBattery, "ElectricCharge") == 948.5, $"{mode}: ElectricCharge saved {QaAmount(v, QaBattery, "ElectricCharge"):R}, last reading 948.5");
+                    Test(QaAmount(v, QaTank, "LiquidFuel") == QaLast, FormattableString.Invariant($"{mode}: LiquidFuel saved {QaAmount(v, QaTank, "LiquidFuel"):R}, last reading {QaLast:R}"));
+                    Test(QaAmount(v, QaTank, "Oxidizer") == QaOx(QaLast), FormattableString.Invariant($"{mode}: Oxidizer saved {QaAmount(v, QaTank, "Oxidizer"):R}, last reading {QaOx(QaLast):R}"));
+                    Test(QaAmount(v, QaBattery, "ElectricCharge") == 948.5, FormattableString.Invariant($"{mode}: ElectricCharge saved {QaAmount(v, QaBattery, "ElectricCharge"):R}, last reading 948.5"));
                 }
                 else Test(ReferenceEquals(now, mode == "replaced image" ? replacement : original), mode + ": published an unproven image");
                 Test(original.ToString() == before, mode + ": changed the previous image in place");

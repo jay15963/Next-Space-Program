@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using LunaConfigNode.CfgNode;
 using Vessel = Server.System.Vessel.Classes.Vessel;
+using Store = Server.System.VesselStoreSystem;
 using Tank = Nsp.Time.FuelState.Tank;
 
 namespace Nsp.Time
@@ -194,12 +195,141 @@ namespace Nsp.Time
             Check(original.ToString()==before,"original remained intact");
         }
 
+        // The interrupted runs have one departing upper stage. The receipt
+        // records exact EC and LF, but no final Ox or preceding wire packet.
+        // Test the trace as recorded, then a synthetic last fraction of a burn.
+        private static void BurnExit(Match m, string[] host, string net)
+        {
+            var id=Guid.ParseExact(m.Groups[1].Value,"N");
+            var path=Path.Combine(net,"LMPServer","Universe","Vessels",id+".txt");
+            var original=new Vessel(File.ReadAllText(path));
+            string before=original.ToString();
+            var f=new FuelState {Vessel=id, Session=long.Parse(m.Groups[2].Value,Inv),
+                Seq=long.Parse(m.Groups[3].Value,Inv),Ut=Number(m.Groups[4].Value),
+                Final=true, Transfer=-1, Released=1, Revision=1};
+            Check(host.Any(l=>l.Contains($"exit declined vessel={id:N} reason=InvalidDataException")) &&
+                  host.Any(l=>l.EndsWith($"voluntary departure session={f.Session}")), "not a declined exit");
+            var freeze=host.Single(l=>l.Contains($"fuel freeze transfer=-1 seq={f.Seq} ut="));
+            double finalLf=Number(Regex.Match(freeze,@" tanks=4 LF=(\S+)").Groups[1].Value);
+            var ec=m.Groups[5].Value.Split(',').Select(t=>t.Split('/')).ToDictionary(t=>uint.Parse(t[0],Inv));
+            var trace=Directory.GetFiles(Path.Combine(net,"traces"),"T-*.log").SelectMany(p=>File.ReadLines(p))
+                .Where(l=>l.Contains(" CRAFT ") && l.Contains($"id={id:N} ") && l.Contains(" spec=False ") &&
+                    Regex.IsMatch(l,@" own=(\S+) upd=\1 ") && Number(l.Split(' ')[2])<=f.Ut)
+                .OrderBy(l=>Number(l.Split(' ')[2])).Last();
+            var sample=Regex.Match(trace,@" tanks=(\S+)").Groups[1].Value.Split(',').Select(t=>t.Split('/'));
+            f.Tanks=sample.Select(t=>{
+                uint part=uint.Parse(t[0],Inv);
+                var node=original.GetPart(part).Resources.GetSingle(t[1]).Value;
+                return new Tank { Part=part,Name=t[1],Amount=Number(t[2]),Capacity=Number(Text(node,"maxAmount")) };
+            }).ToArray();
+            var prior=Clone(f);
+            prior.Final=false;prior.Transfer=prior.Released=0;prior.Seq--;prior.Ut=Number(trace.Split(' ')[2]);
+            Check(f.Ut-prior.Ut<.5 && f.Tanks.Length==4 && ec.Count==2,"fixture age or layout");
+            foreach(var t in f.Tanks.Where(t=>t.Name==Ec))
+            {
+                Check(ec.Remove(t.Part,out var b) && t.Capacity==Number(b[2]),"battery manifest");
+                t.Amount=Number(b[1]);
+            }
+            var fuel=f.Tanks.Single(t=>t.Name=="LiquidFuel");
+            var ox=f.Tanks.Single(t=>t.Name=="Oxidizer");
+            double stored=Number(Text(original.GetPart(fuel.Part).Resources.GetSingle(fuel.Name).Value,"amount"));
+            Check(stored>fuel.Amount && fuel.Part==ox.Part && ec.Count==0,"expected older saved inventory");
+            var amount=fuel.Amount;
+            // No new consumption since the last observed physical sample.
+            VerifyBurn(original,f,prior);
+            double tail=amount-finalLf;
+            Check(tail>=-5.1e-10 && tail<.25,"unexpected LF tail");
+            if(Math.Abs(tail)<=5.1e-10) prior.Tanks.Single(t=>t.Name=="LiquidFuel").Amount=finalLf;
+            else ox.Amount-=tail*11/9; // Test input only. Production never estimates a quantity.
+            fuel.Amount=finalLf;
+            VerifyBurn(original,f,prior);
+            VerifyDisk(original,f,prior);
+
+            void Reject(string name,Action<FuelState,FuelState> mutate)
+            {
+                var v=Clone(f);
+                var bytes=prior.Encode();
+                var p=FuelState.Parse(bytes,bytes.Length,false);
+                mutate(v,p);
+                try { ExitImage.Prepare(id,original,v,p); throw new Exception("accepted "+name); }
+                catch(InvalidDataException) { Check(original.ToString()==before,"changed original "+name); }
+            }
+            Reject("session",(v,p)=>p.Session++);
+            Reject("old",(v,p)=>p.Ut=v.Ut-3);
+            Reject("future",(v,p)=>p.Ut=v.Ut+.01);
+            Reject("order",(v,p)=>p.Seq=v.Seq);
+            Reject("revision",(v,p)=>p.Revision++);
+            Reject("other vessel",(v,p)=>p.Vessel=Guid.NewGuid());
+            Reject("capacity",(v,p)=>p.Tanks[0].Capacity++);
+            Reject("incomplete",(v,p)=>p.Tanks=p.Tanks.Skip(1).ToArray());
+            Reject("single decrease",(v,p)=>v.Tanks.Single(t=>t.Name=="Oxidizer").Amount-=.001);
+            Reject("refill",(v,p)=>v.Tanks.Single(t=>t.Name=="LiquidFuel").Amount=stored+1);
+            Reject("unconfirmed",(v,p)=>p.Tanks.Single(t=>t.Name=="LiquidFuel").Amount=stored);
+            Reject("restore old balances",(v,p)=>{
+                foreach(var t in v.Tanks.Where(t=>t.Name!=Ec))
+                    t.Amount=Number(Text(original.GetPart(t.Part).Resources.GetSingle(t.Name).Value,"amount"));
+            });
+            Reject("reverse",(v,p)=>p.Tanks.Single(t=>t.Name=="Oxidizer").Amount=ox.Amount-.1);
+            Console.WriteLine($"PASS burn LF {stored:R} -> {finalLf:R}, sampled Ox, simulated tail, checks={count}");
+        }
+
+        private static void VerifyDisk(Vessel original,FuelState f,FuelState prior)
+        {
+            var root=new DirectoryInfo(AppContext.BaseDirectory);
+            string dir=Path.Combine(root.FullName,"Universe","Vessels");
+            Check(root.Name.StartsWith("exit-image-") && (root.Attributes & FileAttributes.ReparsePoint)==0 &&
+                !Directory.Exists(Path.Combine(root.FullName,"Universe")) && dir==Store.VesselsPath &&
+                Store.CurrentVessels.IsEmpty && !Server.Context.ServerContext.ServerRunning,"need isolated store");
+            Directory.CreateDirectory(dir);
+            string file=Path.Combine(dir,f.Vessel+".txt");
+            try
+            {
+                var copy=ExitImage.Prepare(f.Vessel,original,f,prior);
+                Check(Store.CurrentVessels.TryAdd(f.Vessel,original) &&
+                    Store.CurrentVessels.TryUpdate(f.Vessel,copy,original),"publish");
+                Store.BackupVessels();
+                Check(File.ReadAllText(file)==copy.ToString(),"disk mismatch");
+                Store.CurrentVessels.Clear();
+                Store.LoadExistingVessels();
+                Check(Store.CurrentVessels.Count==1 && Store.CurrentVessels[f.Vessel].ToString()==copy.ToString(),
+                      "Luna reload mismatch");
+            }
+            finally
+            {
+                File.Delete(file);
+                Directory.Delete(dir);
+                Directory.Delete(Path.Combine(root.FullName,"Universe"));
+            }
+        }
+
+        private static void VerifyBurn(Vessel original,FuelState f,FuelState prior)
+        {
+            string before=original.ToString();
+            Decline(original,f,"burn without a prior sample",v=>{});
+            var copy=ExitImage.Prepare(f.Vessel,original,f,prior);
+            var roundTrip=new Vessel(copy.ToString());
+            Check(ExitImage.Prepare(f.Vessel,roundTrip,f,prior).ToString()==copy.ToString(),"repeat burn");
+            foreach(var t in f.Tanks)
+            {
+                var resource=roundTrip.GetPart(t.Part).Resources.GetSingle(t.Name).Value;
+                Check(Number(Text(resource,"amount"))==t.Amount,"exact resource after reload");
+                resource.UpdateValue("amount",Text(original.GetPart(t.Part).Resources.GetSingle(t.Name).Value,"amount"));
+            }
+            Check(before==original.ToString() && before==roundTrip.ToString(),"unrelated changes");
+        }
+
         public static int Main(string[] args)
         {
             CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("pt-BR");
-            var net=args.Single();
+            bool burn=args.Length==2 && args[1]=="--burn-exit";
+            var net=burn ? args[0] : args.Single();
             var host=File.ReadAllLines(Path.Combine(net,"host-out.log"));
             var receipts=host.Select(l=>Regex.Match(l,@"fuel exit vessel=([a-f0-9]{32}) session=(\d+) seq=(\d+) ut=(\S+) batteries=(\S+)")).Where(m=>m.Success).ToArray();
+            if(burn)
+            {
+                BurnExit(receipts.Single(),host,net);
+                return 0;
+            }
             Check(receipts.Length==2 && receipts.Select(m=>m.Groups[1].Value).Distinct().Count()==2,
                   "two distinct authorized exits expected");
             var layouts=new List<int>();

@@ -8,6 +8,7 @@ param(
     [string]$ImageSource=(Join-Path $TimeSource 'ExitImage.cs'),
     [string]$Output=[IO.Path]::GetTempPath(),
     [switch]$WithClock,
+    [switch]$BurnExit,
     [string]$Compiler=(Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe')
 )
 $ErrorActionPreference='Stop'
@@ -19,6 +20,7 @@ $src=(Resolve-Path -LiteralPath $TimeSource).Path
 $image=(Resolve-Path -LiteralPath $ImageSource).Path
 $work=Join-Path (Resolve-Path -LiteralPath $Output).Path ('exit-image-'+[Guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $work
+$extra=@()
 try {
     $options=@('/nologo','/nostdlib+','/langversion:latest','/optimize+','/deterministic+')
     foreach($dll in Get-ChildItem -LiteralPath $fx -File -Filter '*.dll'){
@@ -29,6 +31,13 @@ try {
     foreach($name in 'LunaConfigNode.dll','Server.dll'){
         Copy-Item -LiteralPath "$srv\$name" -Destination "$work\$name"
         $options+='/r:"'+$work+'\'+$name+'"'
+    }
+    if($BurnExit){
+        # ServerContext reflects over all server types when the store is first read.
+        foreach($file in Get-ChildItem -LiteralPath $srv -File -Filter '*.dll'){
+            if($file.Name -in 'Server.dll','LunaConfigNode.dll'){continue}
+            $extra+=Copy-Item -LiteralPath $file.FullName -Destination $work -PassThru
+        }
     }
     $options+='"'+$image+'"'
     $options+='"'+$src+'\FlightWire.cs"'
@@ -49,10 +58,12 @@ try {
         Set-Content -LiteralPath "$work\ExitImageTests.runtimeconfig.json" -Encoding ascii
     & $Compiler "@$work\test.rsp"
     if($LASTEXITCODE){throw 'Test compilation failed'}
-    & "$runtimeRoot\dotnet.exe" "$work\ExitImageTests.dll" $net
+    $flags=@(if($BurnExit){'--burn-exit'})
+    & "$runtimeRoot\dotnet.exe" "$work\ExitImageTests.dll" $net @flags
     if($LASTEXITCODE){throw 'Exit image test failed'}
 } finally {
     # Clean up only known files in the fresh, private directory.
+    foreach($copy in $extra){Remove-Item -LiteralPath $copy.FullName}
     foreach($name in 'test.rsp','plugin.rsp','Nsp.Clock.dll','ExitImageTests.dll','ExitImageTests.runtimeconfig.json','LunaConfigNode.dll','Server.dll'){
         $file=Join-Path $work $name
         if(Test-Path -LiteralPath $file -PathType Leaf){Remove-Item -LiteralPath $file}

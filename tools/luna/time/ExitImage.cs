@@ -10,7 +10,7 @@ using Vessel = Server.System.Vessel.Classes.Vessel;
 namespace Nsp.Time
 {
     // The caller supplies a stable server vessel and an authorized exit.
-    // No shared node, partial inventory, new tank, or change to propellant.
+    // No shared node, partial inventory, new tank or uncorroborated propellant change.
     internal static class ExitImage
     {
         private const string Ec = "ElectricCharge";
@@ -18,9 +18,12 @@ namespace Nsp.Time
         private static readonly HashSet<string> Stock = new HashSet<string>(StringComparer.Ordinal)
             { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", Ec };
 
-        private static void Require(bool valid)
+        private static void Require(bool valid, string check = "inventory")
         {
-            if (!valid) throw new InvalidDataException("Invalid exit or unsupported vessel inventory.");
+            if (valid) return;
+            var error = new InvalidDataException("Invalid exit or unsupported vessel inventory.");
+            error.Data["NspExit"] = check;
+            throw error;
         }
 
         private static string Field(ConfigNode node, string name)
@@ -43,7 +46,52 @@ namespace Nsp.Time
             return value;
         }
 
-        internal static Vessel Prepare(Guid id, Vessel original, FuelState final)
+        // Stock LF/Ox engines consume 0.9 and 1.1 units in proportion. The
+        // tolerance covers float ratios only. Never infer or round a saved amount.
+        private static bool Mixture(double fuel, double oxidizer) =>
+            fuel > 0 && oxidizer > 0 &&
+            Math.Abs(oxidizer - fuel * (1.1 / 0.9)) <= 1e-9 + oxidizer * 1e-7;
+
+        private static void CheckBurn(FuelState final, FuelState prior,
+            Dictionary<(uint part, string name), double> spent)
+        {
+            Require(prior != null && !prior.Final && prior.Transfer == 0 && prior.Released == 0 &&
+                prior.Vessel == final.Vessel && prior.Session == final.Session &&
+                prior.Seq > 0 && prior.Seq < final.Seq && prior.Revision >= 0 && prior.Revision <= final.Revision &&
+                prior.Ut >= 0 && prior.Ut <= final.Ut && final.Ut - prior.Ut <= 2 &&
+                prior.Tanks != null && prior.Tanks.Length == final.Tanks.Length, "burn-sample");
+            var live = new Dictionary<(uint, string), FuelState.Tank>();
+            foreach (var t in prior.Tanks)
+                Require(t != null && t.Amount >= 0 && t.Amount <= t.Capacity &&
+                    live.TryAdd((t.Part,t.Name),t), "burn-inventory");
+            var recent = new Dictionary<(uint, string), double>();
+            foreach (var t in final.Tanks)
+            {
+                var key = (t.Part,t.Name);
+                Require(live.TryGetValue(key,out var p) && p.Capacity == t.Capacity, "burn-tanks");
+                if (t.Name == Ec) continue;
+                spent.TryGetValue(key,out double total);
+                double last = p.Amount - t.Amount;
+                // The previous sample must already corroborate a loss. A
+                // final packet alone cannot authorize a paired drain.
+                // An unchanged stored balance may already reflect the final
+                // burn, but cannot legitimize a refill since the live sample.
+                Require(last >= 0 && (total == 0 || last < total), "burn-direction");
+                recent.Add(key,last);
+            }
+            foreach (var key in spent.Keys)
+            {
+                Require(key.name == "LiquidFuel" || key.name == "Oxidizer", "burn-type");
+                var lf = (key.part,"LiquidFuel");
+                var ox = (key.part,"Oxidizer");
+                Require(spent.TryGetValue(lf,out var fuel) && spent.TryGetValue(ox,out var oxidizer) &&
+                    Mixture(fuel,oxidizer), "burn-mixture");
+                Require((recent[lf] == 0 && recent[ox] == 0) ||
+                    Mixture(recent[lf],recent[ox]), "burn-recent");
+            }
+        }
+
+        internal static Vessel Prepare(Guid id, Vessel original, FuelState final, FuelState prior = null)
         {
             Require(id != Guid.Empty && original != null && final != null && final.Vessel == id &&
                     final.Final && final.Transfer == -1 && final.Released > 0 && final.Landing == null &&
@@ -64,7 +112,9 @@ namespace Nsp.Time
             var parts = proto.GetNodes("PART").ToArray();
             Require(parts.Length > 0 && parts.Length <= 4096 && Id(proto, "root") < parts.Length);
             var seen = new HashSet<uint>();
-            var changes = new List<(uint part, ConfigNode node, string prior, double next)>();
+            var changes = new List<(uint part, string name, ConfigNode node, string prior, double next)>();
+            var spent = new Dictionary<(uint part, string name), double>();
+            bool hasBattery = false;
             foreach (var entry in parts)
             {
                 var part = entry.Value;
@@ -77,11 +127,18 @@ namespace Nsp.Time
                     Require(wanted.Remove((uid, name), out var t));
                     double amount = Quantity(node, "amount");
                     Require(t.capacity == Quantity(node, "maxAmount") && amount <= t.capacity);
-                    if (name == Ec) changes.Add((uid, node, Field(node, "amount"), t.amount));
-                    else Require(t.amount == amount);
+                    if (name == Ec) hasBattery = true;
+                    else if (t.amount == amount) continue;
+                    else
+                    {
+                        Require(t.amount < amount, "propellant-increase");
+                        spent.Add((uid,name),amount - t.amount);
+                    }
+                    changes.Add((uid, name, node, Field(node, "amount"), t.amount));
                 }
             }
-            Require(wanted.Count == 0 && changes.Count != 0);
+            Require(wanted.Count == 0 && hasBattery, "manifest");
+            if (spent.Count != 0 || prior != null) CheckBurn(final,prior,spent);
 
             // A reversible edit on a private graph proves the serializer changes
             // only the selected amount fields. Return a separate parsed image.
@@ -96,7 +153,7 @@ namespace Nsp.Time
             var copy = new Vessel(after);
             Require(copy.ToString() == after);
             foreach (var edit in changes)
-                Require(Quantity(copy.GetPart(edit.part).Resources.GetSingle(Ec).Value, "amount") == edit.next);
+                Require(Quantity(copy.GetPart(edit.part).Resources.GetSingle(edit.name).Value, "amount") == edit.next);
             return copy;
         }
     }

@@ -43,22 +43,37 @@ namespace Nsp.Time
         private sealed partial class Seat
         {
             internal object ExitVessel, ExitControl, ExitUpdate;
+            internal FuelState ExitPrior;
         }
 
         // Called under gate. Never acquire the publication lock in this direction.
         // Pin the instances, not just the vessel ID or player name. A full proto
         // replacement or a release/reacquire invalidates the pending exit.
-        partial void PinExit(ClientStructure client, Seat seat)
+        partial void PinExit(ClientStructure client, Seat seat, FuelState incoming, double received)
         {
+            var prior = seat.Fuel;
+            var priorVessel = seat.ExitVessel;
+            var priorControl = seat.ExitControl;
+            var priorUpdate = seat.ExitUpdate;
+            seat.ExitPrior = null;
             seat.ExitVessel = seat.ExitControl = seat.ExitUpdate = null;
-            var f = seat.Fuel;
-            if (publication == null || !f.Final || !OwnsBoth(client,f.Vessel) ||
-                !Store.CurrentVessels.TryGetValue(f.Vessel,out var vessel)) return;
+            if (publication == null || !OwnsBoth(client,incoming.Vessel) ||
+                !Store.CurrentVessels.TryGetValue(incoming.Vessel,out var vessel)) return;
             try
             {
-                seat.ExitControl = Locks.LockQuery.GetControlLock(f.Vessel);
-                seat.ExitUpdate = Locks.LockQuery.GetUpdateLock(f.Vessel);
+                seat.ExitControl = Locks.LockQuery.GetControlLock(incoming.Vessel);
+                seat.ExitUpdate = Locks.LockQuery.GetUpdateLock(incoming.Vessel);
                 seat.ExitVessel = vessel;
+                // Only the last live reading under uninterrupted ownership can
+                // corroborate a burn. A replacement still permits the EC-only path.
+                if (incoming.Final && prior != null && !prior.Final && prior.Vessel == incoming.Vessel &&
+                    prior.Session == incoming.Session && prior.Revision <= incoming.Revision &&
+                    prior.Ut <= incoming.Ut && incoming.Ut - prior.Ut <= 2 &&
+                    prior.Revision >= keyFloor && prior.Seq == seat.LastFuel &&
+                    received >= seat.FuelTime && received - seat.FuelTime <= 2 &&
+                    ReferenceEquals(priorVessel,vessel) && ReferenceEquals(priorControl,seat.ExitControl) &&
+                    ReferenceEquals(priorUpdate,seat.ExitUpdate))
+                    seat.ExitPrior = prior;
             }
             catch (KeyNotFoundException) { } // a concurrent release leaves the pin invalid
         }
@@ -110,7 +125,9 @@ namespace Nsp.Time
                         Log($"exit declined missing vessel={id:N}");
                         return;
                     }
-                    var next = ExitImage.Prepare(id,previous,f);
+                    var sample = departing.ExitPrior;
+                    Log($"exit inventory vessel={id:N} seq={f.Seq} prior={sample?.Seq} priorUT={sample?.Ut:R} priorLF={sample?.Total("LiquidFuel"):R} priorOx={sample?.Total("Oxidizer"):R} LF={f.Total("LiquidFuel"):R} Ox={f.Total("Oxidizer"):R}");
+                    var next = ExitImage.Prepare(id,previous,f,sample);
                     lock (gate)
                     {
                         if (next == null || ReferenceEquals(next,previous) || !authorized() ||
@@ -125,7 +142,9 @@ namespace Nsp.Time
             }
             catch (Exception ex)
             {
-                Log($"exit declined vessel={id:N} reason={ex.GetType().Name}");
+                var detail = ex.Data["NspExit"] as string;
+                var suffix = detail == null ? "" : " check=" + detail;
+                Log($"exit declined vessel={id:N} reason={ex.GetType().Name}{suffix}");
             }
         }
     }

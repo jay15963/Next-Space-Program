@@ -164,7 +164,7 @@ namespace Nsp.Time
             MessageQueuer.SendToClient<ModSrvMsg>(to, msg);
         }
 
-        partial void PinExit(ClientStructure client, Seat seat);
+        partial void PinExit(ClientStructure client, Seat seat, FuelState incoming, double received);
 
         private void RecordFuel(ClientStructure client, ModMsgData data)
         {
@@ -176,10 +176,11 @@ namespace Nsp.Time
                     state.Session != seat.Session || state.Revision < keyFloor ||
                     state.Revision > clock.Revision || state.Seq <= seat.LastFuel ||
                     !Locks.LockQuery.ControlLockBelongsToPlayer(state.Vessel, client.PlayerName)) return;
+                double received = Now;
+                PinExit(client,seat,state,received);
                 seat.LastFuel = state.Seq;
                 seat.Fuel = state;
-                seat.FuelTime = Now;
-                PinExit(client,seat);
+                seat.FuelTime = received;
             }
         }
 

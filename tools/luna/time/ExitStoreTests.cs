@@ -45,8 +45,10 @@ namespace Nsp.Time
         internal static Func<object> Writer;
         internal static int Count;
         internal static bool Locked;
-        internal static object Prepare(Guid id, object previous, FuelState state)
+        internal static FuelState Prior;
+        internal static object Prepare(Guid id, object previous, FuelState state, FuelState prior)
         {
+            Prior = prior;
             ++Count;
             Locked = Monitor.IsEntered(Store.BackupLock);
             return Writer();
@@ -63,6 +65,26 @@ namespace Nsp.Time
             var cases = new[]{"valid","missing","interrupted","stale","no control","no update",
                 "not final","replaced","expired","session","deleted","revision","transfer","pause",
                 "invalid","same","exception","retired","newer","wrong focus","demoted","reacquire","new image","late update","late control"};
+            foreach (var mode in new[]{"old","reacquired","replacement","session","first-final","revision","simulation age"})
+            {
+                var h=StartHarness(dir,"prior-"+mode);
+                var id=Guid.NewGuid();
+                h.Connect("A",Guid.Empty);
+                var b=h.Connect("B",id);
+                Store.CurrentVessels[id]=new object();
+                var f=Feed(h,b,id,61,1);
+                var s=h.seats[b];
+                if(mode=="old") s.FuelTime-=3;
+                if(mode=="simulation age") f.Ut+=3;
+                if(mode=="reacquired") LockSystem.LockQuery.UpdateVersion=new object();
+                if(mode=="replacement") Store.CurrentVessels[id]=new object();
+                if(mode=="session") s.Fuel=null;
+                if(mode=="first-final") s.Fuel.Final=true;
+                if(mode=="revision") s.Fuel.Revision=h.keyFloor-1;
+                f.Landing=null; f.Final=true; f.Seq++;
+                h.OnMessageReceived(b,new TestMessage(FuelState.Channel,f.Encode()));
+                Test(s.Fuel.Final && s.ExitPrior==null,"unsafe prior "+mode);
+            }
             foreach (var test in cases)
             {
                 var h=StartHarness(dir,"exit-" + test);
@@ -72,6 +94,7 @@ namespace Nsp.Time
                 var original=new object(); var next=new object(); var replacement=new object();
                 if (test!="missing") Store.CurrentVessels[id]=original;
                 var f=Feed(h,b,id,61,1);
+                var live = h.seats[b].Fuel;
                 if(test=="late update") LockSystem.LockQuery.NoUpdate.Add(id);
                 f.Landing=null; f.Final=test!="not final"; f.Seq++;
                 h.OnMessageReceived(b,new TestMessage(FuelState.Channel,f.Encode()));
@@ -116,6 +139,7 @@ namespace Nsp.Time
                 if (ExitImage.Count>0)
                     Test(ExitImage.Locked && clockFree && ExitImage.Count==1,"lock order or duplicate");
                 if (test!="valid") continue;
+                if (ordered) Test(ReferenceEquals(ExitImage.Prior,live),"no pinned prior reading");
                 int count=ExitImage.Count;
                 h.Send(b,3,h.clock.Revision,Wire.Leaving,id);
                 Test(count==(ordered?1:0) && ExitImage.Count==count,"duplicate exit");

@@ -2,6 +2,8 @@
 
 Objetivo • observar um voo em conjunto e conseguir desfazê-lo com segurança. Execute somente quando houver um protótipo e duas pessoas ou instâncias disponíveis. Duas instâncias na mesma máquina são uma simulação local e precisam ser identificadas como tal.
 
+Para testar agora, use a [cópia isolada da dupla](sandbox-dupla.md) com o item 5. A sequência que exige restauração global permanece para depois desta rodada.
+
 ## Primeiro ensaio disponível no item 4
 
 Siga o [guia do Radmin](../tools/luna/lan/README.md) e leia as [limitações](rodada-04.md). Rode esta sequência curta antes do plano completo.

@@ -2,7 +2,9 @@
 
 Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-regras.md) e os [critérios de aceitação](../tests/aceitacao.md). A tabela ordena as entregas técnicas. Os números T continuam identificando os cenários oficiais.
 
-| Ordem | Entrega | Estado na base inicial da dupla |
+**Prioridade da dupla** — [Teste de jogabilidade em Sandbox](../tests/sandbox-dupla.md) dos itens 1 a 5 com dois participantes. Os itens 6 a 9 ficam adiados até que os dois considerem a base jogável. Durante a pausa, priorizar reproduções e correções que afetam a partida atual.
+
+| Ordem | Entrega | Estado |
 |---|---|---|
 | 1 | Corrigir o teste de órbita | [Corrigido em teste isolado](../tests/rodada-01-02.md). Reter e liberar a posição estão cobertos. |
 | 2 | Corrigir as recusas de gravação das naves | [Correção verificada sem jogo](../tests/rodada-01-02.md) para as três saídas estudadas. Falta saída real em queima, novo ingresso e conferência no cliente. |

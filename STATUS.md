@@ -1,6 +1,8 @@
 # Estado do projeto
 
-O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. A próxima entrega do roteiro é F5/F9 global, incluindo os registros de tripulação.
+**Prioridade atual • testar a jogabilidade dos itens 1 a 5 em Sandbox com dois PCs pelo Radmin.** Por decisão do anfitrião, os itens 6 a 9 ficam para depois que a base estiver jogável. Durante esta etapa, reproduzir falhas e corrigir apenas o que compromete a partida. Consultar a [abertura do Sandbox](tests/sandbox-dupla.md) antes do próximo encontro.
+
+O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. Quando a dupla liberar a próxima etapa, o F5/F9 global precisará incluir os registros de tripulação.
 
 A [correção da separação em T04](tests/t04-queda-separacao.md) passou no host básico e no host Radmin em memória. Queda antes e depois da confirmação, recarga, mensagens antigas e nova acoplagem conservaram os 17 IDs e o combustível da simulação. O [item 4](tests/rodada-04.md) ainda exige o [ensaio em dois computadores](tests/dois-pcs.md) para medir entrada, relógio, controles e reconexão durante voo em Sandbox.
 

@@ -24,6 +24,7 @@ $refs | Set-Content -LiteralPath "$test\tests.rsp" -Encoding utf8BOM
 & $Compiler "@$test\tests.rsp" /nologo /nostdlib+ /target:exe "/out:$test\HostHookTests.dll" "$PSScriptRoot\HostHookTests.cs"
 if ($LASTEXITCODE) { throw 'Could not compile host method tests' }
 $null = New-Item -ItemType File -Path "$test\NSP-HookTest.flag"
+& "$PSScriptRoot\..\crew\Invoke-CrewTests.ps1" -Folder $test -References "$test\tests.rsp" -Compiler $Compiler -Runtime $Runtime
 $options = @()
 if ($CheckSplitWindow) { $options += '--check-split-window' }
 & "$Runtime\dotnet.exe" exec --runtimeconfig "$test\Server.runtimeconfig.json" --depsfile "$test\Server.deps.json" "$test\HostHookTests.dll" @options

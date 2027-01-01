@@ -155,6 +155,7 @@ if ($LASTEXITCODE) { throw 'Falha na sincronização de naves.' }
 & $Compiler "@$root\sync.rsp" /nologo /nostdlib+ /target:exe "/out:$folder\HostHookTests.dll" "$PSScriptRoot\..\lab\HostHookTests.cs"
 if ($LASTEXITCODE) { throw 'Falha ao compilar o teste de separação.' }
 $null = New-Item -ItemType File -Path "$folder\NSP-HookTest.flag"
+& "$PSScriptRoot\..\crew\Invoke-CrewTests.ps1" -Folder $folder -References "$root\sync.rsp" -Compiler $Compiler -Runtime $Runtime
 & "$Runtime\dotnet.exe" exec --runtimeconfig "$folder\Server.runtimeconfig.json" "$folder\HostHookTests.dll" --check-split-window
 if ($LASTEXITCODE) { throw 'Falha na separação com os gravadores ordenados.' }
 Write-Output "PASS T01 host Radmin offline. $script:checks verificações com adaptador simulado. Servidor não iniciado."

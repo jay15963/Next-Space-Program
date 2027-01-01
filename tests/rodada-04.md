@@ -22,11 +22,13 @@
 | `Test-RepeatPlugin.ps1` e `Test-TimeSync.ps1` | Pausa e retomada simuladas e 29 cenários de tempo passaram. O PC que não sustenta a física ainda pode ficar para trás. |
 | Regressões | 662 testes Node, `Test-DockingBase.ps1` e `Test-LabHost.ps1` regular passaram. |
 
-## Bloqueio de integridade em T04
+## Histórico do bloqueio de integridade em T04
+
+A [correção posterior](t04-queda-separacao.md) protege a publicação da frota nos dois perfis. O relato abaixo descreve a versão inicial do item 4.
 
 O relato de QA chegou por imagem, sem os commits da outra branch. A reprodução independente usou os métodos reais do servidor em memória. Após chegar só a filha de 12 peças, a principal ainda tinha 17. Havia 29 registros, 17 IDs distintos e 12 duplicados. O último checkpoint do grupo cadastrado não foi substituído. O teste interrompe o fluxo entre as duas atualizações. Não mede quanto a janela dura na VPN nem confirma o valor de combustível relatado. A sessão nova não tem um grupo cadastrado automaticamente.
 
-No perfil Radmin, a resposta de sincronização omitiu o par conflitante e preservou a nave independente. Após receber a configuração de 5 + 12, a próxima consulta recebeu o que faltava. Continua pendente garantir que o servidor publique e grave a separação como uma operação indivisível. **Não validar a recuperação do booster nem usar campanha real antes disso.** Os outros casos relatados por QA, incluindo a correção de saída durante pausa, dependem de revisão do código deles antes de integração.
+No perfil Radmin, a resposta de sincronização omitiu o par conflitante e preservou a nave independente. Após receber a configuração de 5 + 12, a próxima consulta recebeu o que faltava. Naquela revisão o servidor ainda podia manter as duas metades sobrepostas em memória. Os outros casos relatados por QA, incluindo a correção de saída durante pausa, dependem de revisão do código deles antes de integração.
 
 ## Como repetir
 
@@ -54,7 +56,7 @@ $hostArgs = @{
 ./tools/luna/lan/Test-RadminClient.ps1 -LunaSource "$lab\Luna" -StockManaged "$lab\KSP-112\KSP_x64_Data\Managed" -ClientZip "$lab\LunaMultiplayer-Client-Release.zip"
 ```
 
-A verificação adicional abaixo **deve falhar enquanto houver duplicação em memória**. O controle regular aguarda os dois lados da separação. Esta opção força a inspeção antes da segunda atualização.
+A verificação adicional abaixo falhava em `d88fe45`. Com a correção, deve passar antes e depois da confirmação do par. O teste do host Radmin também executa esses casos.
 
 ```powershell
 ./tools/luna/lab/Test-LabHost.ps1 @hostArgs -Checkpoint "$PWD\tools\luna\lab\VesselCheckpoint.cs" -Output "$saida\Intervalo" -CheckSplitWindow

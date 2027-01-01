@@ -12,6 +12,8 @@ O código próprio do Next Space Program fica em [tools/luna](../tools/luna/READ
 
 O [perfil Radmin](../tools/luna/lan/README.md) combina a transformação do cliente em [RadminSource.ps1](../tools/luna/lan/RadminSource.ps1) com os vínculos do servidor em [HostProfile.ps1](../tools/luna/lan/HostProfile.ps1). [LanClock.cs](../tools/luna/lan/LanClock.cs) mede o tempo do servidor. [FleetSync.cs](../tools/luna/lan/FleetSync.cs) filtra a resposta com as naves que faltam ao cliente.
 
+A [publicação da separação](../tools/luna/lab/SplitPublication.cs) roda no servidor antes de o Luna inserir ou retransmitir as metades. O [teste de queda do piloto](../tests/t04-queda-separacao.md) cobre os dois perfis.
+
 ## Como conferir a versão de desenvolvimento
 
 Se você já está trabalhando na branch de QA, pode comparar as mudanças sem modificar seu trabalho. Em um clone com as referências remotas disponíveis, use

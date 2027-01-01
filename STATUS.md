@@ -1,6 +1,6 @@
 # Estado do projeto
 
-O [item 4](tests/rodada-04.md) está preparado para um ensaio em Sandbox com dois computadores. [Montagem e comparação](tools/luna/lan/README.md) verificadas sem iniciar a rede. O próximo passo é medir entrada, relógio, controles e reconexão em repouso no Radmin. T04 continua bloqueado para queda durante separação. O host Radmin retém naves sobrepostas na sincronização, mas a duplicação transitória ainda existe na memória do servidor.
+A [correção da separação em T04](tests/t04-queda-separacao.md) passou no host básico e no host Radmin em memória. Queda antes e depois da confirmação, recarga, mensagens antigas e nova acoplagem conservaram os 17 IDs e o combustível da simulação. O [item 4](tests/rodada-04.md) ainda exige o [ensaio em dois computadores](tests/dois-pcs.md) para medir entrada, relógio, controles e reconexão durante voo em Sandbox.
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
 

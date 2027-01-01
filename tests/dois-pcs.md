@@ -9,7 +9,8 @@ Siga o [guia do Radmin](../tools/luna/lan/README.md) e leia as [limitações](ro
 1. A e B comparam os perfis. Em uma cópia descartável, introduzir um arquivo de configuração de teste diferente em B e confirmar que o verificador recusa o resumo de A. Voltar à cópia idêntica.
 2. A abre um universo novo e B entra. Registrar o indicador de sincronização e comparar UT por 60 s em 1×. Anotar atraso e diferença máxima. Parar diante de divergência crescente ou falta de relógio.
 3. Em uma nave parada, testar entradas simultâneas, soltar controles e transferir o comando. Comparar os tanques antes e depois. Verificar a interrupção do warp pelo alarme de B.
-4. Com a nave em repouso, B sai e retorna. Depois ambos saem. Conferir se a data do universo se mantém enquanto a sessão está vazia e se a retomada preserva as naves. Não simular queda durante a separação até resolver a sobreposição de T04.
+4. Com a nave em repouso, B sai e retorna. Depois ambos saem. Conferir se a data do universo se mantém enquanto a sessão está vazia e se a retomada preserva as naves. Somente depois de passar em repouso, testar T04 em uma cópia descartável.
+5. Repetir a separação com o convidado saindo antes e depois de o servidor receber as duas naves. Conferir os [dois resultados previstos](t04-queda-separacao.md) após reingresso. Comparar IDs de peças, tripulação e combustível descontando o consumo real. Medir atraso entre acionar o estágio e o outro PC assumir o booster.
 
 A sequência completa abaixo é um plano futuro. F5 e F9 globais dependem do item 6.
 

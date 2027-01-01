@@ -8,7 +8,7 @@ Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-r
 | 2 | Corrigir as recusas de gravação das naves | [Correção verificada sem jogo](../tests/rodada-01-02.md) para as três saídas estudadas. Falta saída real em queima, novo ingresso e conferência no cliente. |
 | 3 | Generalizar a acoplagem para naves de qualquer tamanho | [Implementado no laboratório](../tests/rodada-03.md). Quantidades variáveis, proteção de um par registrado e validação em voo pendente. |
 | 4 | Habilitar a partida entre computadores diferentes | [Perfil Radmin montado e verificado sem rede](../tests/rodada-04.md). T01, T02, T03, T12 e T14 pendentes em dois PCs. [T04 sem duplicação na simulação de queda](../tests/t04-queda-separacao.md). |
-| 5 | EVA e troca de tripulação | T05. Conservar assentos, inventário e identidades. |
+| 5 | EVA e troca de tripulação | [T05 implementado e testado em laboratório](../tests/rodada-05.md). Falta conferir o voo, a montagem e as fichas pessoais em dois PCs. |
 | 6 | F5 e F9 globais | T10. Somente o host restaura. Rejeitar eventos da geração anterior. |
 | 7 | Regras do FMRS | T11. Solo, entrada durante recuperação e bloqueio de ações em grupo. |
 | 8 | Agências, economia, ciência e contratos | T06 e T07. Aplicar cada débito ou recompensa uma vez. |

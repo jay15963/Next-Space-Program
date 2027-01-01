@@ -1,5 +1,7 @@
 # Estado do projeto
 
+O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. A próxima entrega do roteiro é F5/F9 global, incluindo os registros de tripulação.
+
 A [correção da separação em T04](tests/t04-queda-separacao.md) passou no host básico e no host Radmin em memória. Queda antes e depois da confirmação, recarga, mensagens antigas e nova acoplagem conservaram os 17 IDs e o combustível da simulação. O [item 4](tests/rodada-04.md) ainda exige o [ensaio em dois computadores](tests/dois-pcs.md) para medir entrada, relógio, controles e reconexão durante voo em Sandbox.
 
 **P2 • relógio, pausa e pilotagem compartilhada em laboratório**
@@ -8,7 +10,7 @@ O [item 3](tests/rodada-03.md) removeu as quantidades fixas de peças nos caminh
 
 Os [itens 1 e 2](tests/rodada-01-02.md) passaram nos testes sem jogo. O teste orbital voltou a compilar. Os casos 132, 153 e 162 passaram na gravação e releitura de uma cópia, com simulação do trecho final de oxidante. A [auditoria anterior](docs/auditoria-base-2027-01-01.md) registra a situação antes dessas correções. Consulte o [roteiro](docs/roadmap.md) para a divisão entre desenvolvimento e QA.
 
-Os [voos 162 e 164](tests/p2-transferencia.md) mostraram uma falha de entrega ao recarregar a nave de 17 peças como uma de cinco antes de registrar a separação. A proteção de fila foi testada nas duas ordens em memória. O 164 entregou o booster e pausou depois da queda, sem evidência de ativação da espera. Foi encerrado antes de reconectar. A última rodada completa com duas pausas foi a 159. A base continua parcial. Faltam também a validação em dois PCs, a acoplagem persistente, a tripulação e a restauração global.
+Os [voos 162 e 164](tests/p2-transferencia.md) mostraram uma falha de entrega ao recarregar a nave de 17 peças como uma de cinco antes de registrar a separação. A proteção de fila foi testada nas duas ordens em memória. O 164 entregou o booster e pausou depois da queda, sem evidência de ativação da espera. Foi encerrado antes de reconectar. A última rodada completa com duas pausas foi a 159. A base continua parcial. Faltam também a validação em dois PCs, a acoplagem persistente em voo, a validação em jogo da tripulação e a restauração global.
 
 O [voo 159](tests/p2-transferencia.md) reproduziu a cópia de inventário que travava a troca de piloto no 153. O convidado recebeu as 12 peças, voltou após 60,246 s de isolamento, confirmou outra pausa e pousou a 0,822 m/s. Órbita de 79,177 × 83,336 km. As 17 peças e quatro baterias foram conferidas. Nos 150 passos após a segunda retomada, os picos físicos caíram de 13,163 para 0,162 m no host e de 12,996 para 0,946 m no convidado. Ainda havia 619,692 m de erro na nave remota do convidado durante a pausa. Falta um passo na primeira janela. Próximos passos são medir no jogo o ajuste exclusivo do primeiro passo, acompanhar a posição desde antes do corte e validar a ignição na entrega inicial. A espera pelo fim dos impactos do jato ainda está na sonda de teste. T03, T11 e T12 continuam parciais. Sem integração com o Homestead Lite.
 

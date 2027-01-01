@@ -38,6 +38,8 @@ Dois jogadores aproximam veículos, encostam, acoplam, trocam controle e desacop
 
 Cobre R13, R32.
 
+Consulte o [ensaio de tripulação e os passos para validação em voo](rodada-05.md).
+
 Dois Kerbals em EVA juntos, instalar uma peça, reparar outra, retornar e transferir um tripulante. Um amigo de outra agência assume a nave.
 
 **Aceite** — Um ocupante por assento, um registro por Kerbal e uma unidade a menos da peça usada em estoque. Todos observam a mesma montagem.

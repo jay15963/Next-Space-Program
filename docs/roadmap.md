@@ -6,7 +6,7 @@ Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-r
 |---|---|---|
 | 1 | Corrigir o teste de órbita | [Corrigido em teste isolado](../tests/rodada-01-02.md). Reter e liberar a posição estão cobertos. |
 | 2 | Corrigir as recusas de gravação das naves | [Correção verificada sem jogo](../tests/rodada-01-02.md) para as três saídas estudadas. Falta saída real em queima, novo ingresso e conferência no cliente. |
-| 3 | Generalizar a acoplagem para naves de qualquer tamanho | Próxima entrega de desenvolvimento. T04 ainda usa grupos fixos no jogo. |
+| 3 | Generalizar a acoplagem para naves de qualquer tamanho | [Implementado no laboratório](../tests/rodada-03.md). Quantidades variáveis, proteção de um par registrado e validação em voo pendente. |
 | 4 | Habilitar a partida entre computadores diferentes | T01, T02, T03, T12 e T14. Medir relógios distintos, atraso e quedas. |
 | 5 | EVA e troca de tripulação | T05. Conservar assentos, inventário e identidades. |
 | 6 | F5 e F9 globais | T10. Somente o host restaura. Rejeitar eventos da geração anterior. |

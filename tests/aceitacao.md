@@ -64,9 +64,9 @@ Com agências distintas, A aceita, B conclui a etapa final. Repetir a confirmaç
 
 Cobre R14, R26, R27, R28, R29.
 
-Salvar e reabrir projetos independentes com ambos no VAB, ambos no SPH e um em cada. Usar nomes diferentes. Conferir a recusa do F5 e F9 durante a edição. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
+Executar o [ensaio de edição simultânea](editor-compartilhado.md) com ambos no VAB, ambos no SPH e um em cada. Confirmar que o segundo a entrar vê a nave atual, repetir uma edição em encaixes livres e disputar o mesmo encaixe. Sair, voltar e conferir o projeto após F5 e F9 fora do editor. Conferir a recusa do F5 e F9 durante a edição. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
 
-**Aceite** — Biblioteca comum sem perda de um projeto. Instalações coincidem nos dois PCs. Fora da área de saída as colisões funcionam. Registrar política pendente para plataforma ocupada.
+**Aceite** — Um único projeto ativo, sem peças duplicadas ou edições compatíveis perdidas. Conflitos geram aviso e os dois veem a mesma revisão. Instalações coincidem nos dois PCs. Fora da área de saída as colisões funcionam. Registrar política pendente para plataforma ocupada.
 
 ## T09 • Simulação persistente
 

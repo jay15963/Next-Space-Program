@@ -2,11 +2,13 @@
 
 Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
-**v0.1.0 • primeira versão jogável em Sandbox • fase de lapidação**
+**v0.1.1 em teste • hangar compartilhado e controle do tempo para a dupla**
+
+O VAB e o SPH usam [um projeto ativo por universo](tests/editor-compartilhado.md). Os dois jogadores podem editar e ajustar o relógio, inclusive quem está assistindo ao voo. A validação em dois PCs segue pendente.
 
 [Guia da dupla](tests/sandbox-dupla.md) · [F5 e F9 globais](tests/rodada-06.md) · [Resultados do QA](tests/qa/rodada-01.md)
 
-O marco reúne desenvolvimento e QA na `main`. Usem o mesmo cliente nos dois PCs e o abridor desta versão no anfitrião. O alvo é o KSP Retooled 1.13.0.11134 com Luna NSP e Harmony. Cada nave tem um piloto e pode ter espectadores. A integração do Homestead Lite permanece para outra fase.
+O marco 0.1.0 reuniu desenvolvimento e QA na `main`. Usem o mesmo cliente nos dois PCs e o abridor desta versão no anfitrião. O alvo é o KSP Retooled 1.13.0.11134 com Luna NSP e Harmony. Cada nave tem um piloto e pode ter espectadores. A integração do Homestead Lite permanece para outra fase.
 
 A dupla já voou, acoplou e separou naves no Radmin. A [revisão após o primeiro voo](tests/ajustes-dupla-01.md) muda o controle, os efeitos dos propulsores e a posição das réplicas. O item 6 chegou ao Sandbox. Os itens 7 a 9 seguem adiados.
 

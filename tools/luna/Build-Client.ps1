@@ -74,6 +74,7 @@ $clockSources = @(
     'Systems\VesselUpdateSys\VesselUpdate.cs'
     'Network\NetworkConnection.cs'
     'Systems\VesselLockSys\VesselLockEvents.cs'
+    'Systems\VesselLockSys\VesselLockSystem.cs'
     'Systems\VesselFairingsSys\VesselFairingEvents.cs'
     'Systems\SafetyBubble\SafetyBubbleSystem.cs'
     'Systems\VesselPartSyncFieldSys\VesselPartSyncField.cs'
@@ -162,6 +163,9 @@ if ($Radmin) {
     $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickWire.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickClient.cs'
+    foreach($file in 'WorkshopWire','WorkshopClient','EditorAdapter','CraftMerge') {
+        $files+=Join-Path $PSScriptRoot "editor\$file.cs"
+    }
 }
 if ($LoopbackLab -and $localClockCount -ne 1) { throw 'Missing local clock patch' }
 if ($patched -ne 1) { throw 'Expected one compatibility check' }

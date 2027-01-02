@@ -1,5 +1,7 @@
 # Estado do projeto
 
+**v0.1.1 em teste** • [Correções do relógio e hangar compartilhado](tests/editor-compartilhado.md). A edição da mesma nave substitui a proposta de veículos independentes em R26. O servidor combina alterações compatíveis, guarda o projeto e o recupera com F9. O espectador continua sem comandos de voo. O ensaio com dois clientes simulados passou. Repetir no VAB e no SPH em dois PCs pelo Radmin antes de declarar T08 validado em jogo.
+
 **v0.1.0 • primeira versão jogável em Sandbox. A dupla entra na fase de lapidação.** A `main` integra QA até `bbd5092`, desenvolvimento até `183b237` e os ajustes do marco. Os [cinco casos de QA](tests/qa/rodada-01.md) passaram nas reproduções locais com `-RequireFix`. O [item 6](tests/rodada-06.md) acrescentou F5 e F9 do anfitrião. Fazer o [ensaio em dois PCs](tests/sandbox-dupla.md) com uma partida curta. Manter FMRS, economia, agências e Homestead Lite fora desta rodada.
 
 A dupla completou um voo real pelo Radmin até a órbita, com acoplagem e separação. Em R10 passou a valer **um piloto por nave**. A [revisão do voo](tests/ajustes-dupla-01.md) registra as observações, a troca dos dois clientes e do servidor, os testes locais e os limites. Falta a comparação visual nos dois PCs.

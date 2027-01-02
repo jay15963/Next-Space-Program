@@ -8,6 +8,7 @@ As [42 regras](../specs/01-regras.md) são a referência do produto. Esta págin
 |---|---|
 | Mérito do contrato | R18. Quem conclui recebe o benefício, mesmo que outra pessoa tenha aceitado |
 | Pesquisa | R17 e R27. Pilotar é livre. Construir exige a tecnologia da agência solicitante |
+| Hangares | R26 e R27. Por enquanto há uma nave em edição no universo inteiro. A dupla pode trabalhar no mesmo edifício ou um em cada edifício. Conflitos preservam a edição aceita primeiro e avisam o outro jogador. |
 | Pilotagem | R10. Após a primeira partida da dupla, um piloto por nave e espectadores passivos. O piloto pode mudar durante a missão |
 | Voltar de uma pausa de emergência | R36. Qualquer jogador conectado pode retomar. F5/F9 continuam exclusivos do host |
 | Entrada durante uso do FMRS | R35. Recusar, explicar e aguardar nova tentativa após aviso do host |

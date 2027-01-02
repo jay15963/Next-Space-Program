@@ -3,6 +3,12 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
     $text=[IO.File]::ReadAllText($Source).Replace("`r`n","`n")
     $c='LmpClient.Nsp.ClockClient'
     $hooks=switch ($name) {
+        'VesselLockSystem.cs' {
+            # A spectator has no flight inputs, but is still a participant in
+            # the shared clock. Never remove or replace other mods' locks.
+            $mark='InputLockManager.SetControlLock(BlockAllControls, SpectateLock);'
+            @{ $mark = "InputLockManager.SetControlLock($c.Active ? BlockAllControls & ~ControlTypes.TIMEWARP : BlockAllControls, SpectateLock);" }
+        }
         'UpdateHandler.cs' {
             $start='public static IEnumerator CheckForUpdates()'+"`n        {"
             $tag='var latestVersion = new Version(data["tag_name"].ToString());'

@@ -25,6 +25,9 @@ if ($GlobalSave) {
     $lines+='/r:"'+$ServerPath+'\Nsp.Checkpoint.dll"'
     $lines+='"'+$PSScriptRoot+'\..\lan\QuickWire.cs"'
     $lines+='"'+$PSScriptRoot+'\QuickHost.cs"'
+    foreach($file in 'WorkshopWire','WorkshopHost','WorkshopStore','CraftMerge'){
+        $lines+='"'+$PSScriptRoot+'\..\editor\'+$file+'.cs"'
+    }
 }
 if ($OrderedExit) {
     $lines+='/r:"'+$ServerPath+'\LunaConfigNode.dll"'

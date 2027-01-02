@@ -12,7 +12,10 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
     $hooks=switch ($name) {
         'MainSystem.cs' {
             # Also runs between sessions, when WarpSystem has been disposed.
-            @{ 'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();" }
+            @{
+                'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();"
+                'WindowsHandler.OnGui();' = "WindowsHandler.OnGui();`n            LmpClient.Nsp.WorkshopClient.Draw();"
+            }
         }
         'LunaNetworkTime.cs' {
             @{ 'LunaComputerTime.UtcNow + TimeDifference.Negate() + TimeSpan.FromMilliseconds(SimulatedMsTimeOffset)' =

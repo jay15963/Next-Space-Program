@@ -19,6 +19,7 @@ namespace LmpClient.Nsp
         private readonly List<Guid> ships = new List<Guid>();
         private readonly SplitSeat split = new SplitSeat();
         private bool open, hidden, hover, takeStage;
+        private int? warpStep;
         private Guid pending, requested;
         private float nextList, timeout;
         private int page;
@@ -148,10 +149,16 @@ namespace LmpClient.Nsp
             }
             if (!Available || hidden)
             {
+                warpStep = null;
                 requested = Guid.Empty;
                 takeStage = false;
                 LockPointer(false);
                 return;
+            }
+            if (warpStep.HasValue)
+            {
+                ClockClient.MenuWarp(warpStep.Value);
+                warpStep = null;
             }
             if (requested != Guid.Empty)
             {
@@ -242,7 +249,7 @@ namespace LmpClient.Nsp
             var tab = new Rect(0,0,168,32);
             int end = Mathf.Min(ships.Count, page * 3 + 3);
             int count = Mathf.Max(1, end - page * 3);
-            var box = new Rect(0,37,424,94 + count * 72);
+            var box = new Rect(0,37,424,134 + count * 72);
             LockPointer(tab.Contains(Event.current.mousePosition) ||
                 (open && box.Contains(Event.current.mousePosition)));
             Fill(tab, tab.Contains(Event.current.mousePosition) ? new Color(.10f,.17f,.27f) : Blue);
@@ -265,6 +272,11 @@ namespace LmpClient.Nsp
                 Text(new Rect(16,86,390,52), "Nenhum outro jogador está pilotando agora.", 14, Soft);
             for (int i = page * 3; i < end; ++i)
                 DrawShip(ships[i], 84 + (i - page * 3) * 72);
+            float y = box.yMax - 76;
+            Text(new Rect(15,y,235,28), "Tempo de todos  ·  " + ClockClient.Current.Rate + "×", 15, Soft, true);
+            if (Button(new Rect(255,y,42,28), "−")) warpStep = -1;
+            if (Button(new Rect(302,y,60,28), "1×", true)) warpStep = 0;
+            if (Button(new Rect(367,y,42,28), "+")) warpStep = 1;
             Text(new Rect(15,box.yMax-37,397,27), error ??
                 "Só o piloto controla a nave. A câmera é sua.", 13, error == null ? Soft : Gold);
         }

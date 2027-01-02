@@ -194,6 +194,6 @@ $test=$test.Replace('//FIELDS',(Get-LifecycleCode $c 'private static TimeWarp.Mo
 $test=$test.Replace('//RESET',(Get-LifecycleCode $c 'private static void ResetMeter()' 'private static double Now'))
 $test=$test.Replace('//STATE',(Get-LifecycleCode $c 'internal static bool Active =>' 'internal static double Target'))
 $test=$test.Replace('//LIFE',(Get-LifecycleCode $c 'internal static void Start()' 'private static bool Recent('))
-$test=$test.Replace('//TICK',(Get-LifecycleCode $c 'internal static void Tick()' 'if (!Playable)'))
+$test=$test.Replace('//TICK',(Get-LifecycleCode $c 'internal static void Tick()' 'if (!Playable && !InEditor)'))
 Add-Type -TypeDefinition $test -CompilerOptions '/nowarn:0649,0414,0169'
 [OrphanFixture.Regression]::Run()

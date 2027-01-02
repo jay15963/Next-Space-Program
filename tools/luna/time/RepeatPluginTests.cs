@@ -79,8 +79,65 @@ namespace Nsp.Time
             seat.Leaving=false;
         }
 
+        private static void SharedClock(string folder)
+        {
+            var h = new ClockPlugin { clock = new UniverseClock(System.IO.Path.Combine(folder, "shared"),100,Now) };
+            var a = Pilot("Host");
+            var b = Pilot("Guest");
+            var ship = Guid.NewGuid();
+            h.OnClientAuthenticated(a);
+            h.OnClientAuthenticated(b);
+            LockSystem.LockQuery.Owners[ship] = a.PlayerName;
+            void Request(ClientStructure client, Guid vesselId, int rate, int reason = 0, bool air = false,
+                         double alarm = double.PositiveInfinity)
+            {
+                var s = h.seats[client];
+                var cmd = new Wire.Command { Session=s.Session, Seq=s.Ack+1, Rate=rate, Revision=h.clock.Revision,
+                    Reason=reason, Alarm=alarm, InAtmosphere=air, Vessel=vesselId };
+                h.OnMessageReceived(client,new TestMessage(Wire.Channel,cmd.Encode()));
+                Require(s.Ack == cmd.Seq, "clock request not acknowledged");
+            }
+            Request(a,ship,0,air:true);
+            Request(b,ship,0);
+            Request(b,ship,4);
+            Require(h.clock.Rate == 4, "spectator cannot request physics warp");
+            Request(b,ship,5);
+            Require(h.clock.Rate == 4, "spectator exceeded pilot's atmospheric limit");
+            Request(a,ship,1);
+            Require(h.clock.Rate == 1, "pilot cannot stop spectator");
+            Request(a,ship,50);
+            Require(h.clock.Rate == 50, "pilot cannot accelerate");
+            Request(b,ship,1);
+            Require(h.clock.Rate == 1 && LockSystem.LockQuery.Owners[ship] == a.PlayerName,
+                "guest cannot stop warp without taking controls");
+            Request(b,ship,1,5);
+            Request(a,Guid.Empty,10);
+            Require(h.clock.Rate == 1, "loading guest marked ready");
+            Request(b,Guid.Empty,0);
+            Request(a,Guid.Empty,10);
+            Require(h.clock.Rate == 10, "ready editor blocked KSC");
+            Request(b,Guid.Empty,1);
+            Require(h.clock.Rate == 1, "editor cannot stop KSC");
+            Request(b,Guid.Empty,100);
+            Require(h.clock.Rate == 100, "guest in editor cannot accelerate");
+            Request(a,Guid.Empty,1);
+            Require(h.clock.Rate == 1, "KSC cannot stop editor");
+            Request(a,Guid.Empty,50);
+            Request(b,Guid.Empty,1,1);
+            Require(h.clock.Rate == 1, "guest alarm did not stop warp");
+            double alarm = h.clock.Ut + 100;
+            Request(b,Guid.Empty,0,alarm:alarm);
+            Request(a,Guid.Empty,10);
+            Require(h.clock.Rate == 10 && h.clock.NextAlarmUt == alarm, "editor alarm missing");
+            h.clock.Tick(Now + 11);
+            Require(h.clock.Rate == 1 && h.clock.LastStopUt == alarm, "missed editor alarm deadline");
+            LockSystem.LockQuery.Owners.Remove(ship);
+            Console.WriteLine("PASS shared warp through plugin: spectator, atmosphere, KSC/editor, loading, 1x and guest alarms");
+        }
+
         public static int Main(string[] args)
         {
+            SharedClock(args[0]);
             var h = new ClockPlugin { clock = new UniverseClock(args[0],100,Now) };
             var a = Pilot("A");
             var b = Pilot("B");

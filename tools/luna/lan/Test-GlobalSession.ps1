@@ -16,7 +16,7 @@ $refs=foreach($f in Get-ChildItem "$Runtime\shared\Microsoft.NETCore.App\6.0.36"
     try { $null=[Reflection.AssemblyName]::GetAssemblyName($f.FullName); '/r:"'+$f.FullName+'"' } catch [BadImageFormatException] {}
 }
 $refs|Set-Content -LiteralPath "$dir\host.rsp" -Encoding utf8BOM
-& $Compiler "@$dir\host.rsp" /nologo /nostdlib+ /target:exe "/out:$dir\Trial.dll" "$PSScriptRoot\GlobalSessionTests.cs" "$PSScriptRoot\QuickWire.cs" "$PSScriptRoot\..\time\Wire.cs" "$PSScriptRoot\..\time\FlightWire.cs"
+& $Compiler "@$dir\host.rsp" /nologo /nostdlib+ /target:exe "/out:$dir\Trial.dll" "$PSScriptRoot\GlobalSessionTests.cs" "$PSScriptRoot\QuickWire.cs" "$PSScriptRoot\..\time\Wire.cs" "$PSScriptRoot\..\time\FlightWire.cs" "$PSScriptRoot\..\editor\WorkshopWire.cs"
 if ($LASTEXITCODE) {throw 'Compilação T10'}
 Set-Content -LiteralPath "$dir\Sandbox.profile" -Value ('B'*64) -Encoding ascii
 $null=New-Item -ItemType File -Path "$dir\T10.fixture"

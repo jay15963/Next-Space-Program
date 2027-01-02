@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Lab=(Resolve-Path -LiteralPath $Lab).ProviderPath
 $Pair=(Resolve-Path -LiteralPath $Pair).ProviderPath
-$version='0.1.0'
+$version='0.1.1'
 $root=Join-Path $Lab "NSP-Sandbox-$version"
 $hostDir="$root\Anfitriao"
 $guestDir="$root\Convidado"
@@ -89,11 +89,17 @@ Se preciso, use -Source com a pasta do KSP limpo em português. O aviso do Luna 
 Com os dois no Radmin, o convidado executa .\Jogar-NSP.ps1 depois que o anfitrião entrar.
 Não use o servidor ou a instalação da rodada anterior.
 
+VAB e SPH mostram uma única nave para todos. Novo e Abrir trocam o projeto de todos.
+Solte a peça e espere a mesma revisão r nos dois PCs. Refaça edições recusadas por conflito.
+Uma atualização pode limpar Desfazer e redefinir a tripulação. Confira os assentos antes do lançamento.
+No painel NSP, ambos podem usar −, 1× e + para controlar o tempo, inclusive como espectadores.
+No editor, os mesmos botões ficam na barra Hangar único.
+
 Só PilotoA usa F5 e F9. Deixem os editores, mantenham 1× e esperem a confirmação de F5.
 Segurar F9 por dois segundos faz todos perderem o progresso posterior ao F5.
 O console reinicia o servidor. Os clientes voltam ao menu e tentam entrar automaticamente.
 Se necessário, use o destino Next Space Program salvo no Luna. Retomem as naves pelo rastreamento.
-Arquivos de projeto do VAB e SPH salvos em cada PC ficam locais.
+F9 recupera o projeto do hangar junto com o universo. Cópias salvas manualmente ficam em cada PC.
 Para encerrar, ambos saem do jogo. Depois o anfitrião usa Ctrl+C no console e espera a gravação.
 "@
     Set-Content -LiteralPath "$folder\LEIA-ME.txt" -Value $notes -Encoding utf8BOM

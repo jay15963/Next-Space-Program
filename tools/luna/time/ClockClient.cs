@@ -176,6 +176,7 @@ namespace LmpClient.Nsp
         internal static bool Receive(ModMsgData data)
         {
 #if NSP_RADMIN_CLIENT
+            if (WorkshopClient.Receive(data)) return true;
             if (QuickClient.Receive(data)) return true;
 #endif
             if (data.ModName == Wire.PairNotice.Channel)
@@ -239,7 +240,7 @@ namespace LmpClient.Nsp
         private static int Rate() => TimeWarp.fetch == null ? 1 :
             Math.Max(1, (int)Math.Round(TimeWarp.fetch.tgt_rate));
 
-        private static void Send(int rate, int reason, double alarm)
+        private static void Send(int rate, int reason, double alarm, bool localWarp = true)
         {
             if (!HasClock || MainSystem.NetworkState != ClientState.Running) return;
             bool heartbeat = rate == 0 && reason == 0;
@@ -260,7 +261,7 @@ namespace LmpClient.Nsp
                 // KSP starts a requested increase before the server can
                 // acknowledge it. Hold the local on-rails clock at no more
                 // than the last confirmed speed while that packet travels.
-                if (rate > frame.Rate && rate >= 5 && UnityEngine.Time.timeScale > 0)
+                if (localWarp && rate > frame.Rate && rate >= 5 && UnityEngine.Time.timeScale > 0)
                 {
                     metered = true;
                     UnityEngine.Time.timeScale = (float)frame.Rate / rate;
@@ -278,6 +279,13 @@ namespace LmpClient.Nsp
 
         private static double Deadline()
         {
+            // The editor can lack the stock alarm scenario. Keep the last
+            // advertised deadline until the actual alarm list is available.
+            if (HighLogic.LoadedScene == GameScenes.EDITOR)
+            {
+                var clock = AlarmClockScenario.Instance;
+                return clock == null || clock.alarms == null ? announced : AlarmBridge.Next(Target);
+            }
             double limit = AlarmBridge.Next(Planetarium.GetUniversalTime());
             var warp = TimeWarp.fetch;
             // setAutoWarp is only the initial request. The stock coroutine
@@ -286,6 +294,51 @@ namespace LmpClient.Nsp
                 warp.warpToUT > Planetarium.GetUniversalTime())
                 limit = Math.Min(limit, warp.warpToUT);
             return limit;
+        }
+
+        // The buttons have a single ladder, including the 2-4x steps so a
+        // participant at KSC can request physics warp for a pilot in air.
+        private static readonly int[] Steps = { 1, 2, 3, 4, 5, 10, 50, 100, 1000, 10000, 100000, 1000000 };
+
+        private static int MenuRate(int current, int step)
+        {
+            if (step == 0) return 1;
+            int i = Array.IndexOf(Steps, current);
+            return i < 0 || step < -1 || step > 1 || i + step < 0 || i + step >= Steps.Length
+                ? current : Steps[i + step];
+        }
+
+        private static bool InEditor => HighLogic.LoadedScene == GameScenes.EDITOR && Now >= loadingUntil &&
+            MainSystem.NetworkState == ClientState.Running;
+
+        internal static void MenuWarp(int step)
+        {
+            if (!HasClock || Paused || lost || (!InEditor && !Playable) ||
+                (PauseMenu.exists && PauseMenu.isOpen)) return;
+            int rate = MenuRate(frame.Rate, step);
+            if (step != 0 && (rate == frame.Rate || pending != 0 || SecondsSinceFrame >= 2 ||
+                InputLockManager.IsLocked(ControlTypes.TIMEWARP))) return;
+            // A stop supersedes even an unacknowledged increase. For any
+            // increase, wait for the server and the usual KSP safety checks.
+            if (rate == 1 && !InEditor) Apply(1);
+            LunaLog.Log($"NSP menu warp request {rate}");
+            Send(rate, 0, Deadline(), false);
+        }
+
+        // Entering the VAB or SPH marks the seat unavailable during loading.
+        // Once ready, keep the same heartbeat as KSC without driving TimeWarp
+        // or the flight systems on the editor scene.
+        private static void TickEditor(double now)
+        {
+            ResetMeter();
+            applied = 1;
+            lastMode = null;
+            double alarm = Deadline();
+            if (!reported || now >= reportAt || sentAtmosphere || Math.Abs(alarm - announced) > .001)
+                Send(0, 0, alarm);
+            double target = Target;
+            if (Planetarium.fetch != null && target > Planetarium.GetUniversalTime() + .05)
+                TimeSyncSystem.Singleton.SetGameTime(target);
         }
 
         internal static void OnRate()
@@ -428,7 +481,7 @@ namespace LmpClient.Nsp
                 dirty = true;
                 reportAt = 0;
             }
-            if (!Playable)
+            if (!Playable && !InEditor)
             {
                 FlightKeys.Reset();
                 ResetMeter();
@@ -443,7 +496,6 @@ namespace LmpClient.Nsp
                 LinkHold.Freeze();
                 if (LinkHold.Active) return;
             }
-            if (!lastMode.HasValue) lastMode = TimeWarp.WarpMode;
             if (unavailable) { unavailable = false; reportAt = 0; dirty = true; }
             if (now - received > 2 || (pending != 0 && now - pendingAt > 2))
             {
@@ -452,13 +504,15 @@ namespace LmpClient.Nsp
                 {
                     lost = true;
                     pending = 0;
-                    Apply(1);
+                    if (!InEditor) Apply(1);
                     Send(1, 3, Deadline());
                     LunaLog.LogWarning("NSP clock unavailable, returning to 1x");
                 }
                 return;
             }
 
+            if (InEditor) { TickEditor(now); return; }
+            if (!lastMode.HasValue) lastMode = TimeWarp.WarpMode;
             if (!reported) Send(0,0,Deadline());
             FlightKeys.Tick(frame);
             FuelTransfer.Tick(frame);

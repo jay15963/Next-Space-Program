@@ -23,7 +23,7 @@ namespace Nsp.Server
             return fingerprint;
         }
 
-        public static string Schedule(int count)
+        public static string Schedule(int count, Action<string> validate = null)
         {
             if (count < 1 || count > 5) throw new InvalidDataException();
             string path=ServerContext.UniverseDirectory;
@@ -31,7 +31,7 @@ namespace Nsp.Server
             string temp=CountPath+"."+Guid.NewGuid().ToString("N");
             File.WriteAllText(temp,count.ToString(CultureInfo.InvariantCulture));
             File.Move(temp, CountPath, true);
-            return GlobalSlots.Schedule(path,Profile());
+            return GlobalSlots.Schedule(path,Profile(),validate);
         }
 
         // First instruction in Main, before CheckUniverse and any cached store.

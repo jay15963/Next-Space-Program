@@ -25,6 +25,12 @@ if ($GlobalSave) {
     $lines+='/r:"'+$ServerPath+'\Nsp.Checkpoint.dll"'
     $lines+='"'+$PSScriptRoot+'\..\lan\QuickWire.cs"'
     $lines+='"'+$PSScriptRoot+'\QuickHost.cs"'
+    foreach($file in 'CareerWire','CareerLedger','CareerHost'){
+        $lines+='"'+$PSScriptRoot+'\..\career\'+$file+'.cs"'
+    }
+    foreach($file in 'FmrsWire','FmrsHost','admission\FmrsAdmission'){
+        $lines+='"'+$PSScriptRoot+'\..\fmrs\'+$file+'.cs"'
+    }
     foreach($file in 'ManeuverWire','ManeuverHost'){
         $lines+='"'+$PSScriptRoot+'\..\maneuver\'+$file+'.cs"'
     }

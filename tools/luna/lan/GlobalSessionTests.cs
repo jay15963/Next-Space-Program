@@ -1,5 +1,8 @@
 using System;
 using P = Nsp.Time.ManeuverWire;
+using F = Nsp.Time.FmrsWire;
+using Nsp.Career;
+using C = Nsp.Career.CareerWire;
 using LmpCommon.Locks;
 using System.Linq;
 using System.Net;
@@ -23,6 +26,7 @@ using W=Nsp.Editor.WorkshopWire;
 internal class GlobalSessionTests
 {
     static ClockPlugin plugin;
+    static bool career;
     static readonly Guid ship = new Guid("aaaaaaaa-eeee-1111-2222-dddddddddddd");
     static string root => ServerContext.UniverseDirectory;
     static void Check(bool b,string label) { if (!b) throw new Exception(label); }
@@ -165,16 +169,134 @@ internal class GlobalSessionTests
         Console.WriteLine("PASS T03 maneuver control and handoff");
     }
 
+    static void Fmrs(ClientStructure c,byte op,long t,byte expected)
+    {
+        long id=Frame(c).Session;
+        var old=c.SendMessageQueue.Count;
+        Send(c,F.Channel,F.Encode(op,id,t));
+        var msg=c.SendMessageQueue.Skip(old).Select(m=>m.Data).OfType<ModMsgData>().Single(m=>m.ModName==F.Channel);
+        Check(F.TryRead(msg.Data,msg.NumBytes,out var command,out var session,out var token) &&
+            session==id && token==t && command==expected,"FMRS "+op+" expected "+expected+" got "+msg.Data[0]);
+    }
+
+    static void Solo(ClientStructure a)
+    {
+        var handler=typeof(Server.Plugin.LmpPlugin).Assembly.GetType("Server.Plugin.LmpPluginHandler");
+        var plugins=(System.Collections.IList)handler.GetProperty("LoadedPlugins",
+            BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
+        plugins.Add(plugin);
+        GeneralSettings.SettingsStore.ModControl=false;
+        GeneralSettings.SettingsStore.MaxPlayers=5;
+        // Pause the guest exactly between plugin approval and the native handshake reader.
+        var pending=TrialPeers.Connect(15703);
+        var attempt=TrialPeers.Request("PilotoB");
+        plugin.OnMessageReceived(pending,attempt);
+        Check(!attempt.Handled,"unexpected refusal");
+        Fmrs(a,F.Reserve,1,F.Refused);
+        ClientConnectionHandler.DisconnectClient(pending);
+        Fmrs(a,F.Reserve,1,F.Refused);
+        int n=a.SendMessageQueue.Count;
+        Send(a,F.Channel,F.Encode(F.Reserve,Frame(a).Session-1,1));
+        Send(a,F.Channel,new byte[16]);
+        Send(a,F.Channel,F.Encode(F.Active,Frame(a).Session,1));
+        Check(n==a.SendMessageQueue.Count,"FMRS stale session, truncated or server-only op");
+        Fmrs(a,F.Reserve,2,F.Reserved);
+        Fmrs(a,F.Reserve,2,F.Reserved);
+        Say(a,QuickWire.Save,1); Expect(a,QuickWire.Busy,1);
+        Fmrs(a,F.Release,2,F.Released);
+        Fmrs(a,F.Reserve,2,F.Refused);
+        Fmrs(a,F.Reserve,3,F.Reserved);
+        var expiry=typeof(ClockPlugin).GetField("fmrsExpiry",BindingFlags.Instance|BindingFlags.NonPublic);
+        expiry.SetValue(plugin,-1d);
+        Fmrs(a,F.Start,3,F.Refused);
+        Fmrs(a,F.Reserve,4,F.Reserved);
+        Fmrs(a,F.Start,4,F.Active);
+        var denied=TrialPeers.Connect(15703);
+        TrialPeers.Send(denied,"PilotoB");
+        Check(!denied.Authenticated && denied.DisconnectClient && denied.SendMessageQueue.IsEmpty &&
+            Frame(a).Players==1,"active recovery leaked join");
+        expiry.SetValue(plugin,-1d);
+        Fmrs(a,F.Start,4,F.Active);
+        Fmrs(a,F.Release,2,F.Refused);
+        Say(a,QuickWire.Load,2); Expect(a,QuickWire.Busy,2);
+        if (career) Transfer(a,"B",10,0,C.Busy);
+        Fmrs(a,F.Release,4,F.Released);
+        Fmrs(a,F.Start,4,F.Refused);
+        Check(!denied.Authenticated && !ServerContext.Clients.ContainsKey(denied.Endpoint),"automatic retry");
+        Console.WriteLine("PASS T11 pending handshake wins, active recovery refuses guest before admission");
+        Console.WriteLine("PASS T11 solo, stale, replay, reservation expiry, active lock, F5/F9");
+    }
+
+    static C Balance(ClientStructure c)
+    {
+        var d=c.SendMessageQueue.Select(m=>m.Data).OfType<ModMsgData>().Last(m=>m.ModName==C.Channel);
+        var balance=C.Read(d.Data,d.NumBytes);
+        Check(balance!=null && balance.Session==Frame(c).Session,"wrong balance session");
+        return balance;
+    }
+
+    static C Transfer(ClientStructure c,string dest,decimal funds,decimal science,byte result,
+        Guid? id=null,Guid? generation=null,int? revision=null)
+    {
+        var account=Balance(c);
+        var request=new C { Op=C.Transfer, Session=account.Session, Id=id??Guid.NewGuid(),
+            Generation=generation??account.Generation, Revision=revision??account.Revision,
+            Agency=dest, Funds=funds, Science=science };
+        int count=c.SendMessageQueue.Count;
+        Send(c,C.Channel,request.Encode());
+        var response=Balance(c);
+        Check(c.SendMessageQueue.Count>count && response.Id==request.Id && response.Op==result,
+            "transfer expected "+result+" got "+response.Op);
+        return response;
+    }
+
+    static void Accounts(bool save,ClientStructure a,ClientStructure b)
+    {
+        string old=Path.Combine(AppContext.BaseDirectory,"ledger-generation");
+        Check(Balance(a).Agency=="A" && Balance(b).Agency=="B","wrong agency");
+        if(save)
+        {
+            var initial=Balance(a);
+            var n=a.SendMessageQueue.Count;
+            Send(a,C.Channel,initial.Encode());
+            Send(a,C.Channel,new byte[9]);
+            Check(a.SendMessageQueue.Count==n,"accepted balance from client");
+            Transfer(b,"A",1,0,C.Refused);
+            Transfer(a,"A",1,1,C.Refused);
+            Transfer(a,"B",125,10,C.Applied,ship);
+            Transfer(b,"A",1,0,C.Refused,revision:0);
+            Transfer(a,"B",125,11,C.Refused,ship);
+            File.WriteAllText(old,initial.Generation.ToString());
+        }
+        else
+        {
+            var previous=Guid.Parse(File.ReadAllText(old));
+            Check(Balance(a).Generation!=previous,"career generation retained");
+            Transfer(a,"B",1,1,C.Refused,generation:previous);
+        }
+        var receipt=Transfer(a,"B",125,10,C.Duplicate,ship,revision:0);
+        Check(receipt.Funds==375 && Balance(b).Funds==125 && receipt.Science==40 &&
+            Balance(b).Science==10 && receipt.Revision==1,"career not restored");
+        Console.WriteLine("PASS T06 agency identity, stale requests, transfers, replay "+(save ? "before F5" : "after F9"));
+    }
+
     static void Main(string[] args)
     {
         string dir=AppContext.BaseDirectory;
         Check(File.Exists(Path.Combine(dir,"T10.fixture")),"scratch only");
-        bool save=args.Single()=="save";
+        bool save=args[0]=="save";
+        career=args[1]=="career";
         ConnectionSettings.SettingsStore.ListenAddress="127.0.0.1";
         TimeContext.StartTime=DateTime.UtcNow;
         GlobalBoot.Prepare();
         if(save) foreach(var sub in new[]{"Vessels","Scenarios","Kerbals","Crafts"}) Directory.CreateDirectory(Path.Combine(root,sub));
         string crew=Path.Combine(root,"Kerbals","Test.txt"), old=Path.Combine(dir,"old");
+        if (save && career)
+        {
+            using var seed=CareerLedger.Create(root,
+                new Agency("A",new[]{"PilotoA"},500,50,new[]{"start"}),
+                new Agency("B",new[]{"PilotoB"},0,0,new[]{"start"}));
+        }
         plugin=new ClockPlugin(); plugin.OnServerStart();
         var a=Peer("PilotoA",15701);
         Join(a);
@@ -188,7 +310,30 @@ internal class GlobalSessionTests
             Send(a,QuickWire.Channel,QuickWire.Encode(QuickWire.Load,long.Parse(before[0]),199));
             Check(!a.SendMessageQueue.Any(m=>m.Data is ModMsgData d && d.ModName==QuickWire.Channel),"old session accepted");
         }
-        var b=Peer("PilotoB",15702); Join(b); plugin.OnUpdate();
+        if (save) Solo(a);
+        else Fmrs(a,F.Reserve,1,F.Refused);
+        var b=save ? TrialPeers.Connect(15703) : Peer("PilotoB",15702);
+        if(save)
+        {
+            TrialPeers.Send(b,"PilotoB");
+            Check(b.Authenticated && Frame(b).Players==2,"manual rejoin failed");
+            Console.WriteLine("PASS T11 manual rejoin after release");
+        }
+        Join(b); plugin.OnUpdate();
+        Fmrs(a,F.Reserve,5,F.Refused);
+        Fmrs(b,F.Reserve,1,F.Refused);
+        if (career) Accounts(save,a,b);
+        else
+        {
+            var mock=new C { Op=C.Transfer, Session=Frame(a).Session, Id=ship,
+                Generation=Guid.NewGuid(), Agency="B", Funds=10 };
+            Send(a,C.Channel,mock.Encode());
+            Check(!File.Exists(Path.Combine(root,CareerLedger.FileName)) &&
+                !a.SendMessageQueue.Concat(b.SendMessageQueue).Any(m=>m.Data is ModMsgData d &&
+                d.ModName==C.Channel),"unexpected economy in sandbox");
+            Console.WriteLine("PASS T06 Sandbox without ledger or balance "+(save?"before F5":"after F9"));
+        }
+        Console.WriteLine("PASS T11 co-op reservations refused");
         var x=new Editor(a); var y=new Editor(b);
         CheckPlans(a,b,save);
         if(!save)
@@ -209,10 +354,16 @@ internal class GlobalSessionTests
         Say(a,QuickWire.Save,3); Say(b,QuickWire.Refuse,3); Expect(a,QuickWire.Failed,3);
         Say(a,QuickWire.Load,4); Say(a,QuickWire.Ready,4); Say(b,QuickWire.Ready,4); Expect(a,QuickWire.Failed,4);
         Say(a,QuickWire.Save,5); Expect(b,QuickWire.PrepareSave,5);
+        if (career) Transfer(b,"A",10,0,C.Busy);
         Say(a,QuickWire.Ready,5); Say(a,QuickWire.Ready,5); Say(b,QuickWire.Ready,4);
         Expect(a,QuickWire.PrepareSave,5);
         Say(b,QuickWire.Ready,5); Expect(a,QuickWire.Saved,5); Expect(b,QuickWire.Saved,5);
         File.WriteAllLines(old,new[]{Frame(a).Session.ToString(),Frame(a).Ut.ToString("R")});
+        if (career)
+        {
+            Transfer(b,"A",100,5,C.Applied);
+            Check(Transfer(a,"B",125,10,C.Duplicate,ship).Funds==475,"reply used historical balance");
+        }
         y.Enter(9); y.Read(0,5,Design(12,21));
         y.Edit(1,5,Design(12,22)); y.Read(1,6,Design(12,22));
         x.Enter(2); x.Read(0,6,Design(12,22));

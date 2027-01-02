@@ -157,13 +157,14 @@ namespace Nsp.Server
             return id;
         }
 
-        public static string Schedule(string universe, string profile)
+        public static string Schedule(string universe, string profile, Action<string> validate = null)
         {
             string root = Root(universe);
             using var guard = Enter(root);
             Require(!HasPending(universe) && Exists(universe, true));
             var slot = Read(Path.Combine(root, "current.txt"), 2);
-            Verify(root, slot, profile);
+            var source = Verify(root, slot, profile);
+            validate?.Invoke(source);
             Publish(Path.Combine(root, "pending.txt"), string.Join("|", slot) + "|" + NewId());
             return slot[0];
         }

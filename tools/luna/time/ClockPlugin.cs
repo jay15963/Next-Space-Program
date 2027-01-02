@@ -104,13 +104,25 @@ namespace Nsp.Time
                 seats.Clear();
                 ClearExitGuards();
 #if NSP_GLOBAL
+                ClearFmrs();
+                ResetFmrsHandshakes();
                 workshop=null;
                 ResetManeuvers();
 #endif
                 keyFloor = 0;
-                try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
+                try
+                {
+#if NSP_GLOBAL
+                    StartCareer();
+#endif
+                    clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now);
+                }
                 catch (Exception ex)
                 {
+#if NSP_GLOBAL
+                    career?.Dispose();
+                    career=null;
+#endif
                     Log($"clock startup failed: {ex.GetType().Name}");
                     ServerContext.Shutdown("NSP clock unavailable");
                     return;
@@ -138,6 +150,10 @@ namespace Nsp.Time
                     ClearEmergency();
                     seats.Clear();
                     clock = null;
+#if NSP_GLOBAL
+                    career?.Dispose();
+                    career=null;
+#endif
                 }
             }
         }
@@ -146,10 +162,16 @@ namespace Nsp.Time
         {
             lock (gate)
             {
+#if NSP_GLOBAL
+                FinishFmrsHandshake(client);
+#endif
                 if (clock == null || seats.ContainsKey(client)) return;
                 CheckTimeout(Now);
                 var seat = new Seat { Session = ++session, LastSeen = Now,
                     Connection = client, JoinedDuring = clock.EmergencyId };
+#if NSP_GLOBAL
+                seat.Actor=client.PlayerName;
+#endif
                 seats.Add(client, seat);
                 double joinAt = Now;
                 clock.Join(seat.Key, joinAt);
@@ -170,6 +192,10 @@ namespace Nsp.Time
             {
                 // Luna compares connections by endpoint. A late departure
                 // must not evict the replacement connection at that endpoint.
+#if NSP_GLOBAL
+                FinishFmrsHandshake(client);
+                if (fmrsOwner != null && ReferenceEquals(fmrsOwner.Connection,client)) ClearFmrs();
+#endif
                 if (clock == null || !seats.TryGetValue(client, out var seat) ||
                     !ReferenceEquals(seat.Connection, client)) return;
                 // The transport can disappear after a watchdog pause but
@@ -232,6 +258,7 @@ namespace Nsp.Time
         public override void OnMessageReceived(ClientStructure client, IClientMessageBase message)
         {
 #if NSP_GLOBAL
+            if (HandleFmrsHandshake(client,message) || FmrsMessage(client,message) || CareerMessage(client,message)) return;
             if (QuickMessage(client,message) || WorkshopMessage(client,message) || ManeuverMessage(client,message)) return;
 #endif
             bool reject = false;
@@ -299,6 +326,9 @@ namespace Nsp.Time
                     return;
                 }
                 seat.Linked = true;
+#if NSP_GLOBAL
+                if (link) Balance(seat);
+#endif
                 seat.LastSeen = now;
                 seat.Ready = c.Reason != 5;
                 bool proofChanged = ObservePaused(seat,c,now);

@@ -62,6 +62,13 @@ internal static class GlobalSlotsTests
         Interrupt(fault => GlobalSlots.Save(live, Profile, fault), "before-publish");
         Check(File.ReadAllText(pointer) == first && File.ReadAllText(savedHull) == "one");
         Reject(() => GlobalSlots.Schedule(live, "wrong"));
+        bool checkedSlot=false;
+        Reject(() => GlobalSlots.Schedule(live, Profile, source =>
+        {
+            checkedSlot=File.Exists(Path.Combine(source,"Vessels","A.txt")) && source!=live;
+            throw new InvalidDataException("different campaign");
+        }));
+        Check(checkedSlot && !GlobalSlots.HasPending(live));
         File.WriteAllText(pointer, "../outside|" + new string('X', 64));
         Reject(() => GlobalSlots.Schedule(live, Profile));
         File.WriteAllText(pointer, first);

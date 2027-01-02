@@ -13,8 +13,8 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
         'MainSystem.cs' {
             # Also runs between sessions, when WarpSystem has been disposed.
             @{
-                'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();`n                LmpClient.Nsp.ManeuverClient.Tick();"
-                'WindowsHandler.OnGui();' = "WindowsHandler.OnGui();`n            LmpClient.Nsp.WorkshopClient.Draw();"
+                'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.CareerClient.Tick();`n                LmpClient.Nsp.FmrsClient.Tick();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();`n                LmpClient.Nsp.ManeuverClient.Tick();"
+                'WindowsHandler.OnGui();' = "WindowsHandler.OnGui();`n            LmpClient.Nsp.WorkshopClient.Draw();`n            LmpClient.Nsp.CareerClient.Draw();"
             }
         }
         'LunaNetworkTime.cs' {
@@ -40,6 +40,12 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
             $start='            if (MainSystem.NetworkState > ClientState.Disconnected || endpoints == null || endpoints.Length == 0)'+"`n                return;"
             @{ $start = @'
             if (MainSystem.NetworkState > ClientState.Disconnected) return;
+            if (!LmpClient.Nsp.FmrsClient.ConnectionReady())
+            {
+                MainSystem.Singleton.Status = "NSP bloqueou a conexão. Verifique a versão do FMRS e a recuperação anterior.";
+                LunaLog.LogError(MainSystem.Singleton.Status);
+                return;
+            }
             if (!LmpClient.Systems.SettingsSys.SettingsSystem.CurrentSettings.DisclaimerAccepted ||
                 !LmpClient.Nsp.LanTarget.Allowed(NetworkMain.Config.LocalAddress, endpoints))
             {

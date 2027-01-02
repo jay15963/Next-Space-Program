@@ -85,7 +85,7 @@ namespace Nsp.Time
                     if (!IsHost(client)) { Reply(s,QuickWire.Denied,token); return true; }
                     if (token <= s.LastGlobal) return true;
                     s.LastGlobal=token;
-                    if (quick != null || returning > 0 || !Ready(Now) ||
+                    if (FmrsAdmissionBlocked || quick != null || returning > 0 || !Ready(Now) ||
                         (op == QuickWire.Save && clock.Rate != 1) ||
                         seats.Values.Any(m=>!m.Linked || !m.Connection.Authenticated))
                     { Reply(s,QuickWire.Busy,token); return true; }
@@ -107,7 +107,7 @@ namespace Nsp.Time
                     {
                         if (typeof(global::Server.MainServer).GetMethod("Exit",BindingFlags.Static|BindingFlags.NonPublic)==null)
                             throw new MissingMethodException("Luna Exit");
-                        GlobalBoot.Schedule(seats.Count);
+                        GlobalBoot.Schedule(seats.Count,VerifyCampaign);
                         quickClosing=true;
                         // The supervisor only restarts for this exit code AND a new, validated pending slot.
                         new Thread(StopForReload) { IsBackground=true, Name="NSP F9" }.Start();
@@ -119,6 +119,7 @@ namespace Nsp.Time
                             throw new InvalidOperationException("structural change or warp");
                         clock.Flush(Now);
                         Publish(Now);
+                        VerifyCareer();
                         SaveUniverse();
                         Log($"F5 confirmed UT={clock.Ut:R} players={seats.Count}");
                         FinishQuick(QuickWire.Saved);

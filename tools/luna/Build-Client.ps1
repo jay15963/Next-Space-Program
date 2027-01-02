@@ -167,6 +167,12 @@ if ($Radmin) {
     $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickWire.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickClient.cs'
+    foreach($file in 'CareerWire','CareerClient') {
+        $files+=Join-Path $PSScriptRoot "career\$file.cs"
+    }
+    foreach($file in 'FmrsWire','FmrsClient','client\FmrsHooks','client\FmrsJourney') {
+        $files+=Join-Path $PSScriptRoot "fmrs\$file.cs"
+    }
     foreach($file in 'ManeuverWire','ManeuverClient') {
         $files+=Join-Path $PSScriptRoot "maneuver\$file.cs"
     }

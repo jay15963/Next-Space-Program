@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Lab=(Resolve-Path -LiteralPath $Lab).ProviderPath
 $Pair=(Resolve-Path -LiteralPath $Pair).ProviderPath
-$version='0.1.2'
+$version='0.2.0-dev'
 $root=Join-Path $Lab "NSP-Sandbox-$version"
 $hostDir="$root\Anfitriao"
 $guestDir="$root\Convidado"

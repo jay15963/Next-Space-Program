@@ -177,7 +177,7 @@ namespace LmpClient.Nsp
         {
 #if NSP_RADMIN_CLIENT
             if (WorkshopClient.Receive(data) || ManeuverClient.Receive(data)) return true;
-            if (QuickClient.Receive(data)) return true;
+            if (CareerClient.Receive(data) || FmrsClient.Receive(data) || QuickClient.Receive(data)) return true;
 #endif
             if (data.ModName == Wire.PairNotice.Channel)
             {

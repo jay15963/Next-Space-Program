@@ -1,6 +1,8 @@
 # Estado do projeto
 
-Para preparar uma partida, usar a tag `v0.1.2` e a revisão `f69431d` conforme o [guia de abertura](tests/sandbox-dupla.md). A dupla escolheu a versão padrão. As alterações das fases 7 a 9 começam em `dev/fases-7-9` e ficam separadas da instalação de jogo.
+Para preparar uma partida, usar a tag `v0.1.2` e a revisão `f69431d` conforme o [guia de abertura](tests/sandbox-dupla.md). A dupla escolheu a versão padrão. As alterações das fases 7 a 9 estão em `dev/fases-7-9` e ficam separadas da instalação de jogo.
+
+**Desenvolvimento experimental** • [Primeira rodada dos itens 7 a 9](tests/fases-7-9.md). O servidor controla a exclusividade do FMRS. O salto continua bloqueado em rede até existir uma cópia isolada com retorno seguro. O painel de transferências e a restauração dos saldos foram testados com simulações. O inventário da Lite é de leitura. Próxima prioridade em T11 é validar a devolução do estágio sem retroceder o restante do universo.
 
 **Sandbox v0.1.2 • padrão para jogar até nova escolha explícita** • A dupla testou a 0.1.1 no Radmin. A [rodada seguinte](tests/dupla-012.md) inclui a escolha do modo de construção, cursores, prévia de movimento, câmera local, manobras por nave, foco de espectadores, alvo, embarque e contato das portas. Os testes de código e de servidor simulado passaram. Ainda falta comprovar a experiência em dois PCs, sobretudo a aproximação final. O último registro do voo anterior perdeu uma porta sem registrar a causa. Manter as cópias antigas separadas.
 

@@ -75,11 +75,11 @@ Invoke-Step 'host' '& $v.Script -Source $v.Source -Output $v.Out -Config $v.Conf
     Script = Join-Path $luna 'lab/New-LabHost.ps1'; Source = $ServerRelease; Out = $hostPath; Config = $config
     Checkpoint = Join-Path $luna 'lab/VesselCheckpoint.cs'; Runtime = $Runtime; Cecil = $cecil; Compiler = $Compiler }
 $server = Join-Path $hostPath 'Server.dll'
-Assert-Hash $server '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830'
+Assert-Hash $server '398292B2FBCAC8D4952245FB0486B762B90AAFE38285B00F1AB196C09BAF6152'
 $ordered = Join-Path $Output 'Server-ordered.dll'
 Invoke-Step 'ordered' '. $v.Script; $null = Add-OrderedWriters $v.Source $v.Out $v.Cecil' @{
     Script = Join-Path $luna 'lab/Add-OrderedWriters.ps1'; Source = $server; Out = $ordered; Cecil = $cecil }
-Assert-Hash $ordered '4954A3166D2F114D53F88F512DA45390B143597B89CB8D5295E4379BCFF27614'
+Assert-Hash $ordered '79C7236984FA4A74875CA57AF4133C3D9B15C056D3F2B98CC3E817197AFC9189'
 Move-Item -LiteralPath $ordered -Destination $server -Force
 
 $old = Join-Path $Output 'host-old'

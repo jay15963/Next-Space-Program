@@ -1,5 +1,7 @@
 # T11 • Recuperação solo com o FMRS
 
+> Este relatório registra a primeira prova, com a rede simulada. Consulte o [voo com o Luna conectado e a correção do inventário](fmrs-conectado.md) para os resultados posteriores.
+
 Implementação experimental de [R35](../specs/01-regras.md) para o Sandbox em `dev/fases-7-9`. As partidas da dupla continuam na [versão estável 0.1.2](sandbox-dupla.md). Não usar um save da dupla para validar esta versão.
 
 ## Como recuperar um estágio

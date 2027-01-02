@@ -68,6 +68,7 @@ foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetSha
 }
 $lines += '"' + $PSScriptRoot + '\..\crew\CrewPublication.cs"'
 $lines += '"' + $PSScriptRoot + '\..\crew\CrewJournal.cs"'
+$lines += '"' + $PSScriptRoot + '\..\crew\InventoryPublication.cs"'
 if ($GlobalSave) {
     $lines += '"' + $PSScriptRoot + '\GlobalSlots.cs"'
     $lines += '"' + $PSScriptRoot + '\GlobalBoot.cs"'
@@ -210,6 +211,23 @@ $ops.Insert($index,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]
 $ops.Insert(($index+1),[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
 $ops.Insert(($index+2),[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$hostModule.Import($afterCouple)))
 
+# Kerbals and vessel cargo share the same publication monitor, including
+# roster sync. Consume inventory messages before stock write and relay.
+$roster = $hostModule.GetType('Server.Message.KerbalMsgReader').Methods | Where-Object Name -eq HandleMessage
+$ops = $roster.Body.Instructions
+$hook = $bridge.Module.GetType('Nsp.Server.InventoryPublication').Methods | Where-Object Name -eq Handle
+if ($ops[2].OpCode.Name -ne 'isinst' -or $ops[2].Operand.FullName -ne 'LmpCommon.Message.Data.Kerbal.KerbalBaseMsgData' -or
+    $ops[3].OpCode.Name -ne 'stloc.0' -or $ops[4].OpCode.Name -ne 'ldloc.0' -or
+    $hook.FullName -ne 'System.Boolean Nsp.Server.InventoryPublication::Handle(System.Object,System.Object)') {
+    throw 'Unexpected Kerbal reader or inventory callback'
+}
+$continue = $ops[4]
+$ops.Insert(4,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldarg_1))
+$ops.Insert(5,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ldloc_0))
+$ops.Insert(6,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$hostModule.Import($hook)))
+$ops.Insert(7,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Brfalse,$continue))
+$ops.Insert(8,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Ret))
+
 # The dictionary swap requires all structural writers to use BackupLock,
 # including the basic host. The ordered profile adds the other eight writers.
 . "$PSScriptRoot\Add-OrderedWriters.ps1"
@@ -221,6 +239,7 @@ if (!$gate.IsPrivate -or !$gate.IsStatic -or !$gate.IsInitOnly -or $backup[1].Op
 }
 $gate.IsAssembly = $true
 $raw = $updater.Methods | Where-Object Name -eq RawConfigNodeInsertOrUpdate
+Add-LabWriterGuard $roster $gate $backup[7].Operand $backup[$backup.Count-3].Operand
 foreach ($method in $raw,$remove,$handle) {
     if ($method -ne $handle) { Set-LabInlineWriter $method }
     Add-LabWriterGuard $method $gate $backup[7].Operand $backup[$backup.Count-3].Operand

@@ -72,7 +72,8 @@ function Add-OrderedWriters {
     if (Test-Path -LiteralPath $dst) { throw 'Choose a new file outside the source' }
     $inputBytes = [IO.File]::ReadAllBytes($src)
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputBytes))
-    $structural = $hash -eq '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830'
+    $structural = $hash -in '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830',
+        '398292B2FBCAC8D4952245FB0486B762B90AAFE38285B00F1AB196C09BAF6152'
     if (!$structural -and $hash -ne '81FFC89F666E6377548D7EDEB27801A03A66BA8CF896272A940416BD1950071C') {
         throw 'Expected the pinned, loopback-only New-LabHost assembly'
     }

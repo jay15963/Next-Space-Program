@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using Server.Context;
+using LmpCommon.Message.Data.Kerbal;
 using Store = Server.System.VesselStoreSystem;
 
 namespace Nsp.Server
@@ -19,6 +20,8 @@ namespace Nsp.Server
         {
             public Dictionary<Guid,string> Vessels { get; set; }
             public Dictionary<Guid,double> Times { get; set; }
+            public string CrewName { get; set; }
+            public byte[] Inventory { get; set; }
         }
 
         internal static Dictionary<Guid,double> LoadTimes()
@@ -33,13 +36,14 @@ namespace Nsp.Server
             return times;
         }
 
-        internal static void Save(Dictionary<Guid,string> edits,Dictionary<Guid,double> times)
+        internal static void Save(Dictionary<Guid,string> edits,Dictionary<Guid,double> times,KerbalInfo crew=null)
         {
             Validate(edits);
             var temp = PathName+".tmp";
             using (var stream = new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
             {
-                JsonSerializer.Serialize(stream,new Record { Vessels=edits, Times=times });
+                JsonSerializer.Serialize(stream,new Record { Vessels=edits, Times=times,
+                    CrewName=crew?.KerbalName, Inventory=crew?.KerbalData });
                 stream.Flush(true);
             }
             // Do not overwrite an unfinished transaction after an I/O failure.
@@ -68,7 +72,7 @@ namespace Nsp.Server
             Record record;
             using (var stream = File.OpenRead(PathName))
             {
-                if (stream.Length > 12L*VesselCheckpoint.MaxRecord + 1024)
+                if (stream.Length > 14L*VesselCheckpoint.MaxRecord + 1024)
                     throw new InvalidDataException("Oversized crew transaction");
                 record = JsonSerializer.Deserialize<Record>(stream);
             }
@@ -76,6 +80,13 @@ namespace Nsp.Server
             Validate(edits);
             if (record.Times == null || record.Times.Count != edits.Count)
                 throw new InvalidDataException("Invalid crew timestamps");
+            string kerbal=null;
+            if (record.CrewName!=null || record.Inventory!=null)
+            {
+                if (!InventoryPublication.ValidRecord(record.CrewName,record.Inventory))
+                    throw new InvalidDataException("Invalid crew inventory");
+                kerbal=InventoryPublication.PathFor(record.CrewName);
+            }
             var times = LoadTimes();
             foreach (var id in edits.Keys)
             {
@@ -92,6 +103,13 @@ namespace Nsp.Server
                     File.WriteAllText(file+".crew",entry.Value);
                     File.Move(file+".crew",file,true);
                 }
+            }
+            // A single redo record covers both replacements. If interrupted
+            // before deletion, replay both before making the roster visible.
+            if (kerbal!=null)
+            {
+                File.WriteAllBytes(kerbal+".crew",record.Inventory);
+                File.Move(kerbal+".crew",kerbal,true);
             }
             File.WriteAllText(TimesFile+".tmp",JsonSerializer.Serialize(times));
             File.Move(TimesFile+".tmp",TimesFile,true);

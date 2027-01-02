@@ -1,4 +1,4 @@
-#if NSP_LOCAL_FMRS
+#if NSP_LOCAL_FMRS || NSP_CONNECTED_FMRS
 using System;
 using System.Linq;
 using System.IO;
@@ -12,7 +12,10 @@ public class T11LocalPilot : MonoBehaviour {
     string dir;
     string craft;
     const string SaveName="T11Solo";
-    bool made, launched, flying, orbitReady, landedReady, final, recover, failed;
+    bool connected, made, launched, flying, orbitReady, landedReady, final, recover, failed;
+    Func<bool> soloReady;
+    Func<Guid,bool> own;
+    double launchUt;
     double nextSample, stableOrbit, stableLand, stableReturn;
     Guid mainId, boosterId;
     GameScenes prior;
@@ -40,13 +43,27 @@ public class T11LocalPilot : MonoBehaviour {
         DontDestroyOnLoad(gameObject);
         Application.runInBackground=true;
         craft=Path.Combine(dir,"NSP-Ascend.craft");
-        Log("INIT "+dir);
-        if(!File.Exists(craft) || Directory.Exists(Path.Combine(dir,"saves",SaveName)) ||
+        connected=File.Exists(Path.Combine(dir,"t11-connected.flag"));
+        Log("INIT "+dir+" connected="+connected);
+        if(!File.Exists(craft) || (!connected && Directory.Exists(Path.Combine(dir,"saves",SaveName))) ||
            new[]{"orbit","landed","return"}.Any(k=>File.Exists(Path.Combine(dir,"t11-"+k+".flag")))){
             failed=true;Log("BLOCK non-fresh scratch or craft missing"); return;
         }
         prior=HighLogic.LoadedScene;
         lastBeat=Time.realtimeSinceStartup;
+    }
+    // Bind only in the connected fixture. The local probe builds without Luna.
+    bool CanLaunch(){
+        if(soloReady==null){
+            var luna=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetType("LmpClient.MainSystem")!=null);
+            const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var grant=luna.GetType("LmpClient.Nsp.FmrsClient",true).GetProperty("CanRequest",flags).GetGetMethod(true);
+            var control=luna.GetType("LmpClient.Nsp.FlightChannel",true).GetMethod("Own",flags);
+            soloReady=(Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>),grant);
+            own=(Func<Guid,bool>)Delegate.CreateDelegate(typeof(Func<Guid,bool>),control);
+        }
+        return soloReady();
     }
     void Update(){
         if(failed||final)return;
@@ -60,7 +77,7 @@ public class T11LocalPilot : MonoBehaviour {
                 Log(F($"STATUS {scene} level={Time.timeSinceLevelLoad:F2} scale={Time.timeScale:F3} flag={made}/{launched}/{flying}/{orbitReady}/{recover}/{landedReady}"));
                 lastBeat=Time.realtimeSinceStartup;
             }
-            if(!made && scene==GameScenes.MAINMENU && Time.timeSinceLevelLoad>=4 && !HighLogic.LoadedSceneIsFlight){
+            if(!connected && !made && scene==GameScenes.MAINMENU && Time.timeSinceLevelLoad>=4 && !HighLogic.LoadedSceneIsFlight){
                 made=true;
                 Log("CREATE");
                 HighLogic.CurrentGame=GamePersistence.CreateNewGame(SaveName,Game.Modes.SANDBOX,
@@ -70,8 +87,14 @@ public class T11LocalPilot : MonoBehaviour {
                 HighLogic.CurrentGame.Start();
                 return;
             }
-            if(!made || HighLogic.SaveFolder!=SaveName)return;
+            if(connected && !made && scene==GameScenes.SPACECENTER && HighLogic.SaveFolder=="LunaMultiplayer" &&
+                HighLogic.CurrentGame!=null && HighLogic.CurrentGame.Mode==Game.Modes.SANDBOX && CanLaunch()){
+                made=true;
+                Log("CONNECTED solo ready");
+            }
+            if(!made || HighLogic.SaveFolder!=(connected?"LunaMultiplayer":SaveName))return;
             if(!launched && scene==GameScenes.SPACECENTER && Time.timeSinceLevelLoad>5){
+                if(connected && !CanLaunch())return;
                 launched=true;Log("LAUNCH");
                 FlightDriver.StartWithNewLaunch(craft,"Squad/Flags/default","LaunchPad",new VesselCrewManifest());
                 return;
@@ -89,6 +112,9 @@ public class T11LocalPilot : MonoBehaviour {
             }
             if(!flying){
                 if(count!=17 || Time.timeSinceLevelLoad<5 || v.situation!=Vessel.Situations.PRELAUNCH)return;
+                if(connected && (!CanLaunch() || !own(v.id)))return;
+                launchUt=ut;
+                stageAt=launchUt-2;
                 mainId=v.id; flying=true; ascend=true; Log("GO "+Id(v));
             }
             if(!orbitReady && v.id==mainId && (count==17 || count==5)){
@@ -99,6 +125,7 @@ public class T11LocalPilot : MonoBehaviour {
                     if(stableOrbit==0)stableOrbit=ut;
                     if(ut-stableOrbit>=1.6){
                         orbitReady=true; ascend=false;
+                        Log(F($"ORBIT READY ut={ut:F3} elapsed={ut-launchUt:F3}"));
                         Signal("orbit",mainId);
                     }
                 } else stableOrbit=0;

@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$Runtime,
     [string]$Output = [IO.Path]::GetTempPath(),
     [switch]$RequireConservation,
+    [switch]$Extended,
     [string]$Compiler = (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe')
 )
 $ErrorActionPreference='Stop'
@@ -29,7 +30,12 @@ $null=New-Item -ItemType File -Path "$trial\NSP-HookTest.flag"
 $issues=@()
 Push-Location -LiteralPath $trial
 try {
-    foreach($case in 'normal','personal-only','hold-only','replay-personal','older-cargo','replay-cargo'){
+    $cases=@('normal','personal-only','hold-only','replay-personal','older-cargo','replay-cargo')
+    if($Extended) {
+        $cases+='reverse','cancel','reconnect','eva-PHS','eva-PSH','eva-HSP','eva-HPS','eva-SHP','eva-SPH',
+            'eva-SP','eva-PH','eva-HS','seed','redo','mismatch'
+    }
+    foreach($case in $cases){
         & "$Runtime\dotnet.exe" exec --runtimeconfig "$trial\Server.runtimeconfig.json" --depsfile "$trial\Server.deps.json" "$trial\InventoryProbe.dll" $case 2>&1 |
             Tee-Object -FilePath "$trial\$case.log" | Select-String -Pattern '^T05 (?!init-)' | ForEach-Object Line
         if ($LASTEXITCODE -eq 2) { $issues+=$case }
@@ -37,9 +43,9 @@ try {
     }
 } finally { Pop-Location }
 if($issues.Count) {
-    $message="T05 não conservou o total de duas luminárias em $($issues.Count) de 6 cenários simulados. Casos com divergência em $trial — $($issues -join ', ')"
+    $message="T05 não conservou o total de duas luminárias em $($issues.Count) de $($cases.Count) cenários simulados. Casos com divergência em $trial — $($issues -join ', ')"
     if($RequireConservation){ throw $message }
     Write-Warning $message
 } else {
-    'PASS T05 inventário sintético, dois itens após recarga e sincronização em seis cenários.'
+    "PASS T05 inventário sintético, dois itens após recarga e sincronização em $($cases.Count) cenários."
 }

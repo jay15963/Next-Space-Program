@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using LmpCommon.Message.Data.Vessel;
+using LmpCommon.Message.Data.Kerbal;
 using LmpCommon.Message.Server;
 using Server.Client;
 using Server.Context;
@@ -19,7 +20,7 @@ namespace Nsp.Server
 {
     // All calls run inside Luna's BackupLock. KSP emits two independent
     // messages per crossing. A new EVA is not a second copy of a pilot.
-    internal static class CrewPublication
+    internal static partial class CrewPublication
     {
         private sealed class Half
         {
@@ -28,23 +29,30 @@ namespace Nsp.Server
             internal bool Boarding, Suit;
             internal Hull Before, After;
             internal VesselBaseMsgData Packet;
+            internal KerbalProtoMsgData Roster;
             internal long Started = Environment.TickCount64;
         }
 
         private static readonly List<Half> Waiting = new();
         private static readonly Dictionary<Guid,double> Last = new();
 
-        internal static bool InTransit => Waiting.Count != 0;
-        internal static void Reset() { Waiting.Clear(); Last.Clear(); }
+        internal static bool InTransit => Waiting.Count != 0 || PendingInventory();
+        internal static void Reset() { Waiting.Clear(); Last.Clear(); ClearInventory(); }
         internal static void Restore()
         {
             CrewJournal.Finish();
             foreach (var stamp in CrewJournal.LoadTimes()) Last[stamp.Key] = stamp.Value;
         }
-        internal static void Depart(object pilot) =>
+        internal static void Depart(object pilot)
+        {
             Waiting.RemoveAll(h => ReferenceEquals(h.Pilot,pilot));
-        internal static void Cancel(Guid vessel) =>
+            ClearInventory(pilot:pilot);
+        }
+        internal static void Cancel(Guid vessel)
+        {
             Waiting.RemoveAll(h => h.Packet.VesselId == vessel);
+            ClearInventory(vessel:vessel);
+        }
 
         private static bool Suit(Hull v) => v?.Fields.GetSingle("type")?.Value == "EVA";
 
@@ -125,7 +133,7 @@ namespace Nsp.Server
             var text = Encoding.UTF8.GetString(bytes);
             if (!crew && !work && !text.Contains("crew",StringComparison.Ordinal) &&
                 !text.Contains("EVA",StringComparison.Ordinal) &&
-                !Suit(old) && Seats(old)?.Count == 0) return false;
+                !Suit(old) && Seats(old)?.Count == 0 && !TracksHold(client,old)) return false;
             Hull image;
             try { image = new Hull(text); }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or
@@ -182,6 +190,8 @@ namespace Nsp.Server
             }
 
             bool moved = before.Any(s => after[s.Key] != s.Value);
+            if (sameParts && (msg.Reason == "EVA inventory" || !work) &&
+                StageHold(client,msg,old,image,bytes,moved)) return true;
             if (!crew && !work) return moved && sameParts;
             if (crew && (!moved || msg.Reason != "Crew modified")) return true;
             if (work && moved) return true;
@@ -250,7 +260,7 @@ namespace Nsp.Server
                 }
             }
             CrewJournal.Save(changes.ToDictionary(h => h.Packet.VesselId,h => h.After?.ToString()),
-                changes.ToDictionary(h => h.Packet.VesselId,h => h.Packet.GameTime));
+                changes.ToDictionary(h => h.Packet.VesselId,h => h.Packet.GameTime),changes.SingleOrDefault(h=>h.Roster!=null)?.Roster?.Kerbal);
             Interlocked.Exchange(ref Store.CurrentVessels,next);
             CheckpointBridge.Capture();
             CrewJournal.Finish();
@@ -268,6 +278,7 @@ namespace Nsp.Server
                 else if (h.Before == null)
                     CraftCreationAndRemovalLog.LogCreated(id,h.Name,h.Pilot.PlayerName,
                         ((VesselProtoMsgData)h.Packet).Reason);
+                if (h.Roster!=null) MessageQueuer.RelayMessage<KerbalSrvMsg>(h.Pilot,h.Roster);
                 MessageQueuer.RelayMessage<VesselSrvMsg>(h.Pilot,h.Packet);
             }
         }

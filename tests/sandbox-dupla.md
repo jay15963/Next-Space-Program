@@ -2,6 +2,10 @@
 
 A primeira versão jogável reúne os itens 1 a 6 e as correções de QA na `main`. Começar um universo separado para a minicampanha. Preservar as pastas anteriores para consulta. Não misturar versões de cliente e servidor.
 
+## Versão padrão
+
+A dupla escolheu a revisão `f69431d` da tag `v0.1.2`. Mantenha esta escolha até que o usuário peça outra versão. Com o par já configurado, execute `./tools/luna/lan/Play-Stable.ps1 -Lab <pasta-do-laboratório> -PrepareOnly` no PowerShell 7 para validar o pacote local e localizar o ZIP privado. Remova `-PrepareOnly` para abrir o servidor e o jogo de PilotoA. Para continuar uma partida, conserve o universo do anfitrião e a cópia de PilotoB. Só prepare nova pasta para um convidado que ainda não tenha essa versão.
+
 ## Abrir
 
 1. A usa `NSP-Sandbox-0.1.2/Anfitriao`. B extrai o pacote privado `NSP-Convidado-0.1.2.zip` em uma pasta local nova. O pacote contém o endereço privado do anfitrião. Não enviar o servidor, o jogo, endereços ou logs ao GitHub.

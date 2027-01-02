@@ -2,6 +2,8 @@
 
 Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-regras.md) e os [critérios de aceitação](../tests/aceitacao.md). A tabela ordena as entregas técnicas. Os números T continuam identificando os cenários oficiais.
 
+**Marco v0.1.2** — A dupla escolheu esta versão como padrão para jogar. A tag `v0.1.2` identifica a revisão `f69431d`. A [rodada da dupla](../tests/dupla-012.md) registra escopo e validações pendentes. A branch de desenvolvimento para os itens 7 a 9 é `dev/fases-7-9`. A escolha da versão de jogo permanece independente do progresso dessa branch.
+
 **Marco v0.1.0** — A `main` reúne os itens 1 a 6 e o [trabalho de QA](../tests/qa/rodada-01.md). A [minicampanha em Sandbox](../tests/sandbox-dupla.md) abre a fase de lapidação. A dupla prioriza falhas de voo e persistência antes dos itens 7 a 9. Para novas alterações, atualizar as duas branches de trabalho a partir desta `main`.
 
 | Ordem | Entrega | Estado |
@@ -19,7 +21,7 @@ Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-r
 ## Como as branches se encontram
 
 - `main` contém a base comum. A partir desta entrega, as duas equipes propõem mudanças por pull request para `main`.
-- `dev/roadmap-nsp` implementa o próximo item. A primeira área reservada é o núcleo de T04, incluindo o receptor, os checkpoints e o registro de frota.
+- `dev/roadmap-nsp` entregou os itens 1 a 6 e a rodada 0.1.2. `dev/fases-7-9` parte da base integrada, com a primeira área reservada para o FMRS e a admissão de jogadores em T11.
 - `qa/regressoes-nsp` reproduz bugs, amplia a cobertura e corrige defeitos específicos. Começar pelos itens 1 e 2 com testes próprios em `tools/luna/tests/qa/` e registros em `tests/qa/`. A IA de QA pode usar o [prompt de início](prompt-qa.txt).
 - Cada pessoa trabalha no seu clone. No começo de uma rodada, conferir a branch, o estado local, o commit de origem e as mudanças de `origin/main`. Não substituir trabalho local para atualizar. Se não houver commits próprios pendentes, atualizar por avanço direto com `git merge --ff-only origin/main`.
 - Antes de tocar em área compartilhada, combinar entre os responsáveis o cenário, os arquivos, o responsável e a ordem dos merges. Registrar o acordo no PR ou repassar o texto entre os dois. Sem canal disponível, limitar-se aos arquivos exclusivos e entregar a proposta. Uma IA não acompanha a conversa da outra.

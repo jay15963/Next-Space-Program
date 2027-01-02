@@ -2,7 +2,9 @@
 
 Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
-**v0.1.2 em teste • hangares, manobras, EVA e acoplagem**
+**Versão padrão da dupla • Sandbox v0.1.2 • revisão `f69431d`**
+
+Para jogar, use o [abridor estável](tools/luna/lan/Play-Stable.ps1) com a cópia privada da 0.1.2. O código das próximas fases fica na branch `dev/fases-7-9`. O marco identifica a versão escolhida pela dupla para jogar. A comparação em voo dos últimos ajustes ainda está pendente.
 
 O VAB e o SPH oferecem [edição individual ou compartilhada](tests/editor-compartilhado.md). O plano de manobras acompanha a nave. O relógio está disponível aos dois jogadores, inclusive ao espectador. A [validação da nova versão em dois PCs](tests/dupla-012.md) segue pendente.
 
@@ -10,7 +12,7 @@ O VAB e o SPH oferecem [edição individual ou compartilhada](tests/editor-compa
 
 O marco 0.1.0 reuniu desenvolvimento e QA na `main`. Usem o mesmo cliente nos dois PCs e o abridor desta versão no anfitrião. O alvo é o KSP Retooled 1.13.0.11134 com Luna NSP e Harmony. Cada nave tem um piloto e pode ter espectadores. A integração do Homestead Lite permanece para outra fase.
 
-A dupla já voou, acoplou e separou naves no Radmin. A [revisão após o primeiro voo](tests/ajustes-dupla-01.md) muda o controle, os efeitos dos propulsores e a posição das réplicas. O item 6 chegou ao Sandbox. Os itens 7 a 9 seguem adiados.
+A dupla já voou, acoplou e separou naves no Radmin. A [revisão após o primeiro voo](tests/ajustes-dupla-01.md) muda o controle, os efeitos dos propulsores e a posição das réplicas. O item 6 chegou ao Sandbox. Os itens 7 a 9 seguem em desenvolvimento separado.
 
 **[Onde está o código e como o NSP modifica o Luna](docs/codigo-luna.md)**
 

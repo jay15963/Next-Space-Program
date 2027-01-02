@@ -1,5 +1,9 @@
 # Regras de ouro do Next Space Program
 
+## Versão padrão para jogar
+
+Quando o usuário pedir para preparar ou abrir os jogos da dupla, use **Sandbox v0.1.2**, tag `v0.1.2`, revisão `f69431d`, salvo pedido explícito de outra versão. Essa escolha continua válida mesmo se houver uma branch ou um pacote mais recente. Preserve o universo e as cópias já preparadas. Consulte o [guia da dupla](tests/sandbox-dupla.md) e o [abridor da versão estável](tools/luna/lan/Play-Stable.ps1). O anfitrião é PilotoA. O ZIP de PilotoB e o prompt de mesma versão ficam somente na pasta privada do laboratório. Confirme que o host está ouvindo e que o cliente chegou ao centro espacial antes de anunciar a entrada. Se uma versão diferente estiver ativa, verifique a situação da partida antes de qualquer troca.
+
 ## Ao começar ou recuperar contexto
 
 1. Releia o pedido atual e [STATUS.md](STATUS.md). Identifique a fase, o escopo autorizado e as mudanças feitas pelo usuário desde a última sessão. O pedido atual prevalece sobre um registro anterior.

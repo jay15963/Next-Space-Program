@@ -1,6 +1,8 @@
 # Estado do projeto
 
-**v0.1.2 em teste** • A dupla testou a 0.1.1 no Radmin. A [rodada seguinte](tests/dupla-012.md) inclui a escolha do modo de construção, cursores, prévia de movimento, câmera local, manobras por nave, foco de espectadores, alvo, embarque e contato das portas. Os testes de código e de servidor simulado passaram. Ainda falta comprovar a experiência em dois PCs, sobretudo a aproximação final. O último registro do voo anterior perdeu uma porta sem registrar a causa. Manter as cópias antigas separadas.
+Para preparar uma partida, usar a tag `v0.1.2` e a revisão `f69431d` conforme o [guia de abertura](tests/sandbox-dupla.md). A dupla escolheu a versão padrão. As alterações das fases 7 a 9 começam em `dev/fases-7-9` e ficam separadas da instalação de jogo.
+
+**Sandbox v0.1.2 • padrão para jogar até nova escolha explícita** • A dupla testou a 0.1.1 no Radmin. A [rodada seguinte](tests/dupla-012.md) inclui a escolha do modo de construção, cursores, prévia de movimento, câmera local, manobras por nave, foco de espectadores, alvo, embarque e contato das portas. Os testes de código e de servidor simulado passaram. Ainda falta comprovar a experiência em dois PCs, sobretudo a aproximação final. O último registro do voo anterior perdeu uma porta sem registrar a causa. Manter as cópias antigas separadas.
 
 **v0.1.1 em teste** • [Correções do relógio e hangar compartilhado](tests/editor-compartilhado.md). A edição da mesma nave substitui a proposta de veículos independentes em R26. O servidor combina alterações compatíveis, guarda o projeto e o recupera com F9. O espectador continua sem comandos de voo. O ensaio com dois clientes simulados passou. Repetir no VAB e no SPH em dois PCs pelo Radmin antes de declarar T08 validado em jogo.
 

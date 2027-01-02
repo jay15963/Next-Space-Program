@@ -6,15 +6,17 @@ using Server.Client;
 using Server.Context;
 using Nsp.Editor;
 using W=Nsp.Editor.WorkshopWire;
+using Pointer=Nsp.Editor.WorkshopPointer;
 
 namespace Nsp.Time
 {
     public sealed partial class ClockPlugin
     {
         private WorkshopStore workshop;
+        private long nextPointer;
         private sealed partial class Seat
         {
-            internal long Visit, LastEdit;
+            internal long Visit, LastEdit, LastPointer;
             internal bool Editing;
             internal byte LastResult;
         }
@@ -26,6 +28,26 @@ namespace Nsp.Time
             Deliver(seat.Connection,W.Channel,update.Encode());
         }
 
+        private void ForwardPointer(Seat from,Pointer p)
+        {
+            if (workshop==null || !from.Editing || clock.Paused || returning>0 || quick!=null ||
+                p==null || p.Author.Length!=0 || p.Session!=from.Session || p.Visit!=from.Visit ||
+                p.Revision!=workshop.Revision || p.Seq<=from.LastPointer) return;
+            from.LastPointer=p.Seq;
+            // No user-supplied label and no exposure of other seats' session IDs.
+            p.Author=from.Connection.PlayerName;
+            p.Seq=++nextPointer;
+            foreach(var peer in seats.Values)
+            {
+                if(peer==from || !peer.Linked || peer.Leaving || !peer.Editing ||
+                    !peer.Connection.Authenticated) continue;
+                p.Session=peer.Session;
+                p.Visit=peer.Visit;
+                var bytes=p.Encode();
+                if(bytes!=null) Deliver(peer.Connection,W.Channel,bytes);
+            }
+        }
+
         private bool WorkshopMessage(ClientStructure client,IClientMessageBase msg)
         {
             if(!(msg.Data is ModMsgData data) || data.ModName!=W.Channel) return false;
@@ -35,6 +57,11 @@ namespace Nsp.Time
             {
                 if(quickClosing || clock==null || !seats.TryGetValue(client,out var s) ||
                     !ReferenceEquals(s.Connection,client) || s.Leaving || !s.Linked) return true;
+                if(Pointer.Matches(data.Data,data.NumBytes))
+                {
+                    ForwardPointer(s,Pointer.Read(data.Data,data.NumBytes));
+                    return true;
+                }
                 var p=W.Read(data.Data,data.NumBytes);
                 if(p==null || p.Session!=s.Session || p.Visit<s.Visit) return true;
                 try
@@ -44,7 +71,7 @@ namespace Nsp.Time
                         if(p.Visit==s.Visit && !s.Editing) return true;
                         if(p.Visit!=s.Visit)
                         {
-                            s.Visit=p.Visit; s.LastEdit=0; s.LastResult=W.State;
+                            s.Visit=p.Visit; s.LastEdit=s.LastPointer=0; s.LastResult=W.State;
                         }
                         s.Editing=true;
                         if(workshop==null) workshop=new WorkshopStore(ServerContext.UniverseDirectory);

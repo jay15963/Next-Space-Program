@@ -13,7 +13,7 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
         'MainSystem.cs' {
             # Also runs between sessions, when WarpSystem has been disposed.
             @{
-                'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();"
+                'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();`n                LmpClient.Nsp.ManeuverClient.Tick();"
                 'WindowsHandler.OnGui();' = "WindowsHandler.OnGui();`n            LmpClient.Nsp.WorkshopClient.Draw();"
             }
         }

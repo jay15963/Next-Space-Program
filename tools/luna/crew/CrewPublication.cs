@@ -100,7 +100,10 @@ namespace Nsp.Server
             var saved = ServerContext.ServerMessageFactory.CreateNewMessageData<VesselRemoveMsgData>();
             saved.VesselId = msg.VesselId;
             saved.GameTime = msg.GameTime;
-            saved.AddToKillList = false;
+            // Only after both halves commit does an observer receive this
+            // removal. Ignore queued and late suit protos during Luna's
+            // removal window, as on the boarding player's client.
+            saved.AddToKillList = true;
             saved.KillOnReceive = msg.KillOnReceive;
             saved.Reason = msg.Reason;
             Stage(new Half { Pilot=pilot, Name=seats.Keys.Single(), Before=old,

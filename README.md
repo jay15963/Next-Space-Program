@@ -2,9 +2,9 @@
 
 Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
-**v0.1.1 em teste • hangar compartilhado e controle do tempo para a dupla**
+**v0.1.2 em teste • hangares, manobras, EVA e acoplagem**
 
-O VAB e o SPH usam [um projeto ativo por universo](tests/editor-compartilhado.md). Os dois jogadores podem editar e ajustar o relógio, inclusive quem está assistindo ao voo. A validação em dois PCs segue pendente.
+O VAB e o SPH oferecem [edição individual ou compartilhada](tests/editor-compartilhado.md). O plano de manobras acompanha a nave. O relógio está disponível aos dois jogadores, inclusive ao espectador. A [validação da nova versão em dois PCs](tests/dupla-012.md) segue pendente.
 
 [Guia da dupla](tests/sandbox-dupla.md) · [F5 e F9 globais](tests/rodada-06.md) · [Resultados do QA](tests/qa/rodada-01.md)
 

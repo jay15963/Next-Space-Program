@@ -20,7 +20,7 @@ Estas são as decisões do grupo. Os IDs mantêm a numeração do briefing. As c
 | ID | Tema | Regra | Testes |
 |---|---|---|---|
 | R09 | Pilotagem | Qualquer jogador pode assumir uma nave pronta que esteja livre e continuar a missão de qualquer agência. | T03, T06 |
-| R10 | Piloto único | Só o piloto com controle da nave pode comandar o voo, estágios e peças. Os demais observam, com câmera própria. O relógio e os alarmes continuam comuns. | T03 |
+| R10 | Piloto único | Só o piloto com controle da nave pode comandar o voo, estágios e peças. Os demais observam, com câmera e alvos próprios. O plano de manobras acompanha a nave nas trocas de piloto e fica visível aos espectadores. O relógio e os alarmes continuam comuns. | T03 |
 | R11 | Funções | O grupo combina quem assume quando o piloto liberar o controle. Cada jogador pode pilotar uma nave diferente ao mesmo tempo. | T03 |
 | R12 | Acoplagem | Acoplar ou desacoplar livremente. O conjunto e os veículos separados permanecem acessíveis a todos. | T04 |
 | R13 | Atividade extraveicular | Kerbals de vários jogadores podem realizar EVA, construir e reparar juntos. | T05 |
@@ -46,8 +46,8 @@ Estas são as decisões do grupo. Os IDs mantêm a numeração do briefing. As c
 | R23 | Estaleiros | Todos podem encomendar construções. Aplicar a tecnologia da agência solicitante e os requisitos industriais da Lite, inclusive em colônia alheia. | T06, T09 |
 | R24 | Transferências | Permitir transferências explícitas de dinheiro e ciência entre agências. Não transferir desbloqueios. | T06 |
 | R25 | Infraestrutura | Uso gratuito das instalações e do abastecimento. O estoque diminui conforme o consumo. | T09 |
-| R26 | Editores | VAB e SPH compartilham um único projeto ativo por universo. Todos podem editar a mesma nave ao mesmo tempo. Quem entra recebe a versão atual. A decisão de manter um único projeto é provisória. | T08 |
-| R27 | Projetos | O servidor guarda o projeto ativo. Novo e Abrir substituem o projeto de todos. Cópias locais não viram sessões independentes. Na futura carreira, validar a tecnologia da agência solicitante antes de construir. | T06, T08 |
+| R26 | Editores | Ao entrar no VAB ou SPH, escolher compartilhado ou individual. No compartilhado, ambos os prédios exibem o mesmo projeto, os cursores e a prévia do conjunto em movimento. Cada câmera é local. | T08 |
+| R27 | Projetos | O servidor guarda o projeto compartilhado. Nesse modo, Novo e Abrir substituem o projeto de todos. No modo individual, cada jogador edita e salva seu próprio projeto. O lançamento entra no universo comum. Na futura carreira, validar a tecnologia da agência solicitante antes de construir. | T06, T08 |
 | R28 | Lançamentos | Expandir plataformas, pistas e locais de pouso de boosters. Priorizar saídas simultâneas de locais distintos e testar proteção temporária restrita à saída. D03 cobre o caso de ocupação simultânea. | T08 |
 | R29 | Centro espacial | Todas as agências começam no mesmo KSC e compartilham as instalações. | T08 |
 

@@ -73,13 +73,15 @@ namespace LmpClient.Nsp
             if (incoming == null || incoming.ForceReload || incoming.RawData == null ||
                 incoming.NumBytes <= 0 || incoming.NumBytes > incoming.RawData.Length ||
                 (incoming.SplitReason != "Part count drift (active vessel)" &&
-                 incoming.SplitReason != "Part decoupled") ||
+                 incoming.SplitReason != "Part decoupled" && incoming.SplitReason != "Part undocked") ||
                 !ClockClient.HasClock || ClockClient.Paused || ClockClient.Warping ||
                 ClockClient.Current.Session <= 0 || ClockClient.Current.Rate != 1 ||
                 !(ClockClient.SecondsSinceFrame >= 0 && ClockClient.SecondsSinceFrame < 1) ||
                 !HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || !VesselCommon.IsSpectating ||
                 v == null || !ReferenceEquals(v,FlightGlobals.ActiveVessel) || !v.loaded || v.packed ||
-                v.isEVA || v.state == Vessel.State.DEAD || v.situation != Vessel.Situations.FLYING ||
+                v.isEVA || v.state == Vessel.State.DEAD ||
+                (v.situation != Vessel.Situations.FLYING && v.situation != Vessel.Situations.ORBITING &&
+                 v.situation != Vessel.Situations.SUB_ORBITAL && v.situation != Vessel.Situations.ESCAPING) ||
                 v.id == Guid.Empty || v.id != incoming.VesselId || FlightKeys.Joined != v.id ||
                 FlightKeys.Crew < 2 || v.rootPart == null || v.parts == null || v.parts.Count < 2)
                 return false;

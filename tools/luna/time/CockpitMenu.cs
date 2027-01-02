@@ -98,6 +98,7 @@ namespace LmpClient.Nsp
                     Failed("Nave indisponível. Confira a lista e tente de novo.");
                     return;
                 }
+                FlightFocus.Cancel();
                 pending = id;
                 timeout = UnityEngine.Time.realtimeSinceStartup + 30f;
                 open = false;
@@ -126,17 +127,37 @@ namespace LmpClient.Nsp
             }
         }
 
+        internal static bool Cycle(int direction)
+        {
+            if (menu == null || !Available || menu.pending != Guid.Empty || menu.split.Waiting ||
+                ClockClient.Warping || !VesselCommon.IsSpectating) return false;
+            var list = FlightGlobals.VesselsLoaded;
+            int index = list.IndexOf(FlightGlobals.ActiveVessel);
+            if (index < 0) return false;
+            for (int n=1; n<list.Count; ++n)
+            {
+                var v = list[(index + direction*n + list.Count) % list.Count];
+                if (v == null || v.packed || v.vesselSpawning || v.isEVA || v.state == Vessel.State.DEAD) continue;
+                if (Remote(v.id)) { menu.Focus(v.id); return true; }
+                if (menu.split.Eligible(v)) return TakeStage(v.id);
+            }
+            // Preserve KSP's ordinary switching for other unoccupied craft.
+            return false;
+        }
+
         internal static bool TakeStage(Guid id)
         {
             if (menu == null || !Available || menu.pending != Guid.Empty || !menu.split.Take(id)) return false;
             menu.LockPointer(false);
             menu.open = false;
+            FlightFocus.Cancel();
             return true;
         }
 
         private void Update()
         {
             float now = UnityEngine.Time.realtimeSinceStartup;
+            FlightFocus.Tick();
             var result = split.Tick(now);
             if (result != null && Available) ScreenMessages.PostScreenMessage(result,3f,ScreenMessageStyle.UPPER_CENTER);
             if (pending != Guid.Empty && !ClockClient.Paused)

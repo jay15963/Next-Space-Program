@@ -101,7 +101,7 @@ static class FlightInputHandler { public static Inputs state=new Inputs(); }
 partial class Vessel
 {
     public enum State { ALIVE, DEAD }
-    public enum Situations { FLYING, ORBITING, PRELAUNCH }
+    public enum Situations { FLYING, ORBITING, PRELAUNCH, SUB_ORBITAL, ESCAPING }
     public Situations situation=Situations.FLYING;
     public object ReferenceTransform=new object();
     public Part rootPart=>parts.Count>0?parts[0]:null;

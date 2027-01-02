@@ -25,6 +25,9 @@ if ($GlobalSave) {
     $lines+='/r:"'+$ServerPath+'\Nsp.Checkpoint.dll"'
     $lines+='"'+$PSScriptRoot+'\..\lan\QuickWire.cs"'
     $lines+='"'+$PSScriptRoot+'\QuickHost.cs"'
+    foreach($file in 'ManeuverWire','ManeuverHost'){
+        $lines+='"'+$PSScriptRoot+'\..\maneuver\'+$file+'.cs"'
+    }
     foreach($file in 'WorkshopWire','WorkshopHost','WorkshopStore','CraftMerge'){
         $lines+='"'+$PSScriptRoot+'\..\editor\'+$file+'.cs"'
     }

@@ -24,13 +24,13 @@ Cobre R09, R10, R11.
 
 A pilota e B acompanha. B tenta acionar o motor, o RCS, um estágio e uma ação de peça. A pulsa o RCS, acelera e corta. A libera o controle, B assume e os dois repetem com os papéis trocados. Reenviar pacotes antigos durante a troca.
 
-**Aceite** — Só o piloto altera o voo e as peças. O observador controla a câmera, vê a chama e os pulsos corretos e não gera consumo adicional. Após a troca não há comandos residuais, recuo de posição ou jatos presos. Ambos mantêm acesso ao relógio.
+**Aceite** — Só o piloto altera o voo e as peças. O observador controla a câmera, vê a chama e os pulsos corretos e não gera consumo adicional. Após a troca não há comandos residuais, recuo de posição ou jatos presos. O novo piloto recebe o plano de manobras. O observador vê a criação e edição dos nós com projeções no mapa. Ambos mantêm acesso ao relógio.
 
 ## T04 • Acoplagem repetida
 
 Cobre R12, R14, R39.
 
-Dois jogadores aproximam veículos, encostam, acoplam, trocam controle e desacoplam. Repetir com atraso, pacote antigo e reconexão.
+Seguir o [ensaio de voo da dupla](dupla-012.md). Dois jogadores selecionam a porta do outro como alvo, aproximam veículos, encostam, acoplam, trocam controle e desacoplam. Conferir o foco do espectador e os atalhos de alternância de nave. Repetir com atraso, pacote antigo e reconexão.
 
 **Aceite** — A mesma composição em ambos os PCs. Duas naves viram uma e voltam a duas. Preservar IDs de peças, tripulantes e quantidades após consumos. Nenhum impulso inexplicado ou nave fantasma.
 
@@ -40,7 +40,7 @@ Cobre R13, R32.
 
 Consulte o [ensaio de tripulação e os passos para validação em voo](rodada-05.md).
 
-Dois Kerbals em EVA juntos, instalar uma peça, reparar outra, retornar e transferir um tripulante. Um amigo de outra agência assume a nave.
+Testar também embarque após troca de piloto do EVA. Dois Kerbals em EVA juntos, instalar uma peça, reparar outra, retornar e transferir um tripulante. Um amigo de outra agência assume a nave.
 
 **Aceite** — Um ocupante por assento, um registro por Kerbal e uma unidade a menos da peça usada em estoque. Todos observam a mesma montagem.
 
@@ -64,7 +64,7 @@ Com agências distintas, A aceita, B conclui a etapa final. Repetir a confirmaç
 
 Cobre R14, R26, R27, R28, R29.
 
-Executar o [ensaio de edição simultânea](editor-compartilhado.md) com ambos no VAB, ambos no SPH e um em cada. Confirmar que o segundo a entrar vê a nave atual, repetir uma edição em encaixes livres e disputar o mesmo encaixe. Sair, voltar e conferir o projeto após F5 e F9 fora do editor. Conferir a recusa do F5 e F9 durante a edição. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
+Executar o [ensaio de edição simultânea](editor-compartilhado.md) com ambos no VAB, ambos no SPH e um em cada. Confirmar que o segundo a entrar no compartilhado vê a nave atual e que o modo individual não a altera. Testar cursores e câmera, repetir uma edição em encaixes livres e disputar o mesmo encaixe. Sair, voltar e conferir o projeto após F5 e F9 fora do editor. Conferir a recusa do F5 e F9 durante a edição. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
 
 **Aceite** — Um único projeto ativo, sem peças duplicadas ou edições compatíveis perdidas. Conflitos geram aviso e os dois veem a mesma revisão. Instalações coincidem nos dois PCs. Fora da área de saída as colisões funcionam. Registrar política pendente para plataforma ocupada.
 

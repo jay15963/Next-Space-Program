@@ -32,6 +32,7 @@ namespace Server.Client
     public sealed class ClientStructure
     {
         public bool Authenticated = true;
+        public string PlayerName;
         internal readonly List<byte[]> Inbox = new List<byte[]>();
     }
 }
@@ -146,6 +147,16 @@ namespace LmpClient.Nsp
             return true;
         }
     }
+    internal static class WorkshopPresence
+    {
+        internal static bool DragEnded=>false;
+        internal static global::Nsp.Editor.WorkshopPointer Received;
+        internal static void Receive(global::Nsp.Editor.WorkshopPointer p,double now)=>Received=p;
+        internal static void Clear()=>Received=null;
+        internal static void Release()=>Received=null;
+        internal static void Tick(long session,long visit,long revision,double now) {}
+        internal static void Draw() {}
+    }
     internal static class FlightChannel
     {
         internal static readonly List<byte[]> Outbox=new List<byte[]>();
@@ -159,6 +170,10 @@ namespace LmpClient.Nsp
     // Each simulated Unity process owns its own static fields.
     public static class Endpoint
     {
+        private static long previous;
+        private static int choice=1;
+        public static void Room(int value) => choice=value;
+        public static string Cursor()=>WorkshopPresence.Received?.Author;
         public static void Step(double delta,long session,bool inside,bool busy,bool paused,double age)
         {
             OfflineClock.Now+=delta;
@@ -169,6 +184,12 @@ namespace LmpClient.Nsp
             HighLogic.LoadedSceneIsEditor=inside;
             EditorAdapter.Busy=busy;
             WorkshopClient.Tick();
+            if(inside && session!=previous && choice!=0)
+            {
+                WorkshopClient.Choose(choice>0);
+                WorkshopClient.Tick();
+            }
+            previous=inside ? session : 0;
             WorkshopClient.Draw();
         }
         public static void Deliver(byte[] packet)

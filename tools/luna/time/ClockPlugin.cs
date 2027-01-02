@@ -105,6 +105,7 @@ namespace Nsp.Time
                 ClearExitGuards();
 #if NSP_GLOBAL
                 workshop=null;
+                ResetManeuvers();
 #endif
                 keyFloor = 0;
                 try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
@@ -231,7 +232,7 @@ namespace Nsp.Time
         public override void OnMessageReceived(ClientStructure client, IClientMessageBase message)
         {
 #if NSP_GLOBAL
-            if (QuickMessage(client,message) || WorkshopMessage(client,message)) return;
+            if (QuickMessage(client,message) || WorkshopMessage(client,message) || ManeuverMessage(client,message)) return;
 #endif
             bool reject = false;
             GuardExitTraffic(client,message,ref reject);

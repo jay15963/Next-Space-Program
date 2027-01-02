@@ -121,7 +121,7 @@ internal static class CrewHostTests
                 Check(packet is VesselProtoMsgData p && Canonical(Encoding.UTF8.GetString(p.Data, 0, p.NumBytes)) == text,
                     $"{step} conteúdo divergente de {id}");
             else
-                Check(packet is VesselRemoveMsgData r && !r.AddToKillList && r.Reason == "Kerbal boarded vessel",
+                Check(packet is VesselRemoveMsgData r && r.AddToKillList && r.Reason == "Kerbal boarded vessel",
                     $"{step} remoção divergente de {id}");
         }
         Check(pending.Count == 0, step + " faltou resposta de " + string.Join(", ", pending));
@@ -323,11 +323,21 @@ internal static class CrewHostTests
         Expected[walk] = Canonical(next);
         Expected[B] = Canonical(ShipB(null));
         Verify("nova saída com outro traje", B, walk);
-        Board(pilotA, walk, 14);
-        Proto(pilotA, B, ShipB(Ana, true), 14.1, "Crew boarded");
+        // The pilot who left the cabin hands the EVA to the other
+        // player. The focus switch releases the suit and claims the cabin
+        // before the paired boarding packets have both reached the server.
+        var suitControl = new LmpCommon.Locks.LockDefinition(LmpCommon.Locks.LockType.Control, pilotB.PlayerName, walk);
+        Check(Server.System.LockSystem.AcquireLock(suitControl, false, out _), "assumir o traje de outro piloto");
+        Board(pilotB, walk, 14);
+        Check(Server.System.LockSystem.ReleaseLock(suitControl), "liberar o traje antes do segundo pacote");
+        Check(Server.System.LockSystem.AcquireLock(control, false, out _), "assumir a cabine no embarque");
+        Proto(pilotB, B, ShipB(Ana, true), 14.1, "Crew boarded");
+        Check(Server.System.LockSystem.ReleaseLock(control), "liberar a cabine");
         Expected.Remove(walk);
         Expected[B] = Canonical(ShipB(Ana, true));
-        Verify("retorno à própria nave", walk, B);
+        Verify("retorno à própria nave com outro piloto", walk, B);
+        Proto(pilotA, walk, next, 13.9, "Kerbal EVA");
+        Verify("réplica antiga não recria o traje após embarque");
         Reload("regresso");
         Console.WriteLine("PASS T05 controle, duas conexões, nova saída e retorno à origem");
         Console.WriteLine("PASS T05 embarque cruzado, queda, assento 201 -> 202, atraso, sync e disco");

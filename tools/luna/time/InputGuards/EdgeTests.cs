@@ -57,6 +57,19 @@ namespace InputFixture
             owner[other.id]="pilot";
             Check(Editable(false) && !ClockClient.ReportResources(v) && ClockClient.ReportResources(other),
                 "stale PAW after focus switch cannot edit another pilot's vessel");
+            var set = new BaseEvent { name="SetAsTarget" };
+            var clear = new BaseEvent { name="UnsetTarget" };
+            var port = new ModuleDockingNode { part=part, evtSetAsTarget=set, evtUnsetTarget=clear };
+            var row = new UIPartActionButton { Part=part, IsModule=true };
+            Check(PartMenu.LocalTarget(row,port,set) && PartMenu.LocalTarget(row,port,clear) &&
+                !PartMenu.LocalTarget(row,port,new BaseEvent { name="Undock" }) &&
+                !PartMenu.LocalTarget(row,port,new BaseEvent { name="SetAsTarget" }) && Editable(false),
+                "pilot can set a remote port target locally, not command it");
+            VesselCommon.IsSpectating=true;
+            Check(PartMenu.LocalTarget(row,port,set) && !PartMenu.AllowButton(row),"spectator navigation only");
+            ClockClient.Paused=true;
+            Check(!PartMenu.LocalTarget(row,port,set),"target paused");
+            ClockClient.Paused=false; VesselCommon.IsSpectating=false;
             owner.Remove(v.id);
             Check(Editable(true),"unattended EVA interactions remain local");
             HighLogic.LoadedSceneIsFlight=false;

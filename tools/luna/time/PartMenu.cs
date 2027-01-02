@@ -24,6 +24,19 @@ namespace LmpClient.Nsp
             return !LockSystem.LockQuery.ControlLockExists(vessel.id);
         }
 
+        // This is a change to the local navigation target, not a remote
+        // command. Never publish it as a module action on the other ship.
+        internal static bool LocalTarget(UIPartActionButton row, PartModule module, BaseEvent action)
+        {
+            if (!ClockClient.HasClock || !HighLogic.LoadedSceneIsFlight || ClockClient.Paused ||
+                !FlightGlobals.ready || row == null || !row.IsModule ||
+                !(module is ModuleDockingNode port) || port == null || action == null ||
+                port.part == null || port.part != row.Part || port.part.vessel == null ||
+                port.part.vessel == FlightGlobals.ActiveVessel || !port.part.vessel.loaded) return false;
+            return (action == port.evtSetAsTarget && action.name == "SetAsTarget") ||
+                   (action == port.evtUnsetTarget && action.name == "UnsetTarget");
+        }
+
         internal static bool AllowButton(UIPartActionButton row) => CanEdit(row?.Part);
 
         [HarmonyPrefix]

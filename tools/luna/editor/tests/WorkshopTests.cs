@@ -7,6 +7,7 @@ using Nsp.Time;
 using Server.Client;
 using Server.Context;
 using W=Nsp.Editor.WorkshopWire;
+using Pointer=Nsp.Editor.WorkshopPointer;
 
 namespace Nsp.Editor.Tests
 {
@@ -29,6 +30,9 @@ namespace Nsp.Editor.Tests
             internal readonly Func<string> View;
             internal readonly Func<bool,bool> CanLeave;
             internal readonly Action<string> Edit;
+            internal readonly Action<int> Room;
+            internal readonly Func<string> Cursor;
+            internal long Visit;
             internal readonly Action<byte[]> Deliver;
             internal readonly ClientStructure Seat=new ClientStructure();
             internal long Session;
@@ -51,6 +55,9 @@ namespace Nsp.Editor.Tests
                 View=Bind<Func<string>>("View");
                 CanLeave=Bind<Func<bool,bool>>("CanLeave");
                 Edit=Bind<Action<string>>("Edit");
+                Room=Bind<Action<int>>("Room");
+                Cursor=Bind<Func<string>>("Cursor");
+                Seat.PlayerName="Pilot"+session;
                 Deliver=Bind<Action<byte[]>>("Deliver");
                 Session=session;
                 Host.Add(Seat,session);
@@ -67,6 +74,7 @@ namespace Nsp.Editor.Tests
                 foreach (var packet in drain())
                 {
                     var wire=W.Read(packet,packet.Length);
+                    if (wire.Op==W.Join) Visit=wire.Visit;
                     if (wire.Op==W.Edit) { LastEdit=packet; ++Submissions; }
                     Host.Receive(Seat,packet);
                 }
@@ -97,6 +105,23 @@ namespace Nsp.Editor.Tests
             var a=new Peer(1001);
             var b=new Peer(2002){Inside=false};
             var initial=Header+Part(1);
+            b.Room(0);
+            b.Inside=true;
+            b.Tick();
+            Check(b.Locked() && !b.CanLeave(true) && !Host.Editing(b.Seat),"explicit room choice first");
+            b.Inside=false;
+            b.Tick();
+            b.Room(-1);
+            b.Inside=true;
+            b.Edit(initial);
+            b.Tick();
+            Check(!b.Locked() && b.CanLeave(true) && !Host.Editing(b.Seat),"private launch without subscription");
+            b.Edit(initial.Replace("One","mine"));
+            b.Tick();
+            Check(b.Submissions==0 && b.View().Contains("mine") && Host.Revision==0,"private changes stay local");
+            b.Inside=false;
+            b.Tick();
+            b.Room(1);
             a.Edit(Header.Replace("One","private")+Part(7));
             a.Tick();
             Check(a.Locked() && !a.CanLeave(true),"locked before join");
@@ -119,6 +144,42 @@ namespace Nsp.Editor.Tests
             Run(a,b);
             Synced(a,b,"late SPH entry");
             Check(b.View()==initial && b.Submissions==0,"late entrant did not publish stale local craft");
+            var movement=new Pointer{Session=a.Session,Visit=a.Visit,Seq=1,Revision=Host.Revision,
+                X=.2f,Y=.3f,Anchored=true,HitZ=2,
+                Roots=new[]{new Pointer.Pose{Id=1,Part="tank",X=2,Y=1,Qw=1},
+                            new Pointer.Pose{Id=2,Part="tank",X=-2,Y=1,Qy=1}}};
+            var packet=movement.Encode();
+            var stamp=Host.Revision;
+            Host.Receive(a.Seat,packet);
+            var received=b.Seat.Inbox.Single();
+            var forwarded=Pointer.Read(received,received.Length);
+            Check(forwarded.Author==a.Seat.PlayerName && forwarded.Session==b.Session && forwarded.Visit==b.Visit,
+                "authenticated author and recipient scope");
+            Check(forwarded.Roots.Length==2 && forwarded.Roots[1].X==-2 && forwarded.HitZ==2,
+                "cursor and symmetric roots");
+            b.Tick();
+            Check(b.Cursor()==a.Seat.PlayerName && Host.Craft==initial && Host.Revision==stamp,"transient overlay only");
+            Host.Receive(a.Seat,packet);
+            movement.Seq++;
+            movement.Author="fake";
+            Host.Receive(a.Seat,movement.Encode());
+            movement.Author="";
+            movement.Visit+=10;
+            Host.Receive(a.Seat,movement.Encode());
+            movement.Visit-=10;
+            movement.Revision--;
+            Host.Receive(a.Seat,movement.Encode());
+            Check(b.Seat.Inbox.Count==0,"no duplicates, impersonation, stale visits or stale revision");
+            movement.Revision++;
+            movement.X=float.NaN;
+            Check(movement.Encode()==null && Pointer.Read(packet,packet.Length-1)==null,
+                "invalid pointer rejected");
+            movement.X=.5f;
+            movement.Roots=Array.Empty<Pointer.Pose>();
+            Host.Receive(a.Seat,movement.Encode());
+            Check(Pointer.Read(b.Seat.Inbox.Single(),b.Seat.Inbox.Single().Length).Roots.Length==0,
+                "release replaces preview");
+            b.Tick();
             a.Deliver(delayed);
             a.Deliver(initialReply);
             Run(a,b);
@@ -231,7 +292,20 @@ namespace Nsp.Editor.Tests
             var old=W.Read(oldEdit,oldEdit.Length);
             b.Inside=false;
             b.Tick();
-            Check(!Host.Editing(b.Seat) && !b.Locked(),"exit releases locks and subscription");
+            Check(!Host.Editing(b.Seat) && !b.Locked() && b.Cursor()==null,"exit releases locks and subscription");
+            b.Room(-1);
+            b.Inside=true;
+            b.Edit(initial);
+            b.Tick();
+            b.Deliver(received);
+            movement.Seq++;
+            movement.Revision=Host.Revision;
+            Host.Receive(a.Seat,movement.Encode());
+            Check(!Host.Editing(b.Seat) && b.Cursor()==null && b.Seat.Inbox.Count==0 && b.CanLeave(true),
+                "individual editing receives neither old nor live pointers");
+            b.Inside=false;
+            b.Tick();
+            b.Room(1);
             a.Edit("");
             Run(a,b);
             Check(Host.Craft=="" && b.Seat.Inbox.Count==0,"clear while peer away");

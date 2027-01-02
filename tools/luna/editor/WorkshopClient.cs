@@ -5,6 +5,7 @@ using LmpCommon.Message.Data;
 using UnityEngine;
 using W = global::Nsp.Editor.WorkshopWire;
 using Merge = global::Nsp.Editor.CraftMerge;
+using Pointer = global::Nsp.Editor.WorkshopPointer;
 using Watch = System.Diagnostics.Stopwatch;
 
 namespace LmpClient.Nsp
@@ -23,8 +24,8 @@ namespace LmpClient.Nsp
         private static bool Prefix() => WorkshopClient.CanLeave(false);
     }
 
-    // One project across both buildings. Only complete, connected assemblies
-    // travel over the wire. A drag, text entry or a native reload is local.
+    // One shared room across both buildings. Individual editing never joins it.
+    // Only complete, connected assemblies enter the persistent revision history.
     internal static class WorkshopClient
     {
         private const string Loading = "NSPWorkshopLoading", Hover = "NSPWorkshopPanel";
@@ -32,6 +33,9 @@ namespace LmpClient.Nsp
         private static long session, visit, sequence, revision;
         private static double retry, poll, heartbeat, conflictUntil, started, submitted;
         private static bool locked, hover, failed, settling;
+        private enum Room { Choose, Shared, Individual }
+        private static Room room;
+        internal static bool KeepView => room==Room.Shared && revision>0 && EditorAdapter.Applying;
         private static W pending, reply, latest;
         private static string baseline;
         private static bool Inside => HighLogic.LoadedSceneIsEditor && MainSystem.NetworkState == ClientState.Running;
@@ -61,9 +65,11 @@ namespace LmpClient.Nsp
 
         private static void Reset(long id)
         {
-            if (session != 0 && ClockClient.HasClock && session == ClockClient.Current.Session &&
+            WorkshopPresence.Clear();
+            if (room == Room.Shared && session != 0 && ClockClient.HasClock && session == ClockClient.Current.Session &&
                 MainSystem.NetworkState == ClientState.Running)
                 Send(new W(W.Leave,session,visit,0,0));
+            if (id == 0 || session != id) room = Room.Choose;
             session = id;
             ++visit;
             revision = sequence = 0;
@@ -76,10 +82,26 @@ namespace LmpClient.Nsp
             Block(id != 0);
         }
 
+        internal static void Choose(bool shared)
+        {
+            if (!Inside || session==0 || room!=Room.Choose || Offline || ClockClient.Paused) return;
+            room = shared ? Room.Shared : Room.Individual;
+            started = Now;
+            Block(shared);
+        }
+
         internal static bool Receive(ModMsgData data)
         {
             if (data.ModName != W.Channel) return false;
-            if (!data.Reliable || data.Relay || !Inside || session == 0 || failed) return true;
+            if (!data.Reliable || data.Relay || !Inside || room!=Room.Shared || session == 0 || failed) return true;
+            if (Pointer.Matches(data.Data,data.NumBytes))
+            {
+                var pointer=Pointer.Read(data.Data,data.NumBytes);
+                if (pointer!=null && pointer.Session==session && pointer.Visit==visit &&
+                    pointer.Revision==revision && !Waiting && !string.IsNullOrEmpty(pointer.Author))
+                    WorkshopPresence.Receive(pointer,Now);
+                return true;
+            }
             var m = W.Read(data.Data,data.NumBytes);
             if (m == null || m.Session != session || m.Visit != visit) return true;
             if (m.Seq != 0 && (pending == null || pending.Seq != m.Seq)) return true;
@@ -105,6 +127,7 @@ namespace LmpClient.Nsp
         private static void Install(W m)
         {
             Block(true);
+            WorkshopPresence.Release();
             if (!EditorAdapter.Apply(m.Craft)) { failed = true; return; }
             revision = m.Revision;
             latest = null;
@@ -128,6 +151,11 @@ namespace LmpClient.Nsp
             }
             if (!ClockClient.HasClock) { Block(true); return; }
             if (session != ClockClient.Current.Session) Reset(ClockClient.Current.Session);
+            if (room!=Room.Shared)
+            {
+                Block(room==Room.Choose || Offline || ClockClient.Paused);
+                return;
+            }
             Block(Waiting);
             if (failed || Offline || ClockClient.Paused || session == 0) return;
             double now = Now;
@@ -146,6 +174,7 @@ namespace LmpClient.Nsp
                 heartbeat = now + 4;
                 Send(new W(W.Seen,session,visit,0,revision));
             }
+            if (WorkshopPresence.DragEnded) poll=0;
             if (now < poll || EditorAdapter.Busy) return;
             poll = now + .38;
             if (revision == 0) { Install(latest); return; }
@@ -212,11 +241,16 @@ namespace LmpClient.Nsp
                 Block(Inside);
                 Debug.LogWarning("[NSP] Workshop unavailable (" + e.GetType().Name + ")");
             }
+            if (room==Room.Shared && Inside && !Waiting && revision>0)
+                WorkshopPresence.Tick(session,visit,revision,Now);
+            else WorkshopPresence.Release();
         }
 
         internal static bool CanLeave(bool launch)
         {
             if (!Inside || EditorAdapter.Applying) return true;
+            if (room!=Room.Shared)
+                return !launch || (room==Room.Individual && !Offline && !ClockClient.Paused);
             if (!launch && (failed || Offline || ClockClient.Paused || revision == 0 || Stalled)) return true;
             if (!Waiting && pending == null && latest == null && EditorAdapter.Read() == baseline) return true;
             poll = 0;
@@ -228,18 +262,36 @@ namespace LmpClient.Nsp
         internal static void Draw()
         {
             if (!Inside) return;
+            if (room == Room.Choose)
+            {
+                float left=(Screen.width-484)/2f, top=(Screen.height-116)/2f;
+                var chooser=new Rect(left,top,484,116);
+                Mouse(chooser.Contains(Event.current.mousePosition));
+                GUI.Box(chooser, "NSP  •  Como você quer construir?");
+                if (Offline || ClockClient.Paused || session==0)
+                    GUI.Label(new Rect(left+16,top+49,454,28),"Aguardando o relógio do servidor...");
+                else
+                {
+                    if (GUI.Button(new Rect(left+12,top+32,226,38),"Hangar compartilhado")) Choose(true);
+                    if (GUI.Button(new Rect(left+246,top+32,226,38),"Hangar individual")) Choose(false);
+                    GUI.Label(new Rect(left+32,top+76,430,30),"Projeto da equipe                                Projeto local deste PC");
+                }
+                return;
+            }
+            if (room==Room.Shared && !Waiting) WorkshopPresence.Draw();
             var box = new Rect((Screen.width - 504) / 2f, Screen.height - 105, 504, 42);
             Mouse(box.Contains(Event.current.mousePosition));
             GUI.Box(box, "");
             float x = box.x + 8, y = box.y + 6;
             string status = failed ? "Falha ao sincronizar" : Offline ? "Sem conexão" :
                 ClockClient.Paused ? "Universo pausado" : Stalled ? "Sem resposta do servidor" :
-                revision == 0 ? "Entrando..." :
+                room==Room.Individual ? "Local" : revision == 0 ? "Entrando..." :
                 conflictUntil > Now ? "Conflito • refaça a edição" :
                 settling || pending != null || latest != null ? "Sincronizando..." :
                 EditorAdapter.Busy ? "Editando..." : "r" + revision;
-            GUI.Label(new Rect(x,y+3,300,26),"Hangar único  |  " + status);
-            if (failed || Stalled || (revision == 0 && Now - started > 8))
+            string label=room==Room.Shared ? "Compartilhado" : "Individual";
+            GUI.Label(new Rect(x,y+3,300,26),label+"  |  " + status);
+            if (room==Room.Shared && (failed || Stalled || (revision == 0 && Now - started > 8)))
             {
                 if (GUI.Button(new Rect(x+300,y,184,30),"Recarregar do servidor")) Reset(session);
                 return;

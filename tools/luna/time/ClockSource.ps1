@@ -3,11 +3,27 @@ function New-NspClockSource([string]$Source,[string]$OutDir) {
     $text=[IO.File]::ReadAllText($Source).Replace("`r`n","`n")
     $c='LmpClient.Nsp.ClockClient'
     $hooks=switch ($name) {
+        'VesselUndock.cs' {
+            $mark='VesselUndockSystem.Singleton.ManuallyUndockingVesselId = protoPart.partRef.vessel.id;'
+            @{ $mark = "LmpClient.Nsp.FlightFocus.BeforeSplit(vessel);`n                    $mark" }
+        }
+        'VesselLoader.cs' {
+            $mark='LunaLog.Log($"[LMP]: Reloading vessel {vesselProto.vesselID}");'
+            @{ $mark = "$mark`n                LmpClient.Nsp.FlightFocus.BeforeReload(existingVessel);" }
+        }
+        'VesselRemoveSystem.cs' {
+            @{
+                'if (FlightGlobals.fetch.VesselTarget?.GetVessel().id == killVessel.id)' =
+                    'if (FlightGlobals.fetch != null && FlightGlobals.fetch.VesselTarget?.GetVessel()?.id == killVessel.id)'
+                'HighLogic.CurrentGame.flightState.protoVessels.RemoveAll(v => v == null || v.vesselID == killVessel.id);' =
+                    'HighLogic.CurrentGame?.flightState?.protoVessels?.RemoveAll(v => v == null || v.vesselID == killVessel.id);'
+            }
+        }
         'VesselLockSystem.cs' {
             # A spectator has no flight inputs, but is still a participant in
             # the shared clock. Never remove or replace other mods' locks.
             $mark='InputLockManager.SetControlLock(BlockAllControls, SpectateLock);'
-            @{ $mark = "InputLockManager.SetControlLock($c.Active ? BlockAllControls & ~ControlTypes.TIMEWARP : BlockAllControls, SpectateLock);" }
+            @{ $mark = "InputLockManager.SetControlLock($c.Active ? BlockAllControls & ~(ControlTypes.TIMEWARP | ControlTypes.TARGETING | ControlTypes.VESSEL_SWITCHING) : BlockAllControls, SpectateLock);" }
         }
         'UpdateHandler.cs' {
             $start='public static IEnumerator CheckForUpdates()'+"`n        {"
@@ -134,7 +150,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
                 'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
                 $surface = "$surface`n            LmpClient.Nsp.FarSurface.Position(vessel, percentage < 0.5 ? update : target);"
                 'position + vessel.vesselTransform.rotation * vessel.parts[i].orgPos' = 'position + (vessel.situation > Vessel.Situations.FLYING ? rotation : vessel.vesselTransform.rotation) * vessel.parts[i].orgPos'
-                $apply = "var aligned = $align`n            position = LmpClient.Nsp.SplitOrbit.Origin(vessel, rotation, position);`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
+                $apply = "if (LmpClient.Nsp.DockingContact.Hold(vessel,position)) return;`n            var aligned = $align`n            position = LmpClient.Nsp.SplitOrbit.Origin(vessel, rotation, position);`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
             }
         }
         'WindowsHandler.cs' {
@@ -151,7 +167,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
             $end="            }`n        }`n    }`n}"
             @{
                 $type = 'private static bool PrefixOnClick('
-                $mark = "if (!LmpClient.Nsp.PartMenu.AllowButton(__instance)) return false;`n            $mark"
+                $mark = "if (LmpClient.Nsp.PartMenu.LocalTarget(__instance,___partModule,___evt)) return true;`n            if (!LmpClient.Nsp.PartMenu.AllowButton(__instance)) return false;`n            $mark"
                 $end = "            }`n            return true;`n        }`n    }`n}"
             }
         }
@@ -164,6 +180,8 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
             $take='case LockType.Control:' + "`n                    if (lockDefinition.PlayerName == SettingsSystem.CurrentSettings.PlayerName)"
             @{
                 $mark = "$mark`n                                LmpClient.Nsp.EngineHandoff.OnControl(spectatedVessel);"
+                'if (LockSystem.LockQuery.GetControlLockOwner(vessel.id) == SettingsSystem.CurrentSettings.PlayerName)' =
+                    "if (LmpClient.Nsp.FlightFocus.Transient(vessel)) return;`n            if (LockSystem.LockQuery.GetControlLockOwner(vessel.id) == SettingsSystem.CurrentSettings.PlayerName)"
                 $take = $take.Replace("case LockType.Control:", "case LockType.Control:`n                    LmpClient.Nsp.FuelTransfer.Control(lockDefinition.VesselId, lockDefinition.PlayerName == SettingsSystem.CurrentSettings.PlayerName);")
             }
         }
@@ -234,7 +252,7 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
             $end = 'VesselDecoupleSystem.Singleton.IgnoreEvents = false;'
             $last = 'VesselDecoupleSystem.Singleton.ManuallyDecouplingVesselId = Guid.Empty;'
             @{
-                $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    var splitProof = LmpClient.Nsp.SpentDecoupler.Begin(vessel, protoPart.partRef, PartFlightId, NewVesselId, GameTime);`n                    $begin"
+                $begin = "if (NewVesselId == Guid.Empty || NewVesselId == VesselId || protoPart.partRef.vessel != vessel || FlightGlobals.FindVessel(NewVesselId) != null) return;`n                    LmpClient.Nsp.FlightFocus.BeforeSplit(vessel);`n                    var splitProof = LmpClient.Nsp.SpentDecoupler.Begin(vessel, protoPart.partRef, PartFlightId, NewVesselId, GameTime);`n                    $begin"
                 $work = "try {`n                    $work`n                    if (!protoPart.partRef || !protoPart.partRef.vessel || protoPart.partRef.vessel == vessel) return;"
                 'protoPart.partRef.vessel.id = NewVesselId;' = "protoPart.partRef.vessel.id = NewVesselId;`n                    splitProof?.Separated(protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitSeat.RefreshRemoteParent(vessel);`n                    LmpClient.Nsp.SurfaceReplica.WatchSplit(vessel, protoPart.partRef.vessel);`n                    LmpClient.Nsp.SplitOrbit.Begin(vessel,protoPart.partRef.vessel,GameTime);"
                 $end = "} finally {`n                    $end"

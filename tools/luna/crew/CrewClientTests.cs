@@ -43,9 +43,28 @@ internal static class CrewClientTests
         Transfer(seat,suit,crew);
         MainSystem.Frame();
         Expect();
+        // ForceSetActiveVessel clears ready until KSP completes the change of focus.
         suit.module.Ready = true;
+        FlightGlobals.ready = false;
+        MainSystem.Frame();
+        Expect();
+        FlightGlobals.ready = true;
         MainSystem.Frame();
         Expect("A Crew modified","E Kerbal EVA","roster");
+        const string confirmed = "Kerbal boarded vessel";
+        if (CrewClient.ProtectActive(eva.id,true,confirmed) ||
+            !CrewClient.ProtectActive(eva.id,false,confirmed) ||
+            !CrewClient.ProtectActive(eva.id,true,"Destroyed") ||
+            CrewClient.ProtectActive(a.id,true,confirmed))
+            throw new Exception("active EVA after handover");
+        VesselCommon.IsSpectating = true;
+        if (CrewClient.ProtectActive(eva.id,true,confirmed))
+            throw new Exception("spectator kept the retired EVA");
+        VesselCommon.IsSpectating = false;
+        HighLogic.LoadedSceneIsFlight = false;
+        if (CrewClient.ProtectActive(eva.id,true,"Destroyed"))
+            throw new Exception("inactive scene incorrectly protects an EVA");
+        HighLogic.LoadedSceneIsFlight = true;
         var kit = new ModuleInventoryPart { part=suit, kerbalReference=crew };
         GameEvents.onModuleInventorySlotChanged.Send(kit,0);
         GameEvents.onModuleInventorySlotChanged.Send(kit,0);
@@ -62,11 +81,42 @@ internal static class CrewClientTests
         Expect();
         Transfer(suit,left,crew);
         if (!CrewClient.IsBoarding(eva) || CrewClient.IsBoarding(a)) throw new Exception("boarding guard");
+        FlightGlobals.ready = false;
         CrewClient.Board(eva.id,b);
         CrewClient.Board(eva.id,b);
+        FlightGlobals.ready = true;
         MainSystem.Frame();
         Expect("B Crew boarded","roster","Kerbal boarded vessel","unlock","kill");
         if (CrewClient.IsBoarding(eva)) throw new Exception("stale guard");
+        if (!CrewClient.ProtectActive(b.id,true,confirmed))
+            throw new Exception("a boarding packet may not remove a cabin");
+        // Reject an attempted transfer in a different session, an unrelated
+        // target, or by an observer even if the switch leaves ready false.
+        var late = new Vessel("Late") { isEVA=true };
+        var oldSeat = new Part(late);
+        var target = new Vessel("Land");
+        var cabin = new Part(target);
+        var bob = new ProtoCrewMember { name="Bob" };
+        for (int i=0; i<5; ++i)
+        {
+            oldSeat.protoModuleCrew.Add(bob);
+            FlightGlobals.ActiveVessel=late;
+            VesselCommon.IsSpectating=i==0;
+            Transfer(oldSeat,cabin,bob);
+            FlightGlobals.ready=false;
+            if (i==1) ClockClient.Current.Session++;
+            if (i==2) FlightGlobals.ActiveVessel=a;
+            if (i==3) cabin.protoModuleCrew.Remove(bob);
+            if (i==4) ClockClient.Paused=true;
+            CrewClient.Board(late.id,target);
+            cabin.protoModuleCrew.Clear();
+            FlightGlobals.ready=true;
+            ClockClient.Paused=false;
+            VesselCommon.IsSpectating=false;
+            MainSystem.Frame();
+            Expect();
+        }
+        FlightGlobals.ActiveVessel=b;
         Transfer(left,right,crew);
         MainSystem.Frame();
         Expect("roster","B Crew modified");
@@ -88,7 +138,7 @@ internal static class CrewClientTests
         GameEvents.onPartRepaired.Fire(suit);
         MainSystem.Frame();
         Expect();
-        Console.WriteLine("PASS T05 cliente com eventos simulados, troca de foco, inventário, reparo, assento, bloqueio, pausa e sessão");
+        Console.WriteLine("PASS T05 cliente com eventos simulados, troca de foco com ready=false, inventário, reparo, assento, bloqueio, pausa e sessão");
     }
 }
 
@@ -183,7 +233,12 @@ namespace LmpClient.Systems.Lock
         public bool ControlLockExists(Guid id) => id == Other;
         public bool ControlLockBelongsToPlayer(Guid id,string name) => id == FlightGlobals.ActiveVessel.id && id != Other;
         public bool UpdateLockBelongsToPlayer(Guid id,string name) => true;
-        public void ReleaseAllVesselLocks(string[] names,Guid id) => CrewClientTests.Sent("unlock");
+        public void ReleaseAllVesselLocks(string[] names,Guid id)
+        {
+            if (names != null || id == FlightGlobals.ActiveVessel.id)
+                throw new Exception("boarding unlocked the destination crew or vessel");
+            CrewClientTests.Sent("unlock");
+        }
     }
 }
 namespace LmpClient.Systems.KerbalSys

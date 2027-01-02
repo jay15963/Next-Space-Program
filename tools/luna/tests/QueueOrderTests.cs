@@ -83,6 +83,15 @@ public static partial class SpentTests
             var g=FromRoster();
             var q=Packet(g.a.id,Flight.DriftReason);
             Planetarium.ut=split;
+            foreach (var situation in new[]{ Vessel.Situations.ORBITING, Vessel.Situations.SUB_ORBITAL, Vessel.Situations.ESCAPING })
+            {
+                g.a.situation=situation;
+                Check(Parent(g,q) && Parent(g,Packet(g.a.id,"Part undocked")),
+                    "spectator waits for real separation before replacing the active orbital vessel");
+                Check(!Parent(g,Packet(g.a.id,"Crew boarded")),"do not delay EVA boarding");
+                SplitSeat.ClearAhead();
+            }
+            g.a.situation=Vessel.Situations.FLYING;
             Check(Parent(g,q),"inclusive UT and wall origin");
             UnityEngine.Time.realtimeSinceStartup+=.249f;
             Check(Parent(g,q),"still within original wall deadline");

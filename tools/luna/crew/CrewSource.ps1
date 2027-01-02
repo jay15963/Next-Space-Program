@@ -6,6 +6,9 @@ function New-NspCrewSource([string]$Source, [string]$Output) {
         'VesselCrewEvents.cs' = '605156345FA1509D5DA8FDDCCDF061107AC182376C6E698DAE00E647206ED53D'
         'VesselCrewSystem.cs' = '8955D6E4D6B65E46C3611F2FFCD8892D2A3A3DA7270972F43B0359E73CE69B35'
         'VesselRemoveEvents.cs' = 'E86DD6802AFE99608584B00EB83C554BDF90EFD042E36F4D62410EBD9D32A99A'
+        # Either upstream or the same file after applying the observer's HoldRemoval guard.
+        'VesselRemoveMessageHandler.cs' = @('98D80556C8D2FEBC87DEFFC5084B4DB5EC86F8AFB23882EFA2CF706422B5E077',
+            '75F5339E055BE3942FB4F4A2C673D7908742BCD9693EC71037F595F93F4601A9')
         'KerbalSystem.cs' = '79A2CE94DB76F2F9E9CADF506AB743F27351B785A3E03B76563FE8B101661DAC'
     }
     if (!$expected.ContainsKey($name)) { throw "Unknown crew input $name" }
@@ -13,7 +16,7 @@ function New-NspCrewSource([string]$Source, [string]$Output) {
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $actual = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-','') }
     finally { $hash.Dispose() }
-    if ($actual -ne $expected[$name]) { throw "Unexpected LMP crew source $name" }
+    if ($actual -notin $expected[$name]) { throw "Unexpected LMP crew source $name" }
 
     switch ($name) {
         'VesselCrewEvents.cs' {
@@ -38,6 +41,11 @@ function New-NspCrewSource([string]$Source, [string]$Output) {
                     "LmpClient.Nsp.CrewClient.$method();")
                 $text = $text.Replace("            EvaEvent.onCrewEvaReady.$action(VesselCrewEvents.CrewEvaReady);`n",'')
             }
+        }
+        'VesselRemoveMessageHandler.cs' {
+            $anchor = '!VesselCommon.IsSpectating && FlightGlobals.ActiveVessel && FlightGlobals.ActiveVessel.id == msgData.VesselId'
+            if (!$text.Contains($anchor)) { throw 'Expected Luna active vessel guard' }
+            $text = $text.Replace($anchor,'LmpClient.Nsp.CrewClient.ProtectActive(msgData.VesselId, msgData.AddToKillList, msgData.Reason)')
         }
         'VesselRemoveEvents.cs' {
             $anchor = '            //Only send the vessel remove msg if we own the unloaded update lock'

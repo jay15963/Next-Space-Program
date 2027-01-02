@@ -60,6 +60,7 @@ $observerSources = @(
     'Systems\VesselDecoupleSys\VesselDecouple.cs'
 )
 $clockSources = @(
+    'Systems\VesselUndockSys\VesselUndock.cs'
     'Systems\VesselProtoSys\VesselProto.cs'
     'Systems\VesselProtoSys\VesselProtoQueue.cs'
     'Utilities\UpdateHandler.cs'
@@ -75,6 +76,8 @@ $clockSources = @(
     'Network\NetworkConnection.cs'
     'Systems\VesselLockSys\VesselLockEvents.cs'
     'Systems\VesselLockSys\VesselLockSystem.cs'
+    'Systems\VesselRemoveSys\VesselRemoveSystem.cs'
+    'VesselUtilities\VesselLoader.cs'
     'Systems\VesselFairingsSys\VesselFairingEvents.cs'
     'Systems\SafetyBubble\SafetyBubbleSystem.cs'
     'Systems\VesselPartSyncFieldSys\VesselPartSyncField.cs'
@@ -94,6 +97,7 @@ $crewSources = @(
     'Systems\VesselCrewSys\VesselCrewEvents.cs'
     'Systems\VesselCrewSys\VesselCrewSystem.cs'
     'Systems\VesselRemoveSys\VesselRemoveEvents.cs'
+    'Systems\VesselRemoveSys\VesselRemoveMessageHandler.cs'
     'Systems\KerbalSys\KerbalSystem.cs'
 )
 $crewCount = 0
@@ -163,7 +167,10 @@ if ($Radmin) {
     $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickWire.cs'
     $files+=Join-Path $PSScriptRoot 'lan\QuickClient.cs'
-    foreach($file in 'WorkshopWire','WorkshopClient','EditorAdapter','CraftMerge') {
+    foreach($file in 'ManeuverWire','ManeuverClient') {
+        $files+=Join-Path $PSScriptRoot "maneuver\$file.cs"
+    }
+    foreach($file in 'WorkshopWire','WorkshopClient','WorkshopPresence','EditorAdapter','CraftMerge') {
         $files+=Join-Path $PSScriptRoot "editor\$file.cs"
     }
 }
@@ -194,7 +201,7 @@ if ($SharedTimePrototype) {
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
     $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'
     $files+=Join-Path $PSScriptRoot 'time\EngineWitness.cs'
-    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','FlightKeys','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
+    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','FlightKeys','CockpitMenu','FlightFocus','DockingContact','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }
 }

@@ -1,5 +1,7 @@
 # Estado do projeto
 
+**v0.1.2 em teste** • A dupla testou a 0.1.1 no Radmin. A [rodada seguinte](tests/dupla-012.md) inclui a escolha do modo de construção, cursores, prévia de movimento, câmera local, manobras por nave, foco de espectadores, alvo, embarque e contato das portas. Os testes de código e de servidor simulado passaram. Ainda falta comprovar a experiência em dois PCs, sobretudo a aproximação final. O último registro do voo anterior perdeu uma porta sem registrar a causa. Manter as cópias antigas separadas.
+
 **v0.1.1 em teste** • [Correções do relógio e hangar compartilhado](tests/editor-compartilhado.md). A edição da mesma nave substitui a proposta de veículos independentes em R26. O servidor combina alterações compatíveis, guarda o projeto e o recupera com F9. O espectador continua sem comandos de voo. O ensaio com dois clientes simulados passou. Repetir no VAB e no SPH em dois PCs pelo Radmin antes de declarar T08 validado em jogo.
 
 **v0.1.0 • primeira versão jogável em Sandbox. A dupla entra na fase de lapidação.** A `main` integra QA até `bbd5092`, desenvolvimento até `183b237` e os ajustes do marco. Os [cinco casos de QA](tests/qa/rodada-01.md) passaram nas reproduções locais com `-RequireFix`. O [item 6](tests/rodada-06.md) acrescentou F5 e F9 do anfitrião. Fazer o [ensaio em dois PCs](tests/sandbox-dupla.md) com uma partida curta. Manter FMRS, economia, agências e Homestead Lite fora desta rodada.

@@ -42,7 +42,8 @@ public static class LockCheck {
         foreach (bool active in new[] { true, false }) {
             LmpClient.Nsp.ClockClient.Active = active;
             ControlTypes applied = $guard;
-            if ((BlockAllControls ^ applied) != (active ? ControlTypes.TIMEWARP : 0) ||
+            var allowed = ControlTypes.TIMEWARP | ControlTypes.VESSEL_SWITCHING | ControlTypes.TARGETING;
+            if (applied != (active ? BlockAllControls & ~allowed : BlockAllControls) ||
                 (applied & ControlTypes.THROTTLE) == 0 || (applied & ControlTypes.STAGING) == 0)
                 throw new System.Exception("Spectator mask changed other controls or blocked shared time");
         }
@@ -50,4 +51,4 @@ public static class LockCheck {
 }
 "@
 [LockCheck]::Run()
-Write-Output 'PASS generated Luna spectator lock with KSP control mask, only TIMEWARP released'
+Write-Output 'PASS generated Luna spectator lock with KSP control mask, time, local targeting and switching allowed without piloting'

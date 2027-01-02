@@ -87,7 +87,7 @@ namespace LmpClient.Nsp
                 v.rootPart == null || v.orbitDriver == null || !v.orbitDriver.Ready() ||
                 NspDocking.Pending(v) || VesselRemoveSystem.Singleton.VesselWillBeKilled(v.id)) return false;
             if (VesselCommon.IsSpectating) return true;
-            if (!FlightChannel.Own(v.id)) return false;
+            if (!FlightChannel.Own(v.id) || !ManeuverClient.CanSnapshot(v)) return false;
 
             // SendVesselMessage schedules serialization on another thread.
             // Serialize the same native proto immediately, before queuing Ready.

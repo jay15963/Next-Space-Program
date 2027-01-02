@@ -24,7 +24,10 @@ public sealed class Vessel
     public float mainThrottle;
 }
 public sealed class Part { public Vessel vessel; public uint flightID; }
-public sealed class UIPartActionButton { public Part Part; }
+public sealed class UIPartActionButton { public Part Part; public bool IsModule; }
+public class PartModule { public Part part; }
+public sealed class BaseEvent { public string name; }
+public sealed class ModuleDockingNode : PartModule { public BaseEvent evtSetAsTarget, evtUnsetTarget; }
 public sealed class UIPartActionFieldItem { public Part Part; }
 public sealed class UIPartActionController
 {

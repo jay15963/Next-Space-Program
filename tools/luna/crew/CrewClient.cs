@@ -31,7 +31,7 @@ namespace LmpClient.Nsp
 
             internal bool Seated => Alive(Destination) && Destination.id == To &&
                 Seat != null && Seat.vessel == Destination && Crew != null &&
-                Seat.protoModuleCrew.Contains(Crew) && Current(Session);
+                Seat.protoModuleCrew.Contains(Crew) && Connected && ClockClient.Current.Session == Session;
         }
 
         private sealed class Change
@@ -48,8 +48,11 @@ namespace LmpClient.Nsp
         private static Guid transitionFrom, transitionTo;
         private static bool enabled;
 
-        private static bool Running => enabled && MainSystem.NetworkState == ClientState.Running &&
-            ClockClient.HasClock && !ClockClient.Paused && HighLogic.LoadedSceneIsFlight && FlightGlobals.ready;
+        // Starting an action requires a ready flight. Completing a transfer
+        // that was already authorized must survive KSP's change of focus.
+        private static bool Connected => enabled && MainSystem.NetworkState == ClientState.Running &&
+            ClockClient.HasClock && !ClockClient.Paused && HighLogic.LoadedSceneIsFlight;
+        private static bool Running => Connected && FlightGlobals.ready;
         private static bool Current(long session) => Running && ClockClient.Current.Session == session;
         private static bool Alive(Vessel v) => v != null && v.id != Guid.Empty &&
             v.loaded && v.state != Vessel.State.DEAD;
@@ -131,7 +134,7 @@ namespace LmpClient.Nsp
                 if (!move.Seated || eva == null || !Alive(move.Source) || move.Source.id != move.From ||
                     eva.vessel != move.Destination || !move.Destination.isEVA) yield break;
             }
-            while (!eva.Ready);
+            while (!eva.Ready || !FlightGlobals.ready);
 
             foreach (var part in move.Source.parts)
                 if (part != null && part.protoModuleCrew.Contains(move.Crew)) yield break;
@@ -139,6 +142,17 @@ namespace LmpClient.Nsp
             Send(move.Source, "Crew modified");
             Send(move.Destination, "Kerbal EVA");
             KerbalSystem.Singleton.MessageSender.SendKerbal(move.Crew);
+        }
+
+        // The spectator flag can already be down by the time the server
+        // confirms a handover. Only its paired, confirmed boarding event may
+        // retire a still-focused EVA. Ordinary pilots keep Luna's protection.
+        internal static bool ProtectActive(Guid id, bool confirmed, string reason)
+        {
+            if (!HighLogic.LoadedSceneIsFlight || VesselCommon.IsSpectating) return false;
+            var active = FlightGlobals.ActiveVessel;
+            return active != null && active.id == id &&
+                !(active.isEVA && confirmed && reason == "Kerbal boarded vessel");
         }
 
         internal static bool IsBoarding(Vessel dying) => boarding != null && dying != null &&
@@ -152,11 +166,17 @@ namespace LmpClient.Nsp
             var move = boarding;
             if (move == null || move.From != id || move.Frame != UnityEngine.Time.frameCount) return;
             boarding = null;
-            if (!move.Local || !move.Seated || move.Destination != vessel || vessel.isEVA) return;
+            // proceedAndBoard calls ForceSetActiveVessel, which sets
+            // FlightGlobals.ready=false *before* this postfix. The seat,
+            // original pilot, frame, session and new focus prove the move.
+            if (!move.Local || !move.Seated || move.Destination != vessel || vessel.isEVA ||
+                FlightGlobals.ActiveVessel != vessel) return;
             Send(vessel, "Crew boarded");
             KerbalSystem.Singleton.MessageSender.SendKerbal(move.Crew);
             VesselRemoveSystem.Singleton.MessageSender.SendVesselRemove(id, false, "Kerbal boarded vessel");
-            LockSystem.Singleton.ReleaseAllVesselLocks(new[] { move.Crew.name }, id);
+            // The Kerbal now belongs to the active cabin. Releasing the
+            // name here drops its live lock along with the retired suit.
+            LockSystem.Singleton.ReleaseAllVesselLocks(null, id);
             VesselRemoveSystem.Singleton.KillVessel(id, true, "Kerbal boarded vessel");
         }
 

@@ -1,4 +1,6 @@
 using System;
+using P = Nsp.Time.ManeuverWire;
+using LmpCommon.Locks;
 using System.Linq;
 using System.Net;
 using System.IO;
@@ -123,6 +125,46 @@ internal class GlobalSessionTests
         "pid = "+ship.ToString("N")+"\nname = Trial\n"+string.Concat(new[]{"ORBIT","ACTIONGROUPS","DISCOVERY","FLIGHTPLAN","CTRLSTATE","VESSELMODULES"}
         .Select(k=>k+"\n{\n\tn = 1\n}\n"))+"PART\n{\n\tname = unit\n\tuid = "+uid+"\n\tcrew = Test\n\tRESOURCE\n\t{\n\t\tname = LiquidFuel\n\t\tamount = 25\n\t}\n}\n";
 
+    static void PlanFocus(ClientStructure c)
+    {
+        var f=Frame(c);
+        Send(c,Wire.Channel,new Wire.Command{Session=f.Session,Revision=f.Revision,Seq=2,
+            Vessel=ship,Alarm=double.PositiveInfinity,Warning=f.Warning}.Encode());
+        Send(c,P.Channel,new P {Session=f.Session, Visit=1, Vessel=ship, Op=P.Open}.Encode());
+    }
+
+    static P PlanLast(ClientStructure c)
+    {
+        var d=c.SendMessageQueue.Select(m=>m.Data).OfType<ModMsgData>().Last(m=>m.ModName==P.Channel);
+        return P.Read(d.Data,d.NumBytes);
+    }
+
+    static void PlanWrite(ClientStructure c,int seq,int rev,int x)
+    {
+        Send(c,P.Channel,new P {Vessel=ship,Session=Frame(c).Session,Visit=1,Op=P.Set,Seq=seq,
+            Revision=rev, Nodes=new[]{new P.Node(3000,x,2,3)},Target=1,Patches=6}.Encode());
+    }
+
+    static void CheckPlans(ClientStructure a,ClientStructure b,bool save)
+    {
+        PlanFocus(a); PlanFocus(b);
+        if(!save)
+        {
+            Check(PlanLast(a).Nodes.Single().X==5 && PlanLast(b).Nodes.Single().X==5,"plan F9 restore");
+            Console.WriteLine("PASS T10 both solvers receive saved maneuver after F9");
+            return;
+        }
+        Check(LockSystem.AcquireLock(new LockDefinition(LockType.Control,a.PlayerName,ship),true,out _),"A control");
+        PlanWrite(a,1,0,4);
+        Check(PlanLast(b).Revision==1 && PlanLast(b).Nodes.Single().X==4,"A -> B");
+        PlanWrite(b,1,1,7);
+        Check(PlanLast(b).Op==P.Refused,"B spectator");
+        Check(LockSystem.AcquireLock(new LockDefinition(LockType.Control,b.PlayerName,ship),true,out _),"B control");
+        PlanWrite(b,2,1,5);
+        Check(PlanLast(a).Revision==2 && PlanLast(a).Nodes.Single().X==5,"B -> A");
+        Console.WriteLine("PASS T03 maneuver control and handoff");
+    }
+
     static void Main(string[] args)
     {
         string dir=AppContext.BaseDirectory;
@@ -148,6 +190,7 @@ internal class GlobalSessionTests
         }
         var b=Peer("PilotoB",15702); Join(b); plugin.OnUpdate();
         var x=new Editor(a); var y=new Editor(b);
+        CheckPlans(a,b,save);
         if(!save)
         {
             Check(Frame(a).Rate==1 && Frame(b).Rate==1 && Frame(a).Ut==Frame(b).Ut,"rejoin");
@@ -174,6 +217,8 @@ internal class GlobalSessionTests
         y.Edit(1,5,Design(12,22)); y.Read(1,6,Design(12,22));
         x.Enter(2); x.Read(0,6,Design(12,22));
         x.Leave(); y.Leave();
+        PlanWrite(b,3,2,10);
+        Check(PlanLast(a).Nodes.Single().X==10,"plan after F5");
         File.WriteAllText(crew,"gone"); File.WriteAllText(Path.Combine(root,"late.txt"),"late");
         VesselStoreSystem.CurrentVessels[ship]=new Hull(Craft(47)); VesselStoreSystem.BackupVessels();
         Say(a,QuickWire.Load,6); Say(b,QuickWire.Ready,6); Say(a,QuickWire.Ready,6);

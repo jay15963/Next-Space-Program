@@ -1,15 +1,17 @@
-# Sandbox da dupla • v0.1.1
+# Sandbox da dupla • v0.1.2
 
 A primeira versão jogável reúne os itens 1 a 6 e as correções de QA na `main`. Começar um universo separado para a minicampanha. Preservar as pastas anteriores para consulta. Não misturar versões de cliente e servidor.
 
 ## Abrir
 
-1. A usa `NSP-Sandbox-0.1.1/Anfitriao`. B extrai o pacote privado `NSP-Convidado-0.1.1.zip` em uma pasta local nova. O pacote contém o endereço privado do anfitrião. Não enviar o servidor, o jogo, endereços ou logs ao GitHub.
+1. A usa `NSP-Sandbox-0.1.2/Anfitriao`. B extrai o pacote privado `NSP-Convidado-0.1.2.zip` em uma pasta local nova. O pacote contém o endereço privado do anfitrião. Não enviar o servidor, o jogo, endereços ou logs ao GitHub.
 2. B pode executar `./Jogar-NSP.ps1 -PrepareOnly` pelo PowerShell 7 nessa pasta. O [preparador](../tools/luna/lan/New-SandboxGame.ps1) usa o KSP da Steam. Se necessário, passar `-Source` com o KSP limpo 1.12.5 em português ou o Retooled 1.13.0.11134. O pacote usa Luna NSP e Harmony sem expansões nem Homestead.
 3. Encerrar o Sandbox anterior após a saída dos jogadores. Entrar na mesma rede Radmin privada, só com conhecidos. A executa `./Jogar-NSP.ps1` na pasta nova, deixa o console aberto e espera o centro espacial. B abre o mesmo script de sua pasta sem parâmetros. Cada pessoa decide sobre o aviso de dados do Luna. Se necessário, escolher **Next Space Program** na lista do Luna.
 4. Conferir revisão e perfil nos dois PCs. O [abridor](../tools/luna/lan/Jogar-NSP.ps1) valida as DLLs e o destino. O console do anfitrião cuida do reinício pelo F9. Para encerrar, desconectar os dois, fechar o KSP e usar Ctrl+C no console do servidor. Conservar a pasta para continuar a mesma partida.
 
 ## Minicampanha sugerida
+
+Acompanhem os [nove pontos do segundo voo](dupla-012.md).
 
 | Etapa | Ensaio |
 | --- | --- |
@@ -21,7 +23,7 @@ A primeira versão jogável reúne os itens 1 a 6 e as correções de QA na `mai
 
 ## Construção simultânea
 
-Os dois edifícios mostram **uma única nave**. Quem entra recebe o projeto do servidor. **Novo e Abrir afetam os dois jogadores.** Uma cópia salva no PC é local. Soltem as peças e comparem a revisão na barra **Hangar único**. Se surgir conflito, refaçam a última edição recusada. Uma atualização pode limpar o histórico de desfazer e redefinir os assentos. Confiram a tripulação antes de lançar. Façam o [teste T08 da dupla](editor-compartilhado.md).
+Escolham **Hangar compartilhado** ao entrar para editar uma nave em comum. Neste modo, **Novo e Abrir afetam os dois jogadores**. O **Hangar individual** permite construir sem transmitir cursores e edições. Para trocar de modo, salvem o projeto local, saiam e entrem outra vez. No compartilhado, arrastem uma peça com peças filhas e comparem as revisões quando soltarem. Se surgir conflito, refaçam a última edição recusada. Uma atualização pode limpar o histórico de desfazer e redefinir os assentos. Confiram a tripulação antes de lançar. Façam o [teste T08 da dupla](editor-compartilhado.md).
 
 O convidado e o anfitrião podem usar **−**, **1×** e **+** em **NSP → Tempo de todos** ou na barra do hangar. Quem assiste mantém o acesso ao relógio. O piloto continua sendo o único com acesso aos comandos de voo.
 

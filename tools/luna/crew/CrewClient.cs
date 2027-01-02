@@ -13,8 +13,12 @@ namespace LmpClient.Nsp
 {
     // All callbacks run on Unity's main thread. Only the pilot that initiated
     // a stock transfer can finish it, even if KSP has since changed focus.
-    internal static class CrewClient
+    internal sealed class CrewClient
     {
+        // Retooled's EventData reads delegate.Target.GetType(). An instance
+        // target is required, and removal must reuse that same instance.
+        private static readonly CrewClient Listener = new CrewClient();
+        private CrewClient() { }
         private sealed class Move
         {
             internal Vessel Source, Destination;
@@ -57,11 +61,11 @@ namespace LmpClient.Nsp
         {
             if (enabled) return;
             enabled = true;
-            GameEvents.onCrewTransferred.Add(Transferred);
-            GameEvents.onModuleInventorySlotChanged.Add(Inventory);
-            GameEvents.onPartRepair.Add(Repaired);
-            GameEvents.onPartRepaired.Add(Repaired);
-            GameEvents.onWheelRepaired.Add(Repaired);
+            GameEvents.onCrewTransferred.Add(Listener.Transferred);
+            GameEvents.onModuleInventorySlotChanged.Add(Listener.Inventory);
+            GameEvents.onPartRepair.Add(Listener.Repaired);
+            GameEvents.onPartRepaired.Add(Listener.Repaired);
+            GameEvents.onWheelRepaired.Add(Listener.Repaired);
         }
 
         internal static void Disable()
@@ -70,11 +74,11 @@ namespace LmpClient.Nsp
             boarding = null;
             transitionFrom = transitionTo = Guid.Empty;
             Changes.Clear();
-            GameEvents.onCrewTransferred.Remove(Transferred);
-            GameEvents.onModuleInventorySlotChanged.Remove(Inventory);
-            GameEvents.onPartRepair.Remove(Repaired);
-            GameEvents.onPartRepaired.Remove(Repaired);
-            GameEvents.onWheelRepaired.Remove(Repaired);
+            GameEvents.onCrewTransferred.Remove(Listener.Transferred);
+            GameEvents.onModuleInventorySlotChanged.Remove(Listener.Inventory);
+            GameEvents.onPartRepair.Remove(Listener.Repaired);
+            GameEvents.onPartRepaired.Remove(Listener.Repaired);
+            GameEvents.onWheelRepaired.Remove(Listener.Repaired);
         }
 
         private static void Send(Vessel v, string reason) =>
@@ -82,7 +86,7 @@ namespace LmpClient.Nsp
 
         // KSP 1.12.5 raises this after changing both seat lists, before
         // CrewWasModified, ForceSetActiveVessel and (on boarding) EVA.Die.
-        private static void Transferred(GameEvents.HostedFromToAction<ProtoCrewMember, Part> data)
+        private void Transferred(GameEvents.HostedFromToAction<ProtoCrewMember, Part> data)
         {
             if (data.from == null || data.to == null || data.host == null) return;
             Vessel from = data.from.vessel, to = data.to.vessel;
@@ -158,7 +162,7 @@ namespace LmpClient.Nsp
 
         // Slot events reflect actual edits. onModuleInventoryChanged also
         // fires on load and would send the host's own update back to it.
-        private static void Inventory(ModuleInventoryPart module, int slot)
+        private void Inventory(ModuleInventoryPart module, int slot)
         {
             if (module == null || !Running) return;
             Vessel v = module.part != null ? module.part.vessel : null;
@@ -168,7 +172,7 @@ namespace LmpClient.Nsp
             Queue(v, "EVA inventory", module);
         }
 
-        private static void Repaired(Part part)
+        private void Repaired(Part part)
         {
             if (part != null) Queue(part.vessel, "EVA repair");
         }

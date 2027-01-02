@@ -16,7 +16,7 @@ Carregar identificadores distintos de sessão, geração após restauração, jo
 
 ## Uma atualização da simulação
 
-1. Validar geração e sequência da entrada. Reter a contribuição de cada jogador por tecla e por veículo até soltura, desconexão ou troca de foco. Comparar o efeito combinado com o teclado de referência de T03. Se dois jogadores seguram a mesma tecla, um soltar não libera o outro.
+1. Validar o piloto de cada nave antes de transmitir ou gravar comandos. Descartar entradas de espectadores, inclusive durante a troca de piloto. Uma réplica pode reproduzir efeitos visuais sem somar empuxo ou consumo. Conferir a troca de papéis em T03.
 2. Aplicar a taxa global respeitando o primeiro evento de redução anunciado. Programar alarmes no host antes de avançar. Sob pausa, bloquear qualquer avanço de tempo, física e processamento em segundo plano. Ver D02 para comandos concorrentes do relógio.
 3. Calcular contato numa única referência. Para acoplagem, capturar os dois conjuntos, confirmar a nova composição e invalidar atualizações de posição dos conjuntos antigos. A separação produz duas referências independentes. Evitar recriar naves ao receber confirmações repetidas.
 4. Registrar eventos persistentes por identificador estável e geração. Se uma entrega ou conclusão já tiver sido aplicada, devolver o resultado anterior. Uma transferência debita e credita em conjunto ou falha inteira.

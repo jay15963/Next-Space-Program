@@ -19,9 +19,9 @@ Estas são as decisões do grupo. Os IDs mantêm a numeração do briefing. As c
 
 | ID | Tema | Regra | Testes |
 |---|---|---|---|
-| R09 | Pilotagem | Todos podem assumir qualquer nave pronta e continuar a missão de qualquer agência. | T03, T06 |
-| R10 | Controles simultâneos | Todos têm acesso completo. Se um segura Shift e outro Ctrl, aplicar ambos como no mesmo teclado. A ordem de chegada dos pacotes e o cargo do jogador não escolhem um vencedor. | T03 |
-| R11 | Funções | A equipe combina quem pilota, opera peças ou executa experimentos. Nenhum cargo fixo restringe o comando. | T03 |
+| R09 | Pilotagem | Qualquer jogador pode assumir uma nave pronta que esteja livre e continuar a missão de qualquer agência. | T03, T06 |
+| R10 | Piloto único | Só o piloto com controle da nave pode comandar o voo, estágios e peças. Os demais observam, com câmera própria. O relógio e os alarmes continuam comuns. | T03 |
+| R11 | Funções | O grupo combina quem assume quando o piloto liberar o controle. Cada jogador pode pilotar uma nave diferente ao mesmo tempo. | T03 |
 | R12 | Acoplagem | Acoplar ou desacoplar livremente. O conjunto e os veículos separados permanecem acessíveis a todos. | T04 |
 | R13 | Atividade extraveicular | Kerbals de vários jogadores podem realizar EVA, construir e reparar juntos. | T05 |
 | R14 | Colisão | Manter colisões físicas entre jogadores. A proteção provisória na saída da plataforma fica limitada ao caso R28. | T04, T08 |

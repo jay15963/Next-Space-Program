@@ -172,73 +172,11 @@ namespace Nsp.Time
         }
     }
 
-    internal sealed class PartOrder
+    // Consume these on both ends even when relayed by an older peer.
+    // No parser, sender or replay queue survives for either channel.
+    internal static class RetiredControls
     {
-        internal const string Channel = "NSP.Part.1";
-        internal const byte Button = 1, Number = 2, Toggle = 3, Option = 4;
-        internal long Session, Seq, Focus, Revision, Stamp, Ticket;
-        internal Guid Vessel;
-        internal uint Part;
-        internal int Slot;
-        internal string Module, Name, Text = "";
-        internal byte Kind;
-        internal double Value;
-        internal bool Result;
-
-        internal byte[] Encode()
-        {
-            using (var stream = new MemoryStream())
-            using (var w = new BinaryWriter(stream))
-            {
-                w.Write(Session); w.Write(Seq); w.Write(Focus); w.Write(Revision); w.Write(Stamp);
-                w.Write(Ticket); w.Write(Vessel.ToByteArray()); w.Write(Part); w.Write(Slot);
-                w.Write(Module); w.Write(Name); w.Write(Kind); w.Write(Value); w.Write(Text); w.Write(Result);
-                return stream.ToArray();
-            }
-        }
-
-        internal static PartOrder Parse(byte[] bytes, int n)
-        {
-            if (bytes == null || n < 85 || n > bytes.Length || n > 2048) return null;
-            try
-            {
-                using (var r = new BinaryReader(new MemoryStream(bytes,0,n,false)))
-                {
-                    var c = new PartOrder { Session=r.ReadInt64(), Seq=r.ReadInt64(), Focus=r.ReadInt64(),
-                        Revision=r.ReadInt64(), Stamp=r.ReadInt64(), Ticket=r.ReadInt64(),
-                        Vessel=new Guid(r.ReadBytes(16)), Part=r.ReadUInt32(), Slot=r.ReadInt32(),
-                        Module=r.ReadString(), Name=r.ReadString(), Kind=r.ReadByte(), Value=r.ReadDouble(),
-                        Text=r.ReadString(), Result=r.ReadBoolean() };
-                    if (r.BaseStream.Position != n || c.Session <= 0 || c.Seq <= 0 || c.Focus <= 0 ||
-                        c.Revision < 0 || c.Stamp <= 0 || c.Vessel == Guid.Empty || c.Ticket < 0 ||
-                        c.Part == 0 || c.Slot < -1 || c.Slot > 1024 || c.Module.Length > 128 ||
-                        (c.Slot == -1) != (c.Module.Length == 0) || c.Name.Length == 0 ||
-                        c.Name.Length > 128 || c.Text.Length > 256 || c.Kind < Button || c.Kind > Option ||
-                        double.IsNaN(c.Value) || double.IsInfinity(c.Value) ||
-                        (c.Kind == Toggle && c.Value != 0 && c.Value != 1)) return null;
-                    return c;
-                }
-            }
-            catch (Exception e) when (e is IOException || e is FormatException || e is ArgumentException) { return null; }
-        }
-    }
-
-    // Only the host mints tickets. Treat simultaneous clicks on a toggle as
-    // one activation, even when the requests originated in different seats.
-    internal sealed class PartGate
-    {
-        private readonly Dictionary<string,double> presses = new Dictionary<string,double>();
-        private long serial;
-        internal long Admit(PartOrder order, double now)
-        {
-            if (order.Kind == PartOrder.Button)
-            {
-                string id = order.Vessel + "/" + order.Part + "/" + order.Slot + "/" + order.Name;
-                if (presses.TryGetValue(id,out var last) && now-last < 0.25) return 0;
-                if (presses.Count >= 512) presses.Clear();
-                presses[id] = now;
-            }
-            return ++serial;
-        }
+        internal static bool Matches(string channel) =>
+            channel == "NSP.Keys.1" || channel == "NSP.Part.1";
     }
 }

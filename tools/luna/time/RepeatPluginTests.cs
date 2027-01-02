@@ -1,5 +1,5 @@
 // Standalone read-only callback harness. Compile against ClockPlugin, UniverseClock,
-// Wire, FlightWire, KeySample and FlightHost with the in-memory doubles below.
+// Wire, FlightWire and FlightHost with the in-memory doubles below.
 // No game, Luna runtime or network resources are started.
 using System;
 using System.Collections.Generic;
@@ -14,10 +14,6 @@ namespace Nsp.Time
 {
     public sealed partial class ClockPlugin
     {
-        private long keyFloor, keySerial;
-        private double nextKeys;
-        private void ReceiveKeys(ClientStructure c, ModMsgData m) { }
-        private void PublishKeys(double now, bool force) { }
         private void RouteFx(ClientStructure c, ModMsgData m) { }
 
         private static void Require(bool pass, string why)
@@ -35,6 +31,22 @@ namespace Nsp.Time
                 Warning=reason==Wire.Resume?Math.Max(1,warning):reason==0?warning:0,
                 Alarm=double.PositiveInfinity, Reason=reason, Vessel=vesselId };
             OnMessageReceived(client,new TestMessage(Wire.Channel,cmd.Encode()));
+        }
+
+        private void RejectLegacyControls(ClientStructure observer)
+        {
+            var sent = seats.Values.Sum(s => s.Connection.Received.Count);
+            var before = seats[observer].Ack;
+            foreach (string channel in new[] { "NSP.Keys.1", "NSP.Part.1" })
+            foreach (bool relay in new[] { false, true })
+            {
+                var packet = new TestMessage(channel,new byte[68]);
+                ((ModMsgData)packet.Data).Relay = relay;
+                OnMessageReceived(observer,packet);
+                Require(packet.Handled, "legacy command left for Luna to relay");
+            }
+            Require(before == seats[observer].Ack && sent == seats.Values.Sum(s => s.Connection.Received.Count),
+                "legacy flight controls changed the clock or triggered a delivery");
         }
 
         private void CheckPresence(ClientStructure viewer, ClientStructure pilot, long incident)
@@ -77,7 +89,7 @@ namespace Nsp.Time
             h.OnClientAuthenticated(a);
             h.OnClientAuthenticated(b);
             h.OnClientAuthenticated(c);
-            h.Send(a,1,h.clock.Revision,0,Guid.Empty);
+            h.Send(a,1,h.clock.Revision,0,vesselId);
             h.Send(c,1,h.clock.Revision,0,other);
             LockSystem.LockQuery.Owners[vesselId] = "B";
             LockSystem.LockQuery.Owners[other] = "C";
@@ -91,7 +103,14 @@ namespace Nsp.Time
                     Alt=578, ComAlt=572, Hagl=513, Velocity=new[] { 0d,-129d,0d },
                     Rotation=new[] {0d,0d,0d,1d}, Angular=new double[3] }
             };
+            h.RejectLegacyControls(a);
+            source.Session=h.seats[a].Session;
+            h.OnMessageReceived(a,new TestMessage(FuelState.Channel,source.Encode()));
+            Require(h.seats[a].Fuel==null, "spectator wrote fuel");
+            source.Session=h.seats[b].Session;
             h.OnMessageReceived(b,new TestMessage(FuelState.Channel,source.Encode()));
+            Require(h.seats[b].Fuel?.Vessel==vesselId, "owner could not publish fuel");
+            Console.WriteLine("PASS observer cannot relay keys, PAW or write fuel, owner can publish");
             h.OnClientDisconnect(b);
             var checkpoint = h.frozen;
             long first = h.clock.EmergencyId;

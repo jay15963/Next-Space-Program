@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $info=Get-Content -LiteralPath "$root\Partida.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($info.Player -notin 'PilotoA','PilotoB' -or $info.Revision -ne '78e8eb8') { throw 'Perfil desconhecido.' }
+if ($info.Player -notin 'PilotoA','PilotoB' -or $info.Revision -cnotmatch '\A[0-9a-f]{7,12}\z') { throw 'Perfil desconhecido.' }
 $isHost=$info.Player -eq 'PilotoA'
 $game=Join-Path $root 'Jogo'
 function Find-NspSteamGame {

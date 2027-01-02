@@ -10,7 +10,7 @@
 ## Invariantes do jogo
 
 - O universo tem uma data para todos. Distinguir 1×, pausa de emergência e restauração. Nunca descartar o alarme de um cliente para manter o warp.
-- Comunicação entre amigos é parte da jogabilidade. Todos podem comandar a nave. Comandos simultâneos são entradas conjuntas. Nunca inventar prioridade de piloto ou usar o último pacote como desempate.
+- Cada nave tem um piloto por vez. Os demais podem observar e mover a câmera. Só assumem depois da liberação do comando. Preservar o controle coletivo do tempo e os alarmes.
 - Uma ação física ou econômica deve ter um único efeito confirmado. Verificar repetição, atraso, desconexão e restauração. Controlar uma nave não concede tecnologia para fabricá-la.
 - Acoplar, desacoplar e trocar de piloto deve conservar partes, tripulação e recursos descontados os consumos reais. Se existir divergência, documentar e reproduzir antes de aplicar compensações que possam apagar dados.
 - F5/F9 globais são do host. Qualquer jogador conectado pode retomar após queda de um convidado. O FMRS bloqueia entradas enquanto o host está recuperando um estágio.

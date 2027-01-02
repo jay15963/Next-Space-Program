@@ -14,9 +14,14 @@ namespace UnityEngine {
     public static class Debug { public static void Log(string s) { Output.Add(s); } public static List<string> Output = new List<string>(); }
     public class Object { public static implicit operator bool(Object o)=>o!=null; }
     public struct Quaternion {
-        public static Quaternion Slerp(Quaternion a,Quaternion b,float t)=>a;
-        public static Quaternion operator *(Quaternion a,Quaternion b)=>a;
-        public static Vector3d operator *(Quaternion a,Vector3d b)=>b;
+        // Only quarter turns about Z are needed for these endpoint tests.
+        public int Turns;
+        public static Quaternion Slerp(Quaternion a,Quaternion b,float t)=>t==1?b:a;
+        public static Quaternion operator *(Quaternion a,Quaternion b)=>new Quaternion {Turns=(a.Turns+b.Turns)%4};
+        public static Vector3d operator *(Quaternion a,Vector3d b){
+            for(int i=0;i<a.Turns;i++) b=new Vector3d(-b.y,b.x,b.z);
+            return b;
+        }
     }
     public class Transform { public Quaternion rotation; public Vector3d position; }
     public class Rigidbody:UnityEngine.Object { public bool isKinematic; }
@@ -147,6 +152,7 @@ public sealed class Vessel:UnityEngine.Object {
     public Part rootPart=new Part();
     public List<Part> parts=new List<Part>();
     public Orbit orbit=new Orbit();
+    public Vector3d localCoM;
     public Vector3d CoMD=new Vector3d(625438,15,9), velocityD=new Vector3d(375,1,2);
     public Precalc precalc=new Precalc();
     public double heightFromTerrain, staticPressurekPa, latitude,longitude,altitude;

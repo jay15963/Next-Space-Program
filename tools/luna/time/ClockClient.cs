@@ -97,7 +97,6 @@ namespace LmpClient.Nsp
             FlightKeys.Reset(true);
             EngineHandoff.Clear();
             CockpitMenu.EndMenu();
-            PartMenu.Clear();
             FuelTransfer.Reset();
             LandingRecovery.Reset();
             RemoteExhaust.Clear(true);
@@ -192,12 +191,7 @@ namespace LmpClient.Nsp
             }
             if (data.ModName == global::Nsp.Time.FxSample.Channel) { RemoteExhaust.Receive(data); return true; }
             if (data.ModName == global::Nsp.Time.FuelState.Channel) { FuelTransfer.Receive(data); return true; }
-            if (data.ModName == global::Nsp.Time.PartOrder.Channel) { PartMenu.Receive(data); return true; }
-            if (data.ModName == global::Nsp.Time.KeySample.Channel)
-            {
-                if (active) FlightKeys.Receive(data, frame);
-                return true;
-            }
+            if (global::Nsp.Time.RetiredControls.Matches(data.ModName)) return true;
             if (data.ModName != Wire.Channel) return false;
             if (!active || data.Relay || !data.Reliable) return true;
             var value = Wire.Frame.Parse(data.Data, data.NumBytes);
@@ -364,7 +358,7 @@ namespace LmpClient.Nsp
         internal static bool ReportResources(Vessel vessel)
         {
             if (!Active) return true;
-            if (Paused) return false;
+            if (Paused || vessel == null || vessel != FlightGlobals.ActiveVessel || !FlightChannel.Own(vessel.id)) return false;
             double now = Now;
             bool powered = vessel.ctrlState != null && vessel.ctrlState.mainThrottle > 0.001f;
             if (vessel.id == lastReported && !burning && !powered && now < nextResource) return false;

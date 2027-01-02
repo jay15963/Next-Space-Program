@@ -122,33 +122,12 @@ public static class FlightWireTests
             Check(Read()==null, "invalid amount");
         }
 
-        var p = new PartOrder { Session=1, Seq=1, Focus=2, Stamp=3, Vessel=vessel,
-            Part=42, Slot=0, Module="ModuleEnginesFX", Name="Activate", Kind=PartOrder.Button };
-        PartOrder Decode()
-        {
-            byte[] b = p.Encode();
-            return PartOrder.Parse(b,b.Length);
-        }
-        Check(Decode().Part==42 && Decode().Name==p.Name, "action");
-        bytes=p.Encode();
-        for (int i=0; i<bytes.Length; ++i) Check(PartOrder.Parse(bytes,i)==null, "truncated order");
-        var gate = new PartGate();
-        Check(gate.Admit(p,1)==1 && gate.Admit(p,1.2)==0, "two pilots, same click");
-        p.Part=43;
-        Check(gate.Admit(p,1.21)==2, "independent parts");
-        p.Part=42;
-        Check(gate.Admit(p,1.25)==3, "next click");
-        p.Kind=PartOrder.Number; p.Name="thrustPercentage"; p.Value=37;
-        Check(gate.Admit(p,1.26)==4 && gate.Admit(p,1.26)==5 && Decode().Value==37,"slider");
-        p.Value=double.NaN;
-        Check(Decode()==null, "invalid slider");
-        p.Kind=PartOrder.Toggle; p.Value=2;
-        Check(Decode()==null,"invalid toggle");
-        p.Value=1; p.Slot=-1;
-        Check(Decode()==null,"ambiguous module");
-        p.Module=""; p.Text="option"; p.Kind=PartOrder.Option; p.Ticket=4; p.Result=true;
-        Check(Decode().Result && Decode().Text==p.Text,"part response");
-        Console.WriteLine("PASS tank precision, direction, bounds, malformed data, menu and concurrent clicks");
+        Check(RetiredControls.Matches("NSP.Keys.1") && RetiredControls.Matches("NSP.Part.1"),
+            "legacy keyboard and part channels must stay closed");
+        Check(!RetiredControls.Matches(Wire.Channel) && !RetiredControls.Matches(FuelState.Channel) &&
+            !RetiredControls.Matches(Wire.Recovery.Channel) && !RetiredControls.Matches("NSP.Fx.1"),
+            "flight data channels must remain available");
+        Console.WriteLine("PASS tank precision, direction, bounds, malformed data and retired flight commands");
         return 0;
     }
 }

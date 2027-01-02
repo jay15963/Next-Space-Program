@@ -1,10 +1,10 @@
-# Sandbox da dupla • primeira partida
+# Sandbox da dupla • revisão após a primeira partida
 
-**Revisão jogável em teste** — `78e8eb8` da branch `dev/roadmap-nsp`. O anfitrião colocou os itens 6 a 9 em espera até que a dupla considere a base jogável. A prioridade é registrar e corrigir falhas dos itens 1 a 5.
+**Revisão jogável em teste** — use a mesma revisão de `dev/roadmap-nsp` nos dois PCs e no servidor. A primeira partida usou `78e8eb8`. A revisão seguinte usa [piloto único e espectadores](ajustes-dupla-01.md). O anfitrião colocou os itens 6 a 9 em espera até que a dupla considere a base jogável. A prioridade é registrar e corrigir falhas dos itens 1 a 5.
 
 ## Abrir no Windows
 
-O anfitrião usa a pasta privada `NSP-Sandbox/Anfitriao` do laboratório. O colega recebe apenas `NSP-Convidado-05.zip` em privado. Extrair o ZIP inteiro fora de qualquer instalação de jogo. A configuração contém o endereço da VPN. Não publique o ZIP, os arquivos da partida ou os registros de rede.
+O anfitrião usa a pasta privada `NSP-Dupla-01/Anfitriao` do laboratório. O colega recebe apenas `NSP-Convidado-Ajustes-01.zip` em privado. Extrair o ZIP inteiro fora de qualquer instalação de jogo. A configuração contém o endereço da VPN. Não publique o ZIP, os arquivos da partida ou os registros de rede.
 
 1. Entrar na mesma rede privada do Radmin VPN, só entre pessoas conhecidas. O servidor não exige senha. O endereço é fixado na montagem.
 2. Na pasta de cada participante, usar PowerShell 7. O convidado pode preparar a cópia antes da partida com `./Jogar-NSP.ps1 -PrepareOnly`. O abridor procura o KSP na Steam. Se necessário, passar `-Source` com a pasta de uma instalação limpa de KSP 1.12.5 em português do Brasil ou do Retooled 1.13.0.11134.
@@ -20,4 +20,4 @@ O [abridor](../tools/luna/lan/Jogar-NSP.ps1) usa o perfil privado `Partida.json`
 
 ## Evidência e limite
 
-O anfitrião criou uma instalação isolada a partir do KSP da Steam, aplicou o patch local verificado e iniciou o servidor com o plugin de relógio e o KSP nessa instalação. O Luna reconheceu o destino configurado e o KSP chegou ao menu. O aviso de resolução de `LmpClient.XmlSerializers` já observado em [P1](p1-retooled.md) reapareceu. O consentimento do Luna cabe a cada pessoa. O ensaio do ZIP verificou a extração, os arquivos de perfil do convidado em uma cópia parcial para teste e a recusa do perfil B no adaptador de A. O download no computador do colega e a partida com os dois pilotos ainda exigem validação. Ver o [roteiro da dupla](../docs/roadmap.md).
+O anfitrião criou uma instalação isolada a partir do KSP da Steam, aplicou o patch local verificado e iniciou o servidor com o plugin de relógio e o KSP nessa instalação. O Luna reconheceu o destino configurado e o KSP chegou ao menu. O aviso de resolução de `LmpClient.XmlSerializers` já observado em [P1](p1-retooled.md) reapareceu. O consentimento do Luna cabe a cada pessoa. O ensaio do ZIP verificou a extração, os arquivos de perfil do convidado em uma cópia parcial para teste e a recusa do perfil B no adaptador de A. A primeira partida aconteceu nos dois PCs. Para repetir, conservar o primeiro Sandbox separado e usar a mesma revisão nova nas duas máquinas. Ver o [roteiro da dupla](../docs/roadmap.md).

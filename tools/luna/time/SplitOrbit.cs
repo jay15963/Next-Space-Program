@@ -141,12 +141,24 @@ namespace LmpClient.Nsp
 
         // Called in Luna's TrackRigidbody AFTER it computes position and
         // inertial velocity in orbital axes. This includes OrbitDriver.Start.
-        // KSP will swizzle back in the original branch after initializing.
+        // Luna restores world axes only on the path that rewrites the conic.
+        // Its early return must leave the same axes in the live driver, even
+        // when a packet arrives or the queue drains between physics steps.
         internal static bool Defer(OrbitDriver driver,CelestialBody body,double ut,bool queued)
         {
             if (driver.updateMode != OrbitDriver.UpdateMode.TRACK_Phys) return queued;
             var w = PendingOrbit(driver.vessel);
-            if (w == null) return queued;
+            bool defer = w == null ? queued : DeferSeed(w,driver,body,ut,queued);
+            if (defer && driver.vessel?.rootPart?.rb != null)
+            {
+                driver.pos.Swizzle();
+                driver.vel.Swizzle();
+            }
+            return defer;
+        }
+
+        private static bool DeferSeed(Watch w,OrbitDriver driver,CelestialBody body,double ut,bool queued)
+        {
             if (driver.vessel.rootPart.rb != null && body != null && Finite(ut) &&
                 Finite(driver.pos) && Finite(driver.vel) && Vector3d.Cross(driver.pos,driver.vel).sqrMagnitude > 0)
             {
@@ -164,11 +176,29 @@ namespace LmpClient.Nsp
             return true;
         }
 
+        // getPositionAtUT locates the center of mass. Part.orgPos is relative
+        // to the root. Use the same origin as KSP's updateFromParameters, with
+        // the rotation of this packet. Surface coordinates already locate the root.
+        internal static Vector3d Origin(Vessel vessel,UnityEngine.Quaternion rotation,Vector3d position)
+        {
+            if (!ClockClient.HasClock || !vessel.loaded || vessel.situation <= Vessel.Situations.FLYING ||
+                vessel.Landed || vessel.Splashed || Mine(vessel.id)) return position;
+            var offset = (Vector3d)(rotation * vessel.localCoM);
+            return Finite(offset) ? position - offset : position;
+        }
+
         // No acknowledgement for a discarded or unpropagatable first packet.
         // The probe orbit is independent of the live KSP orbit.
         internal static bool Allow(Vessel v, VesselPositionUpdate target, CelestialBody body,
                                    Vector3d position,Vector3d velocity,double ut)
         {
+            // A message can pass DoVesselChecks on the network thread just
+            // before Control clears the queue. Recheck at the actual write.
+            if (ClockClient.HasClock && v == FlightGlobals.ActiveVessel &&
+                v.situation > Vessel.Situations.FLYING &&
+                LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id,SettingsSystem.CurrentSettings.PlayerName))
+                return false;
+
             var w = PendingOrbit(v);
             if (w == null) return true;
             if (body != null && target != null && target.VesselId == w.Id && target.Body == body &&

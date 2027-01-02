@@ -73,7 +73,8 @@ $clockSources = @(
     'Systems\VesselUpdateSys\VesselUpdate.cs'
     'Network\NetworkConnection.cs'
     'Systems\VesselLockSys\VesselLockEvents.cs'
-    'Systems\VesselLockSys\VesselLockSystem.cs'
+    'Systems\VesselFairingsSys\VesselFairingEvents.cs'
+    'Systems\SafetyBubble\SafetyBubbleSystem.cs'
     'Systems\VesselPartSyncFieldSys\VesselPartSyncField.cs'
     'Systems\VesselPositionSys\ExtensionMethods\VesselPositioner.cs'
     'Systems\VesselProtoSys\VesselProtoEvents.cs'
@@ -186,7 +187,7 @@ if ($SharedTimePrototype) {
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
     $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'
     $files+=Join-Path $PSScriptRoot 'time\EngineWitness.cs'
-    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
+    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','FlightKeys','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }
 }

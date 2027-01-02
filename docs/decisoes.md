@@ -8,7 +8,7 @@ As [42 regras](../specs/01-regras.md) são a referência do produto. Esta págin
 |---|---|
 | Mérito do contrato | R18. Quem conclui recebe o benefício, mesmo que outra pessoa tenha aceitado |
 | Pesquisa | R17 e R27. Pilotar é livre. Construir exige a tecnologia da agência solicitante |
-| Entradas simultâneas | R10. Reproduzir o mesmo teclado, incluindo comandos opostos |
+| Pilotagem | R10. Após a primeira partida da dupla, um piloto por nave e espectadores passivos. O piloto pode mudar durante a missão |
 | Voltar de uma pausa de emergência | R36. Qualquer jogador conectado pode retomar. F5/F9 continuam exclusivos do host |
 | Entrada durante uso do FMRS | R35. Recusar, explicar e aguardar nova tentativa após aviso do host |
 
@@ -23,7 +23,7 @@ O repositório é público. A campanha, as informações de conexão e os saves 
 | ID | Decisão pendente | O que testar ou propor |
 |---|---|---|
 | D01 | Quem paga um lançamento feito por outra agência? Como tratar adiantamentos, multas e conclusões automáticas ou simultâneas? | Separar custo, pagamento inicial e conclusão. Reproduzir objetivos por tempo. Não escolher o aceitante como beneficiário por conveniência. P4 |
-| D02 | O que fazer com pedidos simultâneos de aceleração e redução? Qual é o efeito local de Esc? | Proposta de favorecer a menor taxa solicitada e reservar Esc ao menu local. Isso não muda a regra do teclado das naves. P2 |
+| D02 | O que fazer com pedidos simultâneos de aceleração e redução? Qual é o efeito local de Esc? | Proposta de favorecer a menor taxa solicitada e reservar Esc ao menu local. Os alarmes de espectadores continuam válidos. P2 |
 | D03 | Qual a área e a duração da proteção de saída? O que fazer com a mesma pista ocupada? | Medir ocupação, testar espera e pontos de saída distintos sem desativar colisões em voo. P5 |
 | D04 | Como recuperar uma sessão quando o próprio host cai? | Avaliar espera local e retomada pelo último estado íntegro. Não assumir migração de servidor. P2 |
 | D05 | FMRS pode repetir um estágio sem alterar a história compartilhada? | Pesquisa futura. A regra atual R35 continua valendo. P3 |

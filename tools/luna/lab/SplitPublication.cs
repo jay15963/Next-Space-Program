@@ -88,6 +88,7 @@ namespace Nsp.Server
         public static bool Handle(object sender, object data)
         {
             if (!(sender is ClientStructure client) || !(data is VesselBaseMsgData msg)) return false;
+            if (PilotAuthority.Reject(client,msg)) return true;
             if (!(data is VesselProtoMsgData or VesselUndockMsgData or VesselDecoupleMsgData
                 or VesselRemoveMsgData or VesselCoupleMsgData)) return false;
             if (!Monitor.IsEntered(Gate)) throw new InvalidOperationException("Split publication requires BackupLock");

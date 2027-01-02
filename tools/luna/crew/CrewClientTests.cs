@@ -121,14 +121,22 @@ class Vessel
 class Event<T>
 {
     private event Action<T> callback;
-    public void Add(Action<T> fn) => callback+=fn;
+    public void Add(Action<T> fn)
+    {
+        if (fn.Target == null) throw new Exception("Retooled requires an event owner");
+        callback+=fn;
+    }
     public void Remove(Action<T> fn) => callback-=fn;
     public void Fire(T data) => callback?.Invoke(data);
 }
 class InventoryEvent
 {
     private event Action<ModuleInventoryPart,int> callback;
-    public void Add(Action<ModuleInventoryPart,int> fn) => callback+=fn;
+    public void Add(Action<ModuleInventoryPart,int> fn)
+    {
+        if (fn.Target == null) throw new Exception("Retooled requires an inventory listener");
+        callback+=fn;
+    }
     public void Remove(Action<ModuleInventoryPart,int> fn) => callback-=fn;
     public void Send(ModuleInventoryPart part,int slot) => callback?.Invoke(part,slot);
 }

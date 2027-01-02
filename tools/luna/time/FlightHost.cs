@@ -13,8 +13,6 @@ namespace Nsp.Time
 {
     public sealed partial class ClockPlugin
     {
-        private readonly PartGate partGate = new PartGate();
-        private readonly Dictionary<long, PartOrder> pendingParts = new Dictionary<long, PartOrder>();
         private FuelState frozen;
 
         // One immutable payload per lost vessel, held only for this pause.
@@ -135,7 +133,6 @@ namespace Nsp.Time
             frozen = null;
             pausedLosses.Clear();
             pauseSources.Clear();
-            pendingParts.Clear();
             foreach (var seat in seats.Values)
             {
                 seat.PauseSource = Guid.Empty;
@@ -148,7 +145,6 @@ namespace Nsp.Time
                 seat.Delivered.Clear();
                 seat.Fuel = null;
                 seat.FuelTime = 0;
-                seat.Input.Clear();
                 seat.JoinedDuring = 0;
                 seat.ControlledOther = seat.ReportedFlightDuringPause = false;
                 // Preserve sequence floors and lock state.
@@ -215,61 +211,6 @@ namespace Nsp.Time
             foreach (var peer in seats.Keys)
                 if (peer != client && seats[peer].Linked && seats[peer].ActiveVessel == f.Vessel)
                     Deliver(peer,FuelState.Channel,bytes);
-        }
-
-        private void RoutePart(ClientStructure client, ModMsgData data)
-        {
-            var c = PartOrder.Parse(data.Data,data.NumBytes);
-            lock (gate)
-            {
-                if (clock == null || clock.Paused || c == null ||
-                    !seats.TryGetValue(client, out var seat) || c.Session != seat.Session ||
-                    seat.ActiveVessel != c.Vessel || c.Focus != seat.Input.Current?.Focus ||
-                    seat.Input.Current?.Vessel != c.Vessel || !seat.Ready || seat.Leaving ||
-                    c.Revision < keyFloor || c.Revision > clock.Revision) return;
-                long ticks = LunaNetworkTime.UtcNow.Ticks;
-                if (c.Stamp > ticks || ticks - c.Stamp > TimeSpan.TicksPerSecond) return;
-                var id = c.Vessel;
-                var owner = Locks.LockQuery.GetControlLockOwner(id);
-                if (string.IsNullOrEmpty(owner)) return;
-                if (c.Result)
-                {
-                    // Only a response to a live request from the simulator can
-                    // update a follower's displayed fields. Never invoke it again.
-                    if (client.PlayerName != owner || !pendingParts.TryGetValue(c.Ticket,out var request) ||
-                        request.Vessel != id || request.Part != c.Part || request.Slot != c.Slot ||
-                        request.Name != c.Name || request.Module != c.Module || request.Kind != c.Kind ||
-                        request.Session != c.Session || request.Focus != c.Focus) return;
-                    pendingParts.Remove(c.Ticket);
-                    foreach (var pair in seats)
-                    {
-                        var to = pair.Value;
-                        if (pair.Key == client || !to.Ready || to.Leaving ||
-                            to.Input.Current?.Vessel != id) continue;
-                        c.Session = to.Session; c.Focus = to.Input.Current.Focus;
-                        Deliver(pair.Key,PartOrder.Channel,c.Encode());
-                    }
-                    return;
-                }
-                if (c.Ticket != 0 || c.Seq <= seat.LastPart || (client.PlayerName != owner &&
-                    !Locks.LockQuery.SpectatorLockExists(client.PlayerName))) return;
-                seat.LastPart = c.Seq;
-                var pilot = seats.FirstOrDefault(p => p.Key.PlayerName == owner && p.Value.Ready &&
-                    !p.Value.Leaving && p.Value.Input.Current?.Vessel == id);
-                if (pilot.Key == null) return;
-                c.Ticket = partGate.Admit(c,Now);
-                if (c.Ticket == 0) return;
-                c.Session = pilot.Value.Session;
-                c.Focus = pilot.Value.Input.Current.Focus;
-                if (pendingParts.Count >= 256)
-                {
-                    foreach (var key in pendingParts.Where(p => ticks - p.Value.Stamp > TimeSpan.TicksPerSecond)
-                        .Select(p => p.Key).ToArray()) pendingParts.Remove(key);
-                    if (pendingParts.Count >= 256) return;
-                }
-                pendingParts[c.Ticket] = c;
-                Deliver(pilot.Key, PartOrder.Channel, c.Encode());
-            }
         }
     }
 }

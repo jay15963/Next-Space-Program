@@ -60,6 +60,64 @@ internal static class HostHookTests
         return peer;
     }
 
+    private static void CheckPilotAuthority()
+    {
+        var a = LocalPeer(19210);
+        var b = LocalPeer(19211);
+        a.PlayerName = "Pilot";
+        b.PlayerName = "Observer";
+        var reader = new VesselMsgReader();
+        var factory = ServerContext.ClientMessageFactory;
+        var id = Guid.NewGuid();
+        var control = new LmpCommon.Locks.LockDefinition(LmpCommon.Locks.LockType.Control,a.PlayerName,id);
+        var watch = new LmpCommon.Locks.LockDefinition(LmpCommon.Locks.LockType.Spectator,b.PlayerName);
+        var craft = Craft(id,1).Replace("uid = 1\n","uid = 1\n\tRESOURCE\n\t{\n\t\tname = LiquidFuel\n\t\tamount = 50\n\t\tmaxAmount = 60\n\t\tflowState = True\n\t}\n");
+        var hull = new Server.System.Vessel.Classes.Vessel(craft);
+        VesselStoreSystem.CurrentVessels[id] = hull;
+        void Send(ClientStructure pilot,VesselBaseMsgData message)
+        {
+            message.VesselId = id;
+            message.GameTime = 42;
+            reader.HandleMessage(pilot,factory.CreateNew<VesselCliMsg>(message));
+        }
+        VesselResourceMsgData Tanks(uint part,string name,double amount)
+        {
+            var data = factory.CreateNewMessageData<VesselResourceMsgData>();
+            data.ResourcesCount = 1;
+            data.Resources = new [] {
+                new VesselResourceInfo { PartFlightId=part, ResourceName=name, Amount=amount, FlowState=true },
+                new VesselResourceInfo { PartFlightId=987, ResourceName="OldTank", Amount=20 }
+            };
+            return data;
+        }
+        Check(ServerContext.Clients.TryAdd(b.Endpoint,b),"fixture observer");
+        Check(LockSystem.AcquireLock(control,false,out _) && LockSystem.AcquireLock(watch,false,out _),"T03 locks");
+        Send(b,Tanks(1,"LiquidFuel",1));
+        var removal = factory.CreateNewMessageData<VesselRemoveMsgData>();
+        removal.AddToKillList=true;
+        Send(b,removal);
+        Check(VesselStoreSystem.CurrentVessels.ContainsKey(id) && !VesselContext.RemovedVessels.ContainsKey(id),"observer removed ship");
+        Check(LockSystem.ReleaseLock(watch),"T03 observer release");
+        Send(b,Tanks(1,"LiquidFuel",2));
+        foreach (uint part in new uint[]{991,1})
+        {
+            var invalid = factory.CreateNewMessageData<VesselFairingMsgData>();
+            invalid.PartFlightId=part;
+            Send(a,invalid);
+        }
+        Send(a,Tanks(1,"OldTank",3));
+        Send(a,Tanks(992,"LiquidFuel",4));
+        Check(hull.ToString().Contains("amount = 50") && b.SendMessageQueue.IsEmpty,"bad tank or fairing escaped");
+        var valid = Tanks(1,"LiquidFuel",45);
+        Send(a,valid);
+        Check(SpinWait.SpinUntil(()=>hull.ToString().Contains("amount = 45"),3000),"valid resource rejected");
+        Check(b.SendMessageQueue.Count==1 && valid.Resources.Length==1,"unexpected relay or stale array tail");
+        Check(LockSystem.ReleaseLock(control),"T03 release pilot");
+        Check(ServerContext.Clients.TryRemove(b.Endpoint,out _),"observer cleanup");
+        VesselStoreSystem.CurrentVessels.TryRemove(id,out _);
+        Console.WriteLine("PASS T03 pilot-only resource relay, stale fairing, removed tank, reused array and observer");
+    }
+
     private static void CheckVesselSyncBytes()
     {
         var peer = LocalPeer();
@@ -457,6 +515,7 @@ internal static class HostHookTests
         // No settings or parts catalog are loaded in this isolated method test.
         Server.Settings.Structures.GeneralSettings.SettingsStore.ModControl = false;
         VesselStoreSystem.LoadExistingVessels();
+        CheckPilotAuthority();
         if (args.Contains("--check-split-window"))
         {
             VariableCycle(universe,5,12,5,true);

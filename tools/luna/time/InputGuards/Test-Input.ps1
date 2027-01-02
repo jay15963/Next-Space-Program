@@ -1,30 +1,15 @@
 #requires -Version 7.0
-# Separate process for game and networking stubs. Replace only the clock
-# alias so the live receiver and its frame-latching logic run unmodified.
+# Compile the real spectator, PAW and resource guards without KSP or a network.
 $ErrorActionPreference='Stop'
 $source = Split-Path -Parent $PSScriptRoot
-$inputCode = [IO.File]::ReadAllText("$source\FlightKeys.cs")
-$aliasText = 'using Watch = System.Diagnostics.Stopwatch;'
-if ([regex]::Matches($inputCode,[regex]::Escape($aliasText)).Count -ne 1) {
-    throw 'Expected one Stopwatch alias'
+$client = [IO.File]::ReadAllText("$source\ClockClient.cs")
+$start = $client.IndexOf('private static double nextResource;', [StringComparison]::Ordinal)
+$end = $client.IndexOf('internal static void Leave(', [StringComparison]::Ordinal)
+if ($start -lt 0 -or $end -le $start) { throw 'Missing resource guard' }
+$stubs = [IO.File]::ReadAllText("$PSScriptRoot\EdgeStubs.cs").Replace('//RESOURCE-GUARD',$client.Substring($start,$end-$start))
+$units = foreach ($file in "$source\FlightKeys.cs","$source\PartMenu.cs","$PSScriptRoot\EdgeTests.cs") {
+    $code = [IO.File]::ReadAllText($file).Replace('global::Nsp.Time.', 'global::InputFixtureCode.Nsp.Time.')
+    "namespace InputFixtureCode {`n$code`n}"
 }
-$inputCode=$inputCode.Replace($aliasText,'using Watch = InputFixture.Monotonic;')
-$files = "$source\KeySample.cs","$PSScriptRoot\EdgeStubs.cs","$PSScriptRoot\EdgeTests.cs"
-# Use a fresh file under the OS temp folder so all four compile units keep
-# their original namespace resolution. Do not change live source files.
-$temp = Join-Path ([IO.Path]::GetTempPath()) ('nsp-key-' + [Guid]::NewGuid().ToString('N') + '.cs')
-$stream = [IO.File]::Open($temp,'CreateNew','Write','None')
-try {
-    try {
-        $bytes = [Text.Encoding]::UTF8.GetBytes($inputCode)
-        $stream.Write($bytes,0,$bytes.Length)
-    } finally { $stream.Dispose() }
-    Add-Type -Path (@($temp)+$files) -CompilerOptions '/nowarn:0649,0414,0169'
-    $results = [InputFixture.Tests]::Run()
-    $results
-    $failed = @($results | Where-Object {$_ -match '^FAIL '})
-    if ($failed.Count -or !$results.Count) {throw "$($failed.Count) failures of $($results.Count)"}
-    "All $($results.Count) cases passed."
-} finally {
-    Remove-Item -LiteralPath $temp
-}
+Add-Type -TypeDefinition ("namespace InputFixtureCode {`n$stubs`n}`n" + ($units -join "`n")) -CompilerOptions '/nowarn:0649'
+[InputFixtureCode.InputFixture.Tests]::Run()

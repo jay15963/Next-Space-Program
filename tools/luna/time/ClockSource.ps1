@@ -127,7 +127,8 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
                 $mark = "$guard`n            $handoff`n            $swap`n            $mark"
                 'vessel.parts[i].ResumeVelocity();' = 'LmpClient.Nsp.ReplicaVelocity.Refresh(vessel.parts[i]);'
                 $surface = "$surface`n            LmpClient.Nsp.FarSurface.Position(vessel, percentage < 0.5 ? update : target);"
-                $apply = "var aligned = $align`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
+                'position + vessel.vesselTransform.rotation * vessel.parts[i].orgPos' = 'position + (vessel.situation > Vessel.Situations.FLYING ? rotation : vessel.vesselTransform.rotation) * vessel.parts[i].orgPos'
+                $apply = "var aligned = $align`n            position = LmpClient.Nsp.SplitOrbit.Origin(vessel, rotation, position);`n            $apply`n            if (aligned) LmpClient.Nsp.SurfaceReplica.AfterPosition(vessel);"
             }
         }
         'WindowsHandler.cs' {
@@ -160,9 +161,24 @@ else if (Math.Abs(currentError) >= MaxPhysicsClockMsError && SharedLocalPhysics(
                 $take = $take.Replace("case LockType.Control:", "case LockType.Control:`n                    LmpClient.Nsp.FuelTransfer.Control(lockDefinition.VesselId, lockDefinition.PlayerName == SettingsSystem.CurrentSettings.PlayerName);")
             }
         }
-        'VesselLockSystem.cs' {
-            $mark='string SpectatingMessage => '
-            @{ $mark = $mark + 'LmpClient.Nsp.FlightKeys.Crew > 1 ? "Pilotagem compartilhada em andamento" : ' }
+        'VesselFairingEvents.cs' {
+            $mark='System.MessageSender.SendVesselFairingDeployed(FlightGlobals.ActiveVessel, part.flightID);'
+            @{ $mark = "if (part.vessel == FlightGlobals.ActiveVessel && part.vessel != null && LmpClient.Nsp.FlightChannel.Own(part.vessel.id)) $mark" }
+        }
+        'SafetyBubbleSystem.cs' {
+            # Retooled without the DLCs can expose a missing stock site.
+            $facilities='foreach (var launchsite in PSystemSetup.Instance.SpaceCenterFacilityLaunchSites)'
+            $stock='foreach (var launchsite in PSystemSetup.Instance.StockLaunchSites)'
+            $points='foreach (var point in SpawnPoints[vessel.mainBody.name])'
+            @{
+                $facilities = "var setup = PSystemSetup.Instance;`n            if (setup == null) return;`n            if (setup.SpaceCenterFacilityLaunchSites != null) foreach (var launchsite in setup.SpaceCenterFacilityLaunchSites)"
+                $stock = 'if (setup.StockLaunchSites != null) foreach (var launchsite in setup.StockLaunchSites)'
+                'if (!SpawnPoints.ContainsKey(launchsite.hostBody.name))' = "if (launchsite == null || launchsite.hostBody == null || launchsite.spawnPoints == null) continue;`n                if (!SpawnPoints.ContainsKey(launchsite.hostBody.name))"
+                'if (!SpawnPoints.ContainsKey(launchsite.Body.name))' = "if (launchsite == null || launchsite.Body == null || launchsite.spawnPoints == null) continue;`n                if (!SpawnPoints.ContainsKey(launchsite.Body.name))"
+                'SpawnPoints[launchsite.hostBody.name].Add(' = 'if (spawnPoint != null) SpawnPoints[launchsite.hostBody.name].Add('
+                'SpawnPoints[launchsite.Body.name].Add(' = 'if (spawnPoint != null) SpawnPoints[launchsite.Body.name].Add('
+                $points = "if (vessel == null || vessel.mainBody == null || !SpawnPoints.TryGetValue(vessel.mainBody.name, out var sites)) return null;`n            foreach (var point in sites)"
+            }
         }
         'VesselResourceSystem.cs' {
             $send='new RoutineDefinition(2500, RoutineExecution.Update, SendVesselResources)'

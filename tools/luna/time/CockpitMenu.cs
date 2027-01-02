@@ -7,8 +7,8 @@ using UnityEngine;
 
 namespace LmpClient.Nsp
 {
-    // Focusing a ship uses the ordinary Luna spectator path. Opting in only
-    // routes keyboard input. This menu never requests or releases vessel locks.
+    // Watching an occupied ship uses Luna's spectator path. Only a free
+    // separated stage can request a new control lock from this menu.
     internal sealed class CockpitMenu : MonoBehaviour
     {
         private const string Hover = "NSP.CockpitMenu";
@@ -18,7 +18,7 @@ namespace LmpClient.Nsp
         private static readonly Color Soft = new Color(.72f, .81f, .90f);
         private readonly List<Guid> ships = new List<Guid>();
         private readonly SplitSeat split = new SplitSeat();
-        private bool open, hidden, hover, watch, takeStage;
+        private bool open, hidden, hover, takeStage;
         private Guid pending, requested;
         private float nextList, timeout;
         private int page;
@@ -74,7 +74,7 @@ namespace LmpClient.Nsp
 
         internal static void Join(Guid vesselId)
         {
-            if (menu != null) menu.Focus(vesselId, true);
+            if (menu != null) menu.Focus(vesselId);
         }
 
         private void Failed(string message)
@@ -85,7 +85,7 @@ namespace LmpClient.Nsp
             nextList = 0;
         }
 
-        private void Focus(Guid id, bool share)
+        private void Focus(Guid id)
         {
             if (!Available || pending != Guid.Empty) return;
             LockPointer(false);
@@ -97,7 +97,6 @@ namespace LmpClient.Nsp
                     Failed("Nave indisponível. Confira a lista e tente de novo.");
                     return;
                 }
-                FlightKeys.Joined = share ? id : Guid.Empty;
                 pending = id;
                 timeout = UnityEngine.Time.realtimeSinceStartup + 30f;
                 open = false;
@@ -163,8 +162,7 @@ namespace LmpClient.Nsp
                     takeStage = false;
                     if (!TakeStage(id)) { error = "Estágio indisponível. Confira a lista."; nextList = 0; }
                 }
-                else if (watch) Focus(id, false);
-                else Join(id);
+                else Focus(id);
             }
             if (!open || now < nextList) return;
             nextList = now + .5f;
@@ -224,28 +222,12 @@ namespace LmpClient.Nsp
             }
             if (vessel == null || !Remote(id)) return;
             bool here = HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel == vessel;
-            bool joined = here && FlightKeys.Joined == id;
             Fill(new Rect(12,y,400,64), new Color(.085f,.135f,.20f));
-            Text(new Rect(23,y+6,here ? 250 : 174,24), vessel.vesselName, 15, Color.white, true);
-            Text(new Rect(23,y+31,here ? 250 : 174,24), LockSystem.LockQuery.GetControlLockOwner(id), 13, Soft);
-            if (!here && Button(new Rect(203,y+17,75,30), "Assistir"))
-            {
-                requested = id;
-                watch = true;
-            }
-            if (Button(new Rect(286,y+17,114,30), joined ? "Só assistir" : "Pilotar junto", !joined))
-            {
-                if (joined)
-                {
-                    FlightKeys.Joined = Guid.Empty;
-                    open = false;
-                }
-                else
-                {
-                    requested = id;
-                    watch = false;
-                }
-            }
+            Text(new Rect(23,y+6,250,24), vessel.vesselName, 15, Color.white, true);
+            Text(new Rect(23,y+31,250,24), LockSystem.LockQuery.GetControlLockOwner(id), 13, Soft);
+            var action = new Rect(286,y+17,114,30);
+            if (here) Text(action, "Assistindo", 13, Gold, true, true);
+            else if (Button(action, "Assistir", true)) requested = id;
         }
 
         private void Draw()
@@ -255,11 +237,8 @@ namespace LmpClient.Nsp
                 richText = false, wordWrap = false, clipping = TextClipping.Clip,
                 padding = new RectOffset()
             };
-            int crew = FlightKeys.Crew;
-            bool spectator = VesselCommon.IsSpectating;
             string mode = pending != Guid.Empty || split.Waiting ? "Conectando…" :
-                spectator && FlightKeys.Joined == Guid.Empty ? "Espectador" :
-                crew > 1 ? crew + " pilotos" : FlightKeys.Joined != Guid.Empty ? "Entrando…" : "Tripulação";
+                VesselCommon.IsSpectating ? "Espectador" : "Tripulação";
             var tab = new Rect(0,0,168,32);
             int end = Mathf.Min(ships.Count, page * 3 + 3);
             int count = Mathf.Max(1, end - page * 3);
@@ -278,7 +257,7 @@ namespace LmpClient.Nsp
             }
             if (!open) return;
             Fill(box, Blue);
-            Text(new Rect(14,45,285,28), "Pilotagem compartilhada", 18, Color.white, true);
+            Text(new Rect(14,45,285,28), "Naves em voo", 18, Color.white, true);
             if (page > 0 && Button(new Rect(305,46,28,26), "<")) { --page; return; }
             if (end < ships.Count && Button(new Rect(340,46,28,26), ">")) { ++page; return; }
             if (Button(new Rect(383,46,28,26), "×")) { open = false; return; }
@@ -287,7 +266,7 @@ namespace LmpClient.Nsp
             for (int i = page * 3; i < end; ++i)
                 DrawShip(ships[i], 84 + (i - page * 3) * 72);
             Text(new Rect(15,box.yMax-37,397,27), error ??
-                "Pilotar junto envia suas teclas para a mesma nave.", 13, error == null ? Soft : Gold);
+                "Só o piloto controla a nave. A câmera é sua.", 13, error == null ? Soft : Gold);
         }
 
         private void OnGUI()

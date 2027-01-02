@@ -43,7 +43,7 @@ try {
     $options+='"'+$src+'\FlightWire.cs"'
     if($WithClock){
         $plugin=$options+@('/target:library',('/out:"'+$work+'\Nsp.Clock.dll"'))
-        foreach($name in 'Wire','UniverseClock','ClockPlugin','KeySample','CrewHost','FlightHost','RecoveryHost','FxHost','FxSample','ExitStore'){
+        foreach($name in 'Wire','UniverseClock','ClockPlugin','FlightHost','RecoveryHost','FxHost','FxSample','ExitStore'){
             $plugin+='"'+$src+'\'+$name+'.cs"'
         }
         $plugin | Set-Content -LiteralPath "$work\plugin.rsp" -Encoding utf8BOM

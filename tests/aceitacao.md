@@ -18,13 +18,13 @@ B agenda alarme. A acelera. Depois repetir com troca de SOI, comando manual de 1
 
 **Aceite** — Todos veem a mesma data lógica do evento. O primeiro limite reduz o warp global. A simulação em 1× continua. Nenhum alarme acionado é perdido ou aplicado duas vezes.
 
-## T03 • Teclado coletivo
+## T03 • Um piloto por nave
 
 Cobre R09, R10, R11.
 
-Registrar em uma sessão local o efeito de Shift e Ctrl juntos a meia potência. Na sessão remota, A segura Shift e B segura Ctrl no mesmo intervalo. Inverter a ordem dos pacotes e soltar uma tecla de cada vez.
+A pilota e B acompanha. B tenta acionar o motor, o RCS, um estágio e uma ação de peça. A pulsa o RCS, acelera e corta. A libera o controle, B assume e os dois repetem com os papéis trocados. Reenviar pacotes antigos durante a troca.
 
-**Aceite** — O efeito conjunto e a sequência de soltura reproduzem a referência do mesmo teclado. Não há prioridade de host ou tecla presa. Testar também ambos segurando Shift e um soltando.
+**Aceite** — Só o piloto altera o voo e as peças. O observador controla a câmera, vê a chama e os pulsos corretos e não gera consumo adicional. Após a troca não há comandos residuais, recuo de posição ou jatos presos. Ambos mantêm acesso ao relógio.
 
 ## T04 • Acoplagem repetida
 
@@ -37,6 +37,8 @@ Dois jogadores aproximam veículos, encostam, acoplam, trocam controle e desacop
 ## T05 • Tripulação e EVA
 
 Cobre R13, R32.
+
+Consulte o [ensaio de tripulação e os passos para validação em voo](rodada-05.md).
 
 Dois Kerbals em EVA juntos, instalar uma peça, reparar outra, retornar e transferir um tripulante. Um amigo de outra agência assume a nave.
 

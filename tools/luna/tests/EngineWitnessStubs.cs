@@ -12,7 +12,7 @@ namespace LmpClient.Extensions {
 }
 namespace LmpClient.Nsp {
     static class PartMenu {
-        internal static bool Copilot=>true;
+        internal static bool Observing=>true;
         internal static void RefreshButtons(Vessel v,uint id){}
     }
 }

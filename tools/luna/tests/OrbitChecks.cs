@@ -40,6 +40,81 @@ public static class OrbitChecks
 
     private static void Pose(Vessel v,VesselPositionUpdate packet) => v.SetVesselPosition(packet,packet,1);
 
+    private static void QueueAxes()
+    {
+        var old=SplitChild(prior:true,orbital:true);
+        old.TrackRigidbody(old.referenceBody,0);
+        Check(old.pos.y==9 && old.pos.z==15 && old.vel.y==182 && old.vel.z==1,
+              "upstream leaves the queued driver in orbital axes");
+        var d=SplitChild(orbital:true);
+        Pose(d.vessel,Packet(d.vessel));
+        foreach(bool queued in new[]{true,false,true,true,false})
+        {
+            VesselPositionSystem.Singleton.Queued=queued;
+            int writes=d.orbit.Writes;
+            d.Tick();
+            Check(d.pos.y==15 && d.pos.z==9 && d.vel.y==1 && d.vel.z==182,
+                  "driver axes stable across queue changes");
+            Check(d.orbit.Writes==writes+(queued?0:1),
+                  "only the empty queue lets physics rebuild the orbit");
+            if(!queued) Check(d.orbit.pos.y==9 && d.orbit.vel.y==182,
+                              "orbit still receives orbital axes");
+        }
+    }
+
+    private static void OrbitalOrigin()
+    {
+        var d=SplitChild(orbital:true);
+        var v=d.vessel;
+        var target=Packet(v);
+        target.SurfaceRelRotation=new UnityEngine.Quaternion {Turns=1};
+        var other=new Part {orgPos=new Vector3d(0,4,-2)};
+        v.parts.Add(other);
+        v.localCoM=new Vector3d(0,2,-1);
+        var center=target.KspOrbit.getPositionAtUT(Planetarium.Now);
+        foreach(bool packed in new[]{true,false})
+        {
+            v.packed=packed;
+            Pose(v,target);
+            var root=v.rootPart.partTransform.position;
+            var tip=other.partTransform.position;
+            Check(root.x==center.x+2 && root.z==center.z+1 &&
+                  tip.x==center.x-2 && tip.z==center.z-1 && tip.y==center.y && root.y==center.y,
+                  "both parts rotate around the orbital center, including after unpack");
+            v.CoMD=root+v.rootPart.partTransform.rotation*v.localCoM;
+            Check((v.CoMD-center).sqrMagnitude==0,"physical center equals projected center");
+        }
+        VesselPositionSystem.Singleton.Queued=false;
+        d.Tick();
+        Check((d.pos-center).sqrMagnitude==0,"taking control does not add the root offset");
+        v.situation=Vessel.Situations.FLYING;
+        Pose(v,target);
+        Check(v.rootPart.partTransform.position.x==625438,"surface position already describes the root");
+        v.situation=Vessel.Situations.ORBITING;
+        v.localCoM=new Vector3d(double.NaN,0,0);
+        Pose(v,target);
+        Check((v.rootPart.partTransform.position-center).sqrMagnitude==0,"invalid center offset is ignored");
+
+        v.localCoM=new Vector3d(0,2,-1);
+        FlightGlobals.ActiveVessel=v;
+        Pose(v,target);
+        Check(v.rootPart.partTransform.position.x==center.x+2,"active spectator still tracks remote orbit");
+        var before=v.rootPart.partTransform.position;
+        int writes=d.orbit.Writes, copies=v.protoVessel.Count;
+        LockSystem.LockQuery.Owner="guest";
+        VesselCommon.IsSpectating=false;
+        target.KspOrbit.pos=new Vector3d(625400,1,0);
+        Pose(v,target);
+        Check(d.orbit.Writes==writes && v.protoVessel.Count==copies &&
+              (v.rootPart.partTransform.position-before).sqrMagnitude==0,
+              "in-flight packet after local Control must not rewind any state");
+        LockSystem.LockQuery.Owner="host";
+        VesselCommon.IsSpectating=true;
+        Pose(v,target);
+        Check(d.orbit.Writes==writes+1 && v.protoVessel.Count==copies+1,
+              "remote updates resume when the spectator returns");
+    }
+
     private static void DeferredPosition()
     {
         var d=SplitChild();
@@ -193,6 +268,8 @@ public static class OrbitChecks
         Pose(v,Packet(v));d.Tick();
         Check(d.Predicted==1 && d.InvalidSOI==0,"standard UPDATE orbit retained");
         DeferredPosition();
+        QueueAxes();
+        OrbitalOrigin();
         return count+" assertions passed. Control invalid checks="+old.InvalidSOI;
     }
 }

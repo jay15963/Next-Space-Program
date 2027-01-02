@@ -71,8 +71,9 @@ function Add-OrderedWriters {
     $dst = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
     if (Test-Path -LiteralPath $dst) { throw 'Choose a new file outside the source' }
     $inputBytes = [IO.File]::ReadAllBytes($src)
-    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputBytes)) -ne
-        '81FFC89F666E6377548D7EDEB27801A03A66BA8CF896272A940416BD1950071C') {
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputBytes))
+    $structural = $hash -eq '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830'
+    if (!$structural -and $hash -ne '81FFC89F666E6377548D7EDEB27801A03A66BA8CF896272A940416BD1950071C') {
         throw 'Expected the pinned, loopback-only New-LabHost assembly'
     }
     [void][Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Cecil).Path)
@@ -84,7 +85,8 @@ function Add-OrderedWriters {
     $updater = $m.GetType('Server.System.Vessel.VesselDataUpdater')
     $reader = $m.GetType('Server.Message.VesselMsgReader')
     $gate = $store.Fields | Where-Object Name -eq BackupLock
-    if (!$gate.IsPrivate -or !$gate.IsStatic -or !$gate.IsInitOnly -or $gate.FieldType.FullName -ne 'System.Object') {
+    if (($structural -and !$gate.IsAssembly) -or (!$structural -and !$gate.IsPrivate) -or
+        !$gate.IsStatic -or !$gate.IsInitOnly -or $gate.FieldType.FullName -ne 'System.Object') {
         throw 'Unexpected backup lock'
     }
     $gate.IsPublic = $true
@@ -104,13 +106,14 @@ function Add-OrderedWriters {
         $_.Name -like 'Write*DataToFile' }) + @($store.Methods | Where-Object Name -eq RemoveVessel)
     if ($writers.Count -ne 10) { throw 'Unexpected writer set' }
     foreach ($writer in $writers) {
+        if ($structural -and $writer.Name -in 'RawConfigNodeInsertOrUpdate','RemoveVessel') { continue }
         Set-LabInlineWriter $writer
         Add-LabWriterGuard $writer $gate $enter $exit
     }
     # Covers key enumeration -> sync serialization, paired removals, shadow,
     # dispatch and queueing. Monitor is re-entrant for the individual setters.
     $handle = $reader.Methods | Where-Object Name -eq HandleMessage
-    Add-LabWriterGuard $handle $gate $enter $exit
+    if (!$structural) { Add-LabWriterGuard $handle $gate $enter $exit }
     $attrs = [Mono.Cecil.FieldAttributes]'Public, Static, Literal, HasDefault'
     $marker = [Mono.Cecil.FieldDefinition]::new('NspOrderedWriters', $attrs, $m.TypeSystem.Boolean)
     $marker.Constant = $true

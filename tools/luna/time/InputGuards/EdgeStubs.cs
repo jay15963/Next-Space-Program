@@ -1,27 +1,5 @@
 using System;
-
-namespace InputFixture
-{
-    public static class Monotonic
-    {
-        public const long Frequency = TimeSpan.TicksPerSecond;
-        public static long Ticks;
-        public static long GetTimestamp() => Ticks;
-    }
-}
-
-namespace LmpCommon.Time
-{
-    public static class LunaNetworkTime
-    {
-        public static DateTime UtcNow { get; set; }
-    }
-}
-
-namespace UnityEngine
-{
-    public static class Time { public static int frameCount; }
-}
+using System.Collections.Generic;
 
 namespace Nsp.Time
 {
@@ -29,16 +7,36 @@ namespace Nsp.Time
     {
         internal sealed class Frame
         {
-            internal long Session, Serial, Revision, Ack, Ticks, Incident, Warning;
-            internal double Ut, Alarm, LastStop;
-            internal int Rate=1, Players, Total;
+            internal long Incident;
+            internal int Rate=1, Players=2;
         }
     }
 }
 
 public static class HighLogic { public static bool LoadedSceneIsFlight=true; }
 public static class FlightGlobals { public static bool ready=true; public static Vessel ActiveVessel; }
-public sealed class Vessel { public Guid id=Guid.NewGuid(); public bool isEVA, packed, loaded=true; }
+public sealed class Vessel
+{
+    public Guid id=Guid.NewGuid();
+    public bool isEVA, packed, loaded=true;
+    public List<Part> parts=new List<Part>();
+    public Vessel ctrlState => this;
+    public float mainThrottle;
+}
+public sealed class Part { public Vessel vessel; public uint flightID; }
+public sealed class UIPartActionButton { public Part Part; }
+public sealed class UIPartActionFieldItem { public Part Part; }
+public sealed class UIPartActionController
+{
+    internal static UIPartActionController Instance=new UIPartActionController();
+    internal bool displayDirty;
+    internal UIPartActionController ItemListGet(Part part) => this;
+}
+namespace HarmonyLib
+{
+    internal class HarmonyPatch : Attribute { public HarmonyPatch(Type t,string name){} }
+    internal class HarmonyPrefix : Attribute {}
+}
 
 namespace LmpClient.VesselUtilities
 {
@@ -57,42 +55,9 @@ namespace LmpClient.Systems.Lock
     internal class LockSystem
     {
         internal static LockSystem LockQuery=new LockSystem();
-        internal bool ControlLockBelongsToPlayer(Guid id,string name) =>
-            id==FlightGlobals.ActiveVessel?.id && name=="pilot" && !VesselUtilities.VesselCommon.IsSpectating;
-    }
-}
-namespace LmpCommon.Message.Data
-{
-    public sealed class ModMsgData
-    {
-        public string ModName;
-        public bool Relay, Reliable;
-        public byte[] Data;
-        public int NumBytes;
-    }
-}
-namespace LmpCommon.Message.Client
-{
-    public sealed class ModCliMsg {}
-}
-namespace LmpClient.Network
-{
-    using LmpCommon.Message.Data;
-    internal sealed class NetworkMain
-    {
-        internal static NetworkMain CliMsgFactory = new NetworkMain();
-        internal T CreateNewMessageData<T>() where T:new() => new T();
-        internal ModMsgData CreateNew<T>(ModMsgData data) => data;
-    }
-    internal static class NetworkSender
-    {
-        internal static global::Nsp.Time.KeySample Last;
-        internal static void QueueOutgoingMessage(ModMsgData msg)
-        {
-            Last = global::Nsp.Time.KeySample.Parse(msg.Data,msg.NumBytes,false);
-            if (Last == null || !msg.Reliable || msg.Relay)
-                throw new InvalidOperationException("Invalid keyboard packet");
-        }
+        internal Dictionary<Guid,string> Owners=new Dictionary<Guid,string>();
+        internal string GetControlLockOwner(Guid id) => Owners.TryGetValue(id,out var name) ? name : null;
+        internal bool ControlLockExists(Guid id) => Owners.ContainsKey(id);
     }
 }
 
@@ -100,14 +65,18 @@ namespace LmpClient.Nsp
 {
     internal static class ClockClient
     {
-        internal static bool HasClock=true,Paused;
-        internal static global::Nsp.Time.Wire.Frame Current;
+        internal static bool Active=true,HasClock=true,Paused;
+        private static double Now => 1;
+        //RESOURCE-GUARD
     }
-    internal static class EngineHandoff { internal static void Refresh(Vessel v,int crew,double now) {} }
-    internal static class FlightBindings
+    internal static class FlightChannel
     {
-        internal static ulong Local;
-        internal static void Disarm() {}
-        internal static ulong Read(bool copilot) => Local;
+        internal static bool Own(Guid id) => !VesselUtilities.VesselCommon.IsSpectating &&
+            Systems.Lock.LockSystem.LockQuery.GetControlLockOwner(id)==Systems.SettingsSys.SettingsSystem.CurrentSettings.PlayerName;
+    }
+    internal static class EngineHandoff
+    {
+        internal static int Calls;
+        internal static void Refresh(Vessel v,int crew,double now) { ++Calls; }
     }
 }

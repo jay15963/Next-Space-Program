@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using LmpClient.Network;
 using LmpClient.Systems.Lock;
@@ -12,26 +13,32 @@ using FxSample = global::Nsp.Time.FxSample;
 
 namespace LmpClient.Nsp
 {
-    // Stock or Stock Waterfall Effects on the tandem fixture. The simulator reports
-    // actual thrust, including zero during a shutdown, a coast or a flameout.
-    [HarmonyPatch(typeof(ModuleEngines), "FXUpdate")]
+    // Only visual callbacks are intercepted. Never set controls, ignition,
+    // thrustForces or resources on the replica.
+    [HarmonyPatch]
     internal static class RemoteExhaust
     {
         private sealed class Effect
         {
-            internal ModuleEngines Engine;
             internal Guid Vessel;
+            internal string Owner;
             internal double Expires;
             internal WaterfallDrive Waterfall;
         }
 
-        private static readonly Dictionary<uint, Effect> visible = new Dictionary<uint, Effect>();
-        private static readonly List<uint> expired = new List<uint>();
-        private static readonly HashSet<uint> burning = new HashSet<uint>();
+        // Use module instances so a reload, a stage or a mode switch cannot
+        // transfer an override to another engine sharing the same flightID.
+        private static readonly Dictionary<PartModule, Effect> visible = new Dictionary<PartModule, Effect>();
+        private static readonly List<PartModule> expired = new List<PartModule>();
+        private static readonly HashSet<PartModule> burning = new HashSet<PartModule>();
+        private static readonly Dictionary<ModuleRCSFX, byte[]> pulses = new Dictionary<ModuleRCSFX, byte[]>();
+        private static Vessel source;
         private static long seq, last;
         private static double next;
         private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() /
             (double)System.Diagnostics.Stopwatch.Frequency;
+        private static bool Ready => ClockClient.HasClock && !ClockClient.Paused &&
+            HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && ClockClient.Current.Rate == 1;
         private static bool Live(Vessel v) => v != null && v.loaded && !v.packed &&
             v.state != Vessel.State.DEAD && !v.isEVA;
         private static PartModule WaterfallModule(Part part)
@@ -40,141 +47,248 @@ namespace LmpClient.Nsp
                 if (m != null && m.GetType().FullName == "Waterfall.ModuleWaterfallFX") return m;
             return null;
         }
-        private static bool Supported(Part part) => part != null && part.flightID != 0 &&
-            (part.name == "liquidEngine2.v2" || part.name == "liquidEngine3.v2");
+        private static string WaterfallId(Part p) =>
+            p.name == "liquidEngine2.v2" ? "swivelFX" : p.name == "liquidEngine3.v2" ? "terrierFX" : null;
         private static bool Remote(Vessel v) => Live(v) &&
             !string.IsNullOrEmpty(LockSystem.LockQuery.GetControlLockOwner(v.id)) &&
             !LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id, SettingsSystem.CurrentSettings.PlayerName) &&
             !LockSystem.LockQuery.UpdateLockBelongsToPlayer(v.id, SettingsSystem.CurrentSettings.PlayerName) &&
             (v != FlightGlobals.ActiveVessel || VesselCommon.IsSpectating);
+        private static bool Own(Vessel v) => Live(v) && v == FlightGlobals.ActiveVessel &&
+            !VesselCommon.IsSpectating &&
+            LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id, SettingsSystem.CurrentSettings.PlayerName);
 
-        // Stock FXUpdate would immediately turn off the running group of
-        // an idle spectator. Never intercept ignition, fuel or thrust code.
-        [HarmonyPrefix]
-        private static bool Prefix(ModuleEngines __instance)
+        [HarmonyTargetMethods]
+        private static IEnumerable<MethodBase> Targets()
         {
-            if (visible.Count == 0 || __instance.part == null ||
-                !visible.TryGetValue(__instance.part.flightID, out var fx) || fx.Engine != __instance)
-                return true;
-            return fx.Waterfall != null || !Valid(fx, Now);
+            yield return AccessTools.Method(typeof(ModuleEngines), "FXUpdate");
+            yield return AccessTools.Method(typeof(ModuleEnginesFX), "FXUpdate");
         }
 
-        private static bool Valid(Effect fx, double now) => fx.Engine != null &&
-            fx.Engine.part != null && now <= fx.Expires && ClockClient.HasClock && !ClockClient.Paused &&
-            Remote(fx.Engine.vessel) && fx.Engine.vessel.id == fx.Vessel;
+        [HarmonyPrefix]
+        private static bool Prefix(ModuleEngines __instance) =>
+            !visible.TryGetValue(__instance, out var fx) || fx.Waterfall != null || !Valid(__instance, fx, Now);
 
-        private static void Remove(uint id)
+        // KSP calls this with the final per-nozzle intensity after checking
+        // propellant. Keep short pulses between updates, even a single step.
+        [HarmonyPatch(typeof(ModuleRCSFX), "UpdatePowerFX")]
+        internal static class RcsPower
         {
-            if (!visible.TryGetValue(id, out var fx)) return;
-            visible.Remove(id);
-            if (fx.Waterfall != null)
+            [HarmonyPrefix]
+            internal static bool Prefix(ModuleRCSFX __instance, ref bool __0, int __1, float __2)
             {
-                fx.Waterfall.Release();
-                return;
+                var rcs = __instance;
+                if (!Ready || rcs == null || rcs.part == null || rcs.GetType() != typeof(ModuleRCSFX)) return true;
+                if (Remote(rcs.vessel))
+                {
+                    if (Held(rcs)) return false;
+                    // A delayed local control state must not light an idle jet.
+                    __0 = false;
+                }
+                else if (__0 && __2 > 0 && Own(rcs.vessel))
+                {
+                    int count = rcs.thrusterTransforms?.Count ?? 0;
+                    if (__1 < 0 || __1 >= count || count > FxSample.MaxJets) return true;
+                    if (!pulses.TryGetValue(rcs, out var jets) || jets.Length != count)
+                        pulses[rcs] = jets = new byte[count];
+                    jets[__1] = Math.Max(jets[__1], (byte)Math.Round(255 * Mathf.Clamp01(__2)));
+                }
+                return true;
             }
-            var engine = fx.Engine;
-            if (engine != null && engine.part != null && engine.runningGroup != null &&
-                !(engine.EngineIgnited && engine.finalThrust > 0)) engine.DeactivateRunningFX();
+        }
+
+        private static bool Held(ModuleRCSFX rcs) =>
+            visible.TryGetValue(rcs, out var fx) && Valid(rcs, fx, Now);
+
+        // Both overrides in ModuleRCSFX only turn off the particle/audio
+        // group. The base ModuleRCS methods also touch physics; leave them alone.
+        [HarmonyPatch]
+        private static class RcsStop
+        {
+            [HarmonyTargetMethods]
+            private static IEnumerable<MethodBase> Targets()
+            {
+                yield return AccessTools.Method(typeof(ModuleRCSFX), "DeactivateFX");
+                yield return AccessTools.Method(typeof(ModuleRCSFX), "DeactivatePowerFX");
+            }
+
+            [HarmonyPrefix]
+            private static bool Prefix(ModuleRCSFX __instance) => !Held(__instance);
+        }
+
+        private static bool Valid(PartModule module, Effect fx, double now) => Ready &&
+            module != null && module.part != null && now <= fx.Expires && Remote(module.vessel) &&
+            module.vessel.id == fx.Vessel && LockSystem.LockQuery.GetControlLockOwner(fx.Vessel) == fx.Owner;
+
+        private static void StockFx(ModuleEnginesFX e, float power)
+        {
+            if (!string.IsNullOrEmpty(e.runningEffectName)) e.part.Effect(e.runningEffectName, power, -1);
+            if (!string.IsNullOrEmpty(e.powerEffectName)) e.part.Effect(e.powerEffectName, power, -1);
+        }
+
+        private static void Remove(PartModule module)
+        {
+            if (!visible.TryGetValue(module, out var fx)) return;
+            visible.Remove(module);
+            if (fx.Waterfall != null) { fx.Waterfall.Release(); return; }
+            if (module == null || module.part == null) return;
+            if (module is ModuleRCSFX rcs)
+                rcs.part.Effect(rcs.runningEffectName, 0f, -1);
+            else if (module is ModuleEngines e)
+            {
+                if (Own(e.vessel) && e.EngineIgnited && e.finalThrust > 0) return;
+                if (e is ModuleEnginesFX stock) StockFx(stock, 0f);
+                else e.DeactivateRunningFX();
+            }
         }
 
         internal static void Clear(bool disconnect = false)
         {
             expired.Clear();
             expired.AddRange(visible.Keys);
-            foreach (var id in expired) Remove(id);
+            foreach (var module in expired) Remove(module);
             expired.Clear();
             burning.Clear();
+            pulses.Clear();
+            source = null;
             next = 0;
             if (disconnect) last = seq = 0;
         }
 
         internal static void Tick()
         {
-            if (!ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
-                !FlightGlobals.ready || ClockClient.Current.Rate != 1)
+            if (!Ready)
             {
-                if (visible.Count + burning.Count > 0) Clear();
+                if (source != null || visible.Count + burning.Count + pulses.Count > 0) Clear();
                 return;
             }
             double now = Now;
             expired.Clear();
             foreach (var pair in visible)
-                if (!Valid(pair.Value, now)) expired.Add(pair.Key);
-            foreach (var id in expired) Remove(id);
+                if (!Valid(pair.Key, pair.Value, now)) expired.Add(pair.Key);
+            foreach (var module in expired) Remove(module);
+            var v = FlightGlobals.ActiveVessel;
+            if (!Own(v)) { source = null; pulses.Clear(); burning.Clear(); return; }
+            if (source != v) { source = v; burning.Clear(); next = 0; }
             if (now < next) return;
             next = now + .1;
-            var v = FlightGlobals.ActiveVessel;
-            if (!Live(v) || VesselCommon.IsSpectating ||
-                !LockSystem.LockQuery.ControlLockBelongsToPlayer(v.id, SettingsSystem.CurrentSettings.PlayerName))
-                return;
             foreach (var p in v.parts)
             {
-                if (!Supported(p)) continue;
-                var e = p.FindModuleImplementing<ModuleEngines>();
-                if (e == null || !(e.maxThrust > 0)) continue;
-                bool wf = e.GetType() == typeof(ModuleEnginesFX) && WaterfallModule(p) != null;
-                if (!wf && e.GetType() != typeof(ModuleEngines)) continue;
-                // Waterfall takes normalized throttle, not thrust divided by vacuum thrust.
-                float power = 0;
-                if (e.EngineIgnited && !e.flameout && e.finalThrust > 0)
-                    power = wf ? Mathf.Clamp01(e.currentThrottle) : Mathf.Min(4f, (float)(e.finalThrust / e.maxThrust));
-                if (power > 0) burning.Add(p.flightID);
-                else if (!burning.Remove(p.flightID)) continue;
-                var clock = ClockClient.Current;
-                var sample = new FxSample { Vessel = v.id, Part = p.flightID, Power = power,
-                    Session = clock.Session, Stamp = clock.Ticks, Seq = ++seq };
-                var data = NetworkMain.CliMsgFactory.CreateNewMessageData<ModMsgData>();
-                data.ModName = FxSample.Channel;
-                data.Relay = false; data.Reliable = true;
-                data.Data = sample.Encode(); data.NumBytes = data.Data.Length;
-                NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(data));
+                if (p == null || p.flightID == 0 || p.Modules == null) continue;
+                int index = 0;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m == null) continue;
+                    if (m is ModuleRCSFX rcs && m.GetType() == typeof(ModuleRCSFX))
+                    {
+                        if (!pulses.TryGetValue(rcs, out var jets) && !burning.Contains(rcs)) continue;
+                        int count = rcs.thrusterTransforms?.Count ?? 0;
+                        if (count == 0 || count > FxSample.MaxJets) continue;
+                        Send(rcs, 0, 0, jets ?? new byte[count]);
+                    }
+                    else if (m is ModuleEngines e)
+                    {
+                        int slot = index++;
+                        if (slot >= FxSample.MaxEngines || !(e.maxThrust > 0) ||
+                            (e.GetType() != typeof(ModuleEngines) && e.GetType() != typeof(ModuleEnginesFX))) continue;
+                        float power = 0;
+                        if (e.EngineIgnited && !e.flameout && e.finalThrust > 0)
+                            power = e is ModuleEnginesFX ? Mathf.Clamp01(e.currentThrottle) :
+                                Mathf.Min(4f, e.finalThrust / e.maxThrust);
+                        Send(e, (byte)slot, power, null);
+                    }
+                }
             }
+            pulses.Clear();
+            burning.RemoveWhere(m => m == null || m.part == null || m.vessel != source);
+        }
+
+        private static void Send(PartModule module, byte index, float power, byte[] jets)
+        {
+            if (power > 0 || (jets != null && Array.Exists(jets, p => p > 0))) burning.Add(module);
+            else if (!burning.Remove(module)) return;
+            var clock = ClockClient.Current;
+            var sample = new FxSample { Vessel = source.id, Part = module.part.flightID, Engine = index,
+                Power = power, Jets = jets, Session = clock.Session, Stamp = clock.Ticks, Seq = ++seq };
+            var data = NetworkMain.CliMsgFactory.CreateNewMessageData<ModMsgData>();
+            data.ModName = FxSample.Channel;
+            data.Relay = false; data.Reliable = true;
+            data.Data = sample.Encode(); data.NumBytes = data.Data.Length;
+            NetworkSender.QueueOutgoingMessage(NetworkMain.CliMsgFactory.CreateNew<ModCliMsg>(data));
+        }
+
+        private static PartModule Resolve(Part part, FxSample sample)
+        {
+            if (part == null || part.Modules == null) return null;
+            int index = 0;
+            foreach (PartModule m in part.Modules)
+            {
+                if (m == null) continue;
+                if (sample.Jets != null)
+                {
+                    if (m is ModuleRCSFX rcs && m.GetType() == typeof(ModuleRCSFX) &&
+                        !string.IsNullOrEmpty(rcs.runningEffectName) &&
+                        rcs.thrusterTransforms?.Count == sample.Jets.Length) return m;
+                }
+                else if (m is ModuleEngines && index++ == sample.Engine)
+                    return m.GetType() == typeof(ModuleEngines) || m.GetType() == typeof(ModuleEnginesFX) ? m : null;
+            }
+            return null;
         }
 
         internal static void Receive(ModMsgData data)
         {
-            if (!ClockClient.HasClock || ClockClient.Paused || ClockClient.Current.Rate != 1 ||
-                !HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || data.Relay || !data.Reliable) return;
+            if (!Ready || data.Relay || !data.Reliable) return;
             var sample = FxSample.Parse(data.Data, data.NumBytes);
             if (sample == null) return;
             var clock = ClockClient.Current;
             double now = Now;
-            bool sustained = visible.TryGetValue(sample.Part, out var current) &&
-                current.Waterfall != null && current.Vessel == sample.Vessel && Valid(current, now);
-            double lifetime = sample.Lifetime(clock.Session, last, clock.Ticks, ClockClient.SecondsSinceFrame, sustained);
-            if (lifetime <= 0) return;
-            last = sample.Seq;
             var v = FlightGlobals.FindVessel(sample.Vessel);
             if (!Remote(v)) return;
             var p = v.parts.Find(part => part != null && part.flightID == sample.Part);
-            if (!Supported(p)) return;
-            var engine = p.FindModuleImplementing<ModuleEngines>();
-            if (engine == null) return;
-            if (visible.TryGetValue(sample.Part, out var old) && old.Engine != engine) Remove(sample.Part);
-            if (sample.Power == 0) { Remove(sample.Part); return; }
-            if (!visible.TryGetValue(sample.Part, out var fx))
+            var m = Resolve(p, sample);
+            if (m == null || m.vessel != v) return;
+            if (visible.TryGetValue(m, out var fx) && !Valid(m, fx, now))
             {
-                fx = new Effect { Engine = engine, Vessel = v.id };
-                if (engine.GetType() == typeof(ModuleEnginesFX))
+                Remove(m);
+                fx = null;
+            }
+            bool sustained = fx?.Waterfall != null;
+            double lifetime = sample.Lifetime(clock.Session, last, clock.Ticks, ClockClient.SecondsSinceFrame, sustained);
+            if (lifetime <= 0) return;
+            last = sample.Seq;
+            if (!sample.Lit) { Remove(m); return; }
+            if (fx == null)
+            {
+                fx = new Effect { Vessel = v.id, Owner = LockSystem.LockQuery.GetControlLockOwner(v.id) };
+                if (m is ModuleEnginesFX && WaterfallModule(p) is PartModule waterfall)
                 {
-                    fx.Waterfall = WaterfallDrive.Bind(WaterfallModule(p),
-                        p.name == "liquidEngine2.v2" ? "swivelFX" : "terrierFX");
-                    if (fx.Waterfall == null) return;
+                    string id = WaterfallId(p);
+                    if (id == null || (fx.Waterfall = WaterfallDrive.Bind(waterfall, id)) == null) return;
                 }
-                else if (engine.GetType() != typeof(ModuleEngines) || engine.runningGroup == null) return;
-                visible[sample.Part] = fx;
+                else if (m.GetType() == typeof(ModuleEngines) && ((ModuleEngines)m).runningGroup == null) return;
+                visible[m] = fx;
             }
             fx.Expires = now + lifetime;
-            if (fx.Waterfall != null)
+            if (m is ModuleRCSFX rcs)
             {
-                if (!fx.Waterfall.Show(sample.Power)) Remove(sample.Part);
-                return;
+                for (int i = 0; i < sample.Jets.Length; i++)
+                    p.Effect(rcs.runningEffectName, sample.Jets[i] / 255f, i);
             }
-            engine.ActivateRunningFX();
-            float power = Mathf.Clamp(2 * sample.Power, .5f, 1.75f);
-            engine.runningGroup.Power = power;
-            if (engine.runningGroups != null)
-                foreach (var group in engine.runningGroups) if (group != null) group.Power = power;
+            else if (fx.Waterfall != null)
+            {
+                if (!fx.Waterfall.Show(sample.Power)) Remove(m);
+            }
+            else if (m is ModuleEnginesFX stock) StockFx(stock, Mathf.Clamp01(sample.Power));
+            else
+            {
+                var engine = (ModuleEngines)m;
+                engine.ActivateRunningFX();
+                float power = Mathf.Clamp(2 * sample.Power, .5f, 1.75f);
+                engine.runningGroup.Power = power;
+                if (engine.runningGroups != null)
+                    foreach (var group in engine.runningGroups) if (group != null) group.Power = power;
+            }
         }
     }
 }

@@ -461,6 +461,31 @@ public static class FuelTests
         Check(v.parts[1].Resources[1].amount == 945, "other vessel blocked valid hand-off");
     }
 
+    private static void SkewedHandoff(int aheadMs, bool accepted, bool acquire)
+    {
+        Reset();
+        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1 };
+        VesselCommon.IsSpectating = true;
+        var id = Guid.NewGuid();
+        var v = FlightGlobals.ActiveVessel = FlightGlobals.Vessels[id] = Ship(id, 970);
+        var live = v.parts[1].Resources[1];
+        var saved = v.protoVessel.protoPartSnapshots[1].resources[1];
+        var msg = Departure(id, 10); // stamped ten milliseconds before the fixture clock
+        LunaNetworkTime.UtcNow = LunaNetworkTime.UtcNow.AddMilliseconds(-10 - aheadMs);
+        FuelTransfer.Receive(msg);
+        Check(live.amount == 970, "a spectator wrote tank contents");
+        FuelTransfer.Control(id, acquire);
+        Check(live.amount == (accepted && acquire ? 945 : 970), $"handoff at {aheadMs} ms");
+
+        // The same packet must not restore EC even before the receiver clock
+        // reaches its release stamp, across an intervening lock for another pilot.
+        live.amount = saved.amount = 910;
+        FuelTransfer.Control(id, false);
+        FuelTransfer.Receive(msg);
+        FuelTransfer.Control(id, true);
+        Check(live.amount == 910 && saved.amount == 910, $"handoff replay at {aheadMs} ms");
+    }
+
     public static int Main()
     {
         try
@@ -470,6 +495,13 @@ public static class FuelTests
             Voluntary(false, true);
             Voluntary(true, true);
             Voluntary(true, false);
+            SkewedHandoff(5, true, true);
+            SkewedHandoff(5, true, false);
+            SkewedHandoff(10, true, true);
+            SkewedHandoff(11, false, true);
+            SkewedHandoff(-1999, true, true);
+            SkewedHandoff(-2000, false, true);
+            Console.WriteLine("PASS observer skew +5/+10 ms, +11 ms refused, expiry and lock replay");
             IndependentVessels();
             DelayedCheckpoint();
             MultipleLosses();

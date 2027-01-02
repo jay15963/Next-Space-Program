@@ -1,10 +1,20 @@
 # Estado do projeto
 
-**P2 • relógio, pausa e pilotagem compartilhada em laboratório**
+**Prioridade atual • testar a jogabilidade dos itens 1 a 5 em Sandbox com dois PCs pelo Radmin.** Por decisão do anfitrião, os itens 6 a 9 ficam para depois que a base estiver jogável. Durante esta etapa, reproduzir falhas e corrigir apenas o que compromete a partida. Consultar a [abertura do Sandbox](tests/sandbox-dupla.md) antes do próximo encontro.
+
+A dupla completou um voo real pelo Radmin até a órbita, com acoplagem e separação. Em R10 passou a valer **um piloto por nave**. A [revisão do voo](tests/ajustes-dupla-01.md) registra as observações, a troca dos dois clientes e do servidor, os testes locais e os limites. Falta a comparação visual nos dois PCs.
+
+O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. Quando a dupla liberar a próxima etapa, o F5/F9 global precisará incluir os registros de tripulação.
+
+A [correção da separação em T04](tests/t04-queda-separacao.md) passou no host básico e no host Radmin em memória. Queda antes e depois da confirmação, recarga, mensagens antigas e nova acoplagem conservaram os 17 IDs e o combustível da simulação. O [item 4](tests/rodada-04.md) ainda exige o [ensaio em dois computadores](tests/dois-pcs.md) para medir entrada, relógio, controles e reconexão durante voo em Sandbox.
+
+**Histórico de laboratório • os ensaios de pilotagem conjunta abaixo antecedem a revisão de R10**
+
+O [item 3](tests/rodada-03.md) removeu as quantidades fixas de peças nos caminhos de T04. A proteção cobre um grupo cadastrado em Sandbox. Os métodos do Luna passaram com uniões de até 1.158 peças sintéticas, separação em nova proporção e recarga. O [mapa dos fontes](docs/codigo-luna.md) mostra onde entram as modificações.
 
 Os [itens 1 e 2](tests/rodada-01-02.md) passaram nos testes sem jogo. O teste orbital voltou a compilar. Os casos 132, 153 e 162 passaram na gravação e releitura de uma cópia, com simulação do trecho final de oxidante. A [auditoria anterior](docs/auditoria-base-2027-01-01.md) registra a situação antes dessas correções. Consulte o [roteiro](docs/roadmap.md) para a divisão entre desenvolvimento e QA.
 
-Os [voos 162 e 164](tests/p2-transferencia.md) mostraram uma falha de entrega ao recarregar a nave de 17 peças como uma de cinco antes de registrar a separação. A proteção de fila foi testada nas duas ordens em memória. O 164 entregou o booster e pausou depois da queda, sem evidência de ativação da espera. Foi encerrado antes de reconectar. A última rodada completa com duas pausas foi a 159. A base continua parcial. Faltam também a validação em dois PCs, a acoplagem persistente, a tripulação e a restauração global.
+Os [voos 162 e 164](tests/p2-transferencia.md) mostraram uma falha de entrega ao recarregar a nave de 17 peças como uma de cinco antes de registrar a separação. A proteção de fila foi testada nas duas ordens em memória. O 164 entregou o booster e pausou depois da queda, sem evidência de ativação da espera. Foi encerrado antes de reconectar. A última rodada completa com duas pausas foi a 159. A base continua parcial. Faltam também a validação em dois PCs, a acoplagem persistente em voo, a validação em jogo da tripulação e a restauração global.
 
 O [voo 159](tests/p2-transferencia.md) reproduziu a cópia de inventário que travava a troca de piloto no 153. O convidado recebeu as 12 peças, voltou após 60,246 s de isolamento, confirmou outra pausa e pousou a 0,822 m/s. Órbita de 79,177 × 83,336 km. As 17 peças e quatro baterias foram conferidas. Nos 150 passos após a segunda retomada, os picos físicos caíram de 13,163 para 0,162 m no host e de 12,996 para 0,946 m no convidado. Ainda havia 619,692 m de erro na nave remota do convidado durante a pausa. Falta um passo na primeira janela. Próximos passos são medir no jogo o ajuste exclusivo do primeiro passo, acompanhar a posição desde antes do corte e validar a ignição na entrega inicial. A espera pelo fim dos impactos do jato ainda está na sonda de teste. T03, T11 e T12 continuam parciais. Sem integração com o Homestead Lite.
 
@@ -60,12 +70,12 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-A frente de desenvolvimento assume o item 3, acoplagem de tamanhos variáveis. QA aprofunda a validação dos itens 1 e 2. A primeira prioridade de QA é reproduzir uma saída durante queima e verificar a próxima sincronização, incluindo a hipótese de um observador aplicar uma saída rejeitada. Combinar o uso de clientes de jogo antes do ensaio.
+Repetir o [ensaio da dupla](tests/ajustes-dupla-01.md), alternar quem observa e separar a soltura das portas da troca de foco. Para QA, incluir sondas de tamanhos diferentes, atraso e reconexão. Combinar as áreas de trabalho antes do merge.
 
 ## Pendências de validação
 
 Antes de integrar o Homestead Lite, isolar a diferença de trajetória entre os estágios desde a ignição até a entrega do booster. Comparar aceleração, posição dos corpos rígidos, orientação e forças aplicadas em ambos os pilotos. Repetir a primeira recepção com posse parcial, um pacote de 1,35 s e expiração sem segundo pacote. Testar a retirada da correção de posição entre +15 e +20 s. Repetir a retomada com diferença inicial de longitude acima de 30 m e investigar o fim da previsão antes de a pausa chegar. Repetir a entrega com 500 ms ou mais de antecipação medida no convidado. A revisão posterior ao voo 77 protegeu a primeira órbita em 58 verificações simuladas. Repetir em voo a perda de autoridade antes da primeira posição. Testar a gravação ordenada em uma nova entrada no jogo com e sem réplica prévia. Reproduzir o atraso de mais de 3,5 s em voo. Medir o desvio do relógio a 1× após a pausa. Medir a trajetória e o combustível no mesmo instante da captura e confrontar as gravações com a leitura de carga elétrica no mesmo tempo universal. Testar frenagem com mais de um motor, atitude variável e perda dos dados de velocidade. Repetir T02, T03, T11 e T12 em dois PCs com atraso, alarmes, SOI e ordens de chegada diferentes.
 
-Para T04, a importação de uma cópia e a confirmação explícita da composição passaram nos testes de armazenamento. Ligar essa confirmação à autorização real da manobra, generalizar grupos de peças, reconciliar gravações interrompidas e aplicar as duas saídas como uma operação no receptor. Verificar troca de piloto, recursos e tripulação. O bloqueio durante a recuperação do FMRS, os menus restantes e a simetria continuam pendentes.
+Para T04, ligar a confirmação explícita à autorização real da manobra e conferir a consistência entre o arquivo do grupo e o registro de recibos após interrupção. Validar tripulação, recursos e a reversão de uma segunda saída com falha dentro do Unity. O bloqueio durante a recuperação do FMRS, os menus restantes e a simetria continuam pendentes.
 
 A campanha e a instalação de uso diário ficam fora dos ensaios. A restauração global e as janelas próprias de mods continuam pendentes.

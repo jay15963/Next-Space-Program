@@ -2,9 +2,17 @@
 
 Projeto público de multiplayer para uma campanha privada de carreira para 3 a 5 amigos no **Homestead Lite**. Uma pessoa hospeda e joga pelo Radmin VPN. O grupo divide naves e infraestrutura, com caixa, ciência e tecnologia por agência.
 
-**P2 • tempo e pilotagem compartilhada em laboratório, com protótipos de P3**
+**Sandbox em dois PCs • um piloto por nave e espectadores**
 
-Comece pelo [roteiro da dupla](docs/roadmap.md) e pelo [estado do projeto](STATUS.md). Os [itens 1 e 2](tests/rodada-01-02.md) foram verificados sem abrir o jogo. A próxima entrega é generalizar a acoplagem. Para começar a revisão independente, use o [prompt de QA](docs/prompt-qa.txt).
+A dupla já voou, acoplou e separou naves no Radmin. A [revisão após o primeiro voo](tests/ajustes-dupla-01.md) muda o controle, os efeitos dos propulsores e a posição das réplicas. Os itens 6 a 9 ficam para depois da validação em jogo.
+
+**[Onde está o código e como o NSP modifica o Luna](docs/codigo-luna.md)**
+
+O [item 5](tests/rodada-05.md) permite sair em EVA, embarcar em outra nave e transferir tripulantes entre cabines acopladas. Os testes passaram com mensagens em memória e eventos simulados. Ainda falta conferir o resultado nas duas telas durante um voo.
+
+O [item 4](tests/rodada-04.md) prepara o primeiro ensaio pelo Radmin VPN. Consulte o [guia para montar e comparar os dois PCs](tools/luna/lan/README.md). Falta repetir o voo com os ajustes nos dois PCs. A [proteção contra duplicação durante a separação](tests/t04-queda-separacao.md) passou nos testes em memória dos dois perfis.
+
+O [item 3](tests/rodada-03.md) generalizou a acoplagem no laboratório. Para testar essa revisão com PowerShell 7, execute `pwsh -NoProfile -File tools/luna/Test-DockingBase.ps1` na raiz do projeto. Confira o [roteiro da dupla](docs/roadmap.md), o [estado do projeto](STATUS.md) e o [prompt de QA](docs/prompt-qa.txt).
 
 O [primeiro ensaio](tests/p1-retooled.md) demonstrou conexão, lançamento e reconexão com três instâncias locais. As divergências do [primeiro teste de acoplagem](tests/p1-acoplagem.md) deixaram de aparecer no [cenário de seis peças](tests/p1-recuperacao.md). O servidor experimental recuperou esse conjunto após uma interrupção deliberada. O [cliente experimental](tools/luna/README.md) permite investigar o Retooled 1.13.0.11134. A campanha multiplayer completa ainda está em desenvolvimento. A base escolhida é o [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer). A [compatibilidade com a Lite](docs/compatibilidade.md) ainda precisa ser testada. A partida de uso diário fica fora do projeto.
 

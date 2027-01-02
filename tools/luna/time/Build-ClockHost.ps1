@@ -17,7 +17,7 @@ $lines=@('/target:library','/nologo','/nostdlib+','/langversion:latest','/optimi
 $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
-foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','KeySample.cs','CrewHost.cs','FlightWire.cs','FlightHost.cs','RecoveryHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','FlightWire.cs','FlightHost.cs','RecoveryHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
 if ($OrderedExit) {
     $lines+='/r:"'+$ServerPath+'\LunaConfigNode.dll"'
     foreach($f in 'ExitImage.cs','ExitStore.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}

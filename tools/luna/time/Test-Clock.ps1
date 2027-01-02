@@ -31,9 +31,7 @@ Add-Type -TypeDefinition ($farSources -join "`n")
 [FarFixture.FarSurfaceTests]::Run()
 Add-Type -Path "$PSScriptRoot\SoiCheck.cs","$PSScriptRoot\SoiTests.cs"
 if ([SoiTests]::Main()) { throw 'SOI boundary test failed' }
-Add-Type -Path "$PSScriptRoot\KeySample.cs","$PSScriptRoot\CrewTests.cs"
-if ([CrewTests]::Main()) { throw 'Shared input test failed' }
 Add-Type -Path "$PSScriptRoot\StageGate.cs","$PSScriptRoot\StageTests.cs"
 if ([StageTests]::Main()) { throw 'Stage test failed' }
 if ([FuelFixture.FuelTests]::Main()) { throw 'Resource handoff test failed' }
-if ([FuelFixture.FlightWireTests]::Main()) { throw 'Tank or menu test failed' }
+if ([FuelFixture.FlightWireTests]::Main()) { throw 'Tank or retired channel test failed' }

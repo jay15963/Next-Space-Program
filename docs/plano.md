@@ -6,7 +6,7 @@ A primeira entrega jogável terá como meta o voo de dois jogadores. Só avança
 |---|---|---|
 | P0 • Preparação | Regras, riscos, cenários e rotinas de agentes | Verificador documental passa e dúvidas permanecem identificadas |
 | P1 • Viabilidade | Verificação do LunaMultiplayer em ambiente de controle e no alvo Retooled | Origem e licença registradas, dois clientes conectados ou bloqueio reproduzível por versão do jogo, T01 e T14 |
-| P2 • Relógio e entradas | Um relógio, pausa por queda, comandos simultâneos | T02, T03 e T12, com efeitos medidos em ambos os lados |
+| P2 • Relógio e entradas | Um relógio, pausa por queda, um piloto por nave e espectadores | T02, T03 e T12, com efeitos medidos em ambos os lados |
 | P3 • Voo vertical | Separação, booster, encontro, acoplagem, restauração | T04, T05, T10, T11 e [voo em dois PCs](../tests/dois-pcs.md) |
 | P4 • Agências | Caixa, ciência, pesquisa, contratos e estratégias | T06 e T07, inclusive tentativas repetidas |
 | P5 • Lite | Kerbalism, produção, colônias, rotas, estaleiros e KSC | T08 e T09 com o perfil de mods identificado |

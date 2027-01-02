@@ -8,7 +8,8 @@ using System.Text;
 
 namespace Nsp.Server
 {
-    // Opt-in, single-host laboratory fixture. Protects exactly six flight IDs.
+    // One opt-in docking group. One joined craft or two disjoint, nonempty
+    // craft must account for every registered flight ID exactly once.
     // The binary snapshot is authoritative. The Luna text files are a projection
     // that can be rebuilt on every startup, even after an interrupted restore.
     public static class VesselCheckpoint
@@ -17,7 +18,9 @@ namespace Nsp.Server
         private const string SnapshotName = "NSP-Checkpoint.bin";
         private const int Magic = 0x3150534E; // NSP1
         private const int DigestSize = 32;
-        private const int MaxRecord = 8 * 1024 * 1024;
+        internal const int MaxParts = 65536;
+        private const int MaxScopeBytes = 1024 * 1024;
+        internal const int MaxRecord = 8 * 1024 * 1024;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly object Gate = new object();
 
@@ -39,7 +42,7 @@ namespace Nsp.Server
                     var bytes = (byte[])entry.Value.Clone();
                     if (!Inspect(entry.Key, bytes, out var ids, out var transient)) return;
                     if (!scope.Overlaps(ids)) continue;
-                    if (transient || !scope.IsSupersetOf(ids)) return;
+                    if (transient || selected.Count >= 2 || !scope.IsSupersetOf(ids)) return;
                     selected.Add(entry.Key, bytes);
                 }
                 if (!Complete(scope, selected)) return;
@@ -130,7 +133,7 @@ namespace Nsp.Server
                     File.Move(file, file + "." + Guid.NewGuid().ToString("N") + ".retired");
                     fault?.Invoke("retired");
                 }
-                Console.WriteLine("[NSP] Restored " + selected.Count + " vessel(s) with 6 parts.");
+                Console.WriteLine($"[NSP] Restored {selected.Count} vessel(s) with {scope.Count} parts.");
                 return true;
             }
         }
@@ -144,12 +147,13 @@ namespace Nsp.Server
         {
             var path = Path.Combine(universe, ScopeName);
             if (!File.Exists(path)) return null;
+            if (new FileInfo(path).Length > MaxScopeBytes) throw Invalid();
             var scope = new HashSet<uint>();
             foreach (string token in File.ReadAllText(path).Trim().Split('.'))
             {
-                if (!Id(token, out var value) || !scope.Add(value)) throw Invalid();
+                if (scope.Count >= MaxParts || !Id(token, out var value) || !scope.Add(value)) throw Invalid();
             }
-            if (scope.Count != 6) throw Invalid();
+            if (scope.Count < 2) throw Invalid();
             return scope;
         }
 
@@ -164,7 +168,7 @@ namespace Nsp.Server
         {
             ids = new List<uint>();
             transient = false;
-            if (key == Guid.Empty || bytes.Length == 0 || bytes.Length > MaxRecord) return false;
+            if (key == Guid.Empty || bytes == null || bytes.Length == 0 || bytes.Length > MaxRecord) return false;
             string text;
             try { text = Utf8.GetString(bytes).TrimStart('\uFEFF'); }
             catch (DecoderFallbackException) { return false; }
@@ -224,7 +228,7 @@ namespace Nsp.Server
             foreach (var record in records)
             {
                 if (!Inspect(record.Key, record.Value, out var ids, out var transient) ||
-                    transient || ids.Count != 6 / records.Count) return false;
+                    transient || ids.Count > remaining.Count) return false;
                 foreach (uint id in ids) if (!remaining.Remove(id)) return false;
             }
             return remaining.Count == 0;

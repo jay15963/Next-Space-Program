@@ -22,9 +22,9 @@ namespace Nsp.Time {
         }
         private static void GuardClean(ClockPlugin h) {
             Require(h.warning==0 && h.pausedLosses.Count==0 && h.pauseSources.Count==0 && h.frozen==null && h.missing==null &&
-                h.pendingParts.Count==0 && h.seats.Values.All(s=>s.Delivered.Count==0 && s.Notice==0 && s.ReadyTransfer==0 && s.ReadyUntil==0 &&
+                h.seats.Values.All(s=>s.Delivered.Count==0 && s.Notice==0 && s.ReadyTransfer==0 && s.ReadyUntil==0 &&
                     s.PauseSource==Guid.Empty && s.PauseVessel==Guid.Empty && s.Fuel==null &&
-                    s.FuelTime==0 && s.Input.Current==null && s.JoinedDuring==0 &&
+                    s.FuelTime==0 && s.JoinedDuring==0 &&
                     !s.ControlledOther && !s.ReportedFlightDuringPause),"stale state after pause");
         }
         private static void Probe(string dir,string mode) {
@@ -37,10 +37,7 @@ namespace Nsp.Time {
             h.Send(b,1,h.clock.Revision,0,u); h.Send(c,1,h.clock.Revision,0,mode.StartsWith("focus-")?Guid.NewGuid():v);
             h.Send(a,1,h.clock.Revision,0,Guid.Empty);
             var before=h.clock.Revision;
-            var keys=new KeySample {Session=h.seats[a].Session, Seq=1, Focus=1, Revision=before,
-                Stamp=DateTime.UtcNow.Ticks, Vessel=u, Keys=64};
-            Require(h.seats[a].Input.Accept(keys,keys.Session,h.keyFloor,before,keys.Stamp,Now),"input setup");
-            h.pendingParts.Add(1,new PartOrder());
+            h.RejectLegacyControls(a);
             var source=Feed(h,b,u,42,41);
             if(mode!="no-C") Feed(h,c,v,52,51);
             if(mode=="focus-after")h.Send(c,2,h.clock.Revision,0,v);
@@ -50,7 +47,7 @@ namespace Nsp.Time {
             if(mode=="unowned-at-start")locks.Remove(v);
             h.OnClientDisconnect(b); locks.Remove(u);
             var first=h.clock.EmergencyId; var at=h.clock.Ut;
-            Require(h.pendingParts.Count==0 && h.seats[a].Input.Current==null,"live inputs survived pause");
+            h.RejectLegacyControls(a);
             var bBytes=h.frozen.Encode();
             Require(first>0 && h.frozen.Vessel==u && h.frozen.Seq==41,"initial B sample lost");
             var present=h.pausedLosses[first].Read();
@@ -135,15 +132,7 @@ namespace Nsp.Time {
                 GuardClean(h);
                 long resumed=h.clock.Revision;
                 Require(h.keyFloor==resumed,"wrong revision floor");
-                keys.Seq++;keys.Stamp=DateTime.UtcNow.Ticks;
-                Require(!h.seats[a].Input.Accept(keys,keys.Session,h.keyFloor,resumed,keys.Stamp,Now),
-                    "old input bypassed revision floor");
-                keys.Seq--;keys.Revision=resumed;
-                Require(!h.seats[a].Input.Accept(keys,keys.Session,h.keyFloor,resumed,keys.Stamp,Now),
-                    "repeated input bypassed sequence floor");
-                keys.Seq++;keys.Keys=0;
-                Require(h.seats[a].Input.Accept(keys,keys.Session,h.keyFloor,resumed,keys.Stamp,Now),
-                    "fresh input blocked after resume");
+                h.RejectLegacyControls(a);
                 h.Send(c2,2,second,Wire.Resume,Guid.Empty);
                 Require(h.clock.Revision==resumed && h.seats[c2].ActiveVessel==Guid.Empty,"late resume had effects");
                 // Old session and stale revision cannot repopulate the new world.

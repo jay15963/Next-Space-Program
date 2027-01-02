@@ -4,7 +4,8 @@
 param([string]$Output = [IO.Path]::GetTempPath())
 $ErrorActionPreference = 'Stop'
 $Output = (Resolve-Path -LiteralPath $Output).Path
-Add-Type -Path "$PSScriptRoot\NspFleet.cs", "$PSScriptRoot\tests\FleetTests.cs"
+Add-Type -Path "$PSScriptRoot\NspFleet.cs", "$PSScriptRoot\NspReceiver.cs", "$PSScriptRoot\tests\FleetTests.cs", "$PSScriptRoot\tests\ReceiverTests.cs"
 if ([FleetTests]::Main() -ne 0) { throw 'Observer tests failed' }
+[ReceiverTests]::Run($Output)
 Add-Type -Path "$PSScriptRoot\lab\VesselCheckpoint.cs", "$PSScriptRoot\lab\CheckpointTests.cs"
 if ([CheckpointTests]::Main([string[]]@($Output)) -ne 0) { throw 'Checkpoint tests failed' }

@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { audit } from '../check-parts.mjs'
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const row = (t, ...groups) => t + ' UT=1 ' + groups.map((g, i) =>
   i + ':ORBITING:True:False:120000:210:' + g).join(' ')
@@ -18,6 +23,25 @@ test('registrar duplicação, ausência e substituição apesar da recuperação
   assert.deepEqual(r.episodes, [
     { first: 1, nextClean: 4, samples: 3, missing: 1, extra: 1, duplicates: 1 }
   ])
+})
+
+test('grupo maior que a linha de comando do Windows, com divisão desigual', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'nsp-t04-'))
+  const ids = Array.from({length: 65536}, (_, i) => i + 1)
+  const scope = join(folder, 'NSP-Parts.txt')
+  const file = join(folder, 'probe.trace')
+  try {
+    writeFileSync(scope, ids.join('.') + '\n')
+    writeFileSync(file, [row(1, ids.join('.')), row(2, '1', ids.slice(1).join('.'))].join('\n'))
+    const tool = fileURLToPath(new URL('../check-parts.mjs', import.meta.url))
+    const result = JSON.parse(execFileSync(process.execPath, [tool, file, '--scope', scope], {encoding:'utf8'}))
+    assert.equal(result.samples, 2)
+    assert.equal(result.bad, 0)
+  } finally {
+    unlinkSync(scope)
+    unlinkSync(file)
+    rmdirSync(folder)
+  }
 })
 
 test('ausência de dados ou referência inválida não passa', () => {

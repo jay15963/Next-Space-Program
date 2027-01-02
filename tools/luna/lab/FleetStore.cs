@@ -11,13 +11,13 @@ namespace Nsp.Server
         // T04.2. One local writer. The file contains the initial state followed
         // by ordered receipts. Replaying them checks the entire lineage and
         // rebuilds current vessel versions without a second source of truth.
-        // Separate format from the six-part Luna checkpoint, no vessel payloads.
+        // Separate format from the Luna checkpoint, no vessel payloads.
         internal sealed class Store : IDisposable
         {
             private const int Magic = 0x464C534E; // NSLF, little endian
             private const int Format = 1, Digest = 32;
             private const int MaxFile = 8 * 1024 * 1024;
-            private const int MaxVessels = 1024, MaxParts = 65536, MaxReceipts = 4096;
+            private const int MaxVessels = 1024, MaxParts = VesselCheckpoint.MaxParts, MaxReceipts = 4096;
             private readonly string path;
             private readonly object sync = new object();
             private readonly FileStream lease;
@@ -46,7 +46,7 @@ namespace Nsp.Server
                 catch { store.Dispose(); throw; }
             }
 
-            // Seed revision zero from an offline six-part checkpoint. Never
+            // Seed revision zero from a complete, scoped checkpoint. Never
             // overwrite a ledger, infer receipts or promote a shadow event.
             internal static Store Import(string universe, string file, Guid session, long generation)
             {
@@ -75,6 +75,21 @@ namespace Nsp.Server
                 }
             }
 
+            // A delayed retry can arrive after another maneuver has already
+            // changed the checkpoint. Never submit a historical plan as new data.
+            // The store was opened for the specific session and generation.
+            internal long? ReceiptFor(Guid operation, Dictionary<Guid,long> inputs,
+                IDictionary<Guid,uint[]> planned)
+            {
+                lock (sync)
+                {
+                    if (saving) throw new InvalidOperationException("Recursive fleet read");
+                    if (!Live.confirmed.TryGetValue(operation,out var receipt)) return null;
+                    var outputs = CopyParts(planned);
+                    return outputs != null && receipt.Matches(inputs,outputs) ? receipt.Revision : 0;
+                }
+            }
+
             // For the host's post-acceptance path only. The caller must hold
             // its ordering lock through the authority checks and publication.
             // A shadow observation is never a source of accepted payloads.
@@ -89,7 +104,7 @@ namespace Nsp.Server
                 var outputs = new Dictionary<Guid, uint[]>();
                 foreach (var entry in accepted)
                 {
-                    if (entry.Value == null || entry.Value.Length > 8 * 1024 * 1024 ||
+                    if (entry.Value == null || entry.Value.Length > VesselCheckpoint.MaxRecord ||
                         !VesselCheckpoint.Inspect(entry.Key, (byte[])entry.Value.Clone(),
                             out var parts, out var transient) || transient) return new Result(Status.Invalid);
                     outputs.Add(entry.Key, parts.ToArray());

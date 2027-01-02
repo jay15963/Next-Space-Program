@@ -1,5 +1,6 @@
-// Standalone tests for the fixed six-part T04 laboratory. Compile with NspFleet.cs only.
+// Standalone tests for the T04 laboratory. Compile with NspFleet.cs only.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Fleet = LmpClient.Systems.VesselProtoSys.NspFleet<string>;
 
@@ -72,7 +73,7 @@ public static class FleetTests
     private static void InvalidPackets()
     {
         var f = Joined();
-        foreach (var ids in new[] { new uint[0], new uint[] { 1, 2 }, new uint[] { 1, 1, 3 },
+        foreach (var ids in new[] { new uint[0], new uint[] { 1, 1, 3 },
             new uint[] { 4, 5, 7 }, new uint[] { 0, 1, 2 }, new uint[] { 1, 2, 3, 4, 5, 5 } })
             Hold(f.Stage(Parent, ids, 99, "bad"), "Accepted invalid composition");
         foreach (double t in new[] { double.NaN, double.NegativeInfinity, double.PositiveInfinity, -1 })
@@ -102,6 +103,63 @@ public static class FleetTests
         Check(pair.Any(s => s.Id == Child), "Orphan replaced newer child");
     }
 
+    private static uint[] Parts(int n) => Enumerable.Range(0, n).Select(i => uint.MaxValue - (uint)i).ToArray();
+
+    private static void Asymmetric(int a, int b, bool childFirst)
+    {
+        var all = Parts(a+b);
+        var f = new Fleet(all);
+        var left = all.Take(a).ToArray();
+        var right = all.Skip(a).ToArray();
+        var original = new HashSet<uint>(all);
+        void Publish(Fleet.Snapshot[] batch, int count)
+        {
+            Check(batch != null && batch.Length == count, "expected " + count + " vessels");
+            var items = batch.SelectMany(s => s.Parts).ToArray();
+            Check(items.Length == all.Length && original.SetEquals(items), "invalid union");
+            f.Commit(batch);
+        }
+
+        Publish(f.Stage(Parent, all, 0, "bootstrap"), 1);
+        var id = childFirst ? Child : Parent;
+        var other = childFirst ? Parent : Child;
+        var first = (uint[])(childFirst ? right : left).Clone();
+        var last = childFirst ? left : right;
+        Hold(f.Stage(id, first, 2, "first", true), "half escaped");
+        first[0] = 0; // external mutation of the packet must not corrupt a staged snapshot
+        Hold(f.Stage(other, last, 0, "old"), "pre-split packet");
+        var pair = f.Stage(other, last, 2, "second");
+        Publish(pair, 2);
+        Check(pair.Single(s => s.Id == id).ForceReload, "held reload flag lost");
+        Hold(f.Stage(id, childFirst ? right : left, 2, "duplicate"), "replayed half");
+        Publish(f.Stage(Child, right.Reverse().ToArray(), 3, "update"), 2);
+        Hold(f.Stage(Parent, all, 3, "old merge"), "replayed merge");
+        Publish(f.Stage(Child, all, 4, "merge"), 1);
+        Hold(f.Stage(Parent, left, 5, "retired"), "retired vessel resurrected");
+        Hold(f.Stage(Child, right, 5, "again"), "next split incomplete");
+        Publish(f.Stage(Other, left, 6, "next"), 2);
+    }
+
+    private static void Incomplete()
+    {
+        var f = Joined();
+        Hold(f.Stage(Parent, new uint[]{1,2}, 11, "first"), "published two");
+        Hold(f.Stage(Child, Right, 12, "missing"), "disjoint but missing a part");
+        Hold(f.Stage(Child, new uint[]{2,3,4,5}, 13, "bad"), "overlap with correct total");
+        Apply(f, f.Stage(Child, new uint[]{3,4,5,6}, 14, "fixed"), 2, 2);
+    }
+
+    private static void Scope()
+    {
+        foreach (var list in new[]{null, Array.Empty<uint>(), new uint[]{1}, new uint[]{1,1},
+                new uint[]{1,2,0}, Parts(Fleet.MaxParts + 1)})
+        {
+            try { new Fleet(list); }
+            catch (ArgumentException) { continue; }
+            throw new Exception("accepted invalid scope");
+        }
+    }
+
     private static int failures;
     private static void Run(string label, Action test)
     {
@@ -112,6 +170,12 @@ public static class FleetTests
     public static int Main()
     {
         failures = 0;
+        Run("Bounds", Scope);
+        Run("ExactUnion", Incomplete);
+        Run("VariableSizes", () => {
+            foreach(var p in new[]{ (1,1), (1,18), (5,12), (13,4), (37,212), (9,4097), (65535,1) })
+                foreach (var childFirst in new[]{false,true}) Asymmetric(p.Item1,p.Item2,childFirst);
+        });
         Run("ParentFirst", () => Order(false));
         Run("ChildFirst", () => Order(true));
         Run("InvalidPackets", InvalidPackets);

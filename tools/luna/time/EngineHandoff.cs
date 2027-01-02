@@ -58,7 +58,7 @@ namespace LmpClient.Nsp
 
         internal static bool? Armed(Part part)
         {
-            if (part == null || observing == null || part.vessel != observing || !PartMenu.Copilot ||
+            if (part == null || observing == null || part.vessel != observing || !PartMenu.Observing ||
                 !confirmed.TryGetValue(part.flightID, out var state)) return null;
             return state.Armed;
         }
@@ -68,7 +68,7 @@ namespace LmpClient.Nsp
             !e.throttleLocked && e.allowRestart && e.allowShutdown && e.part != null &&
             e.part.flightID != 0 && e.part.FindModulesImplementing<ModuleEngines>().Count == 1;
 
-        // Seed a late copilot via the ordinary Luna fields. The stock event
+        // Seed a late spectator via the ordinary Luna fields. The stock event
         // path still handles all changes between these refreshes.
         internal static void Refresh(Vessel v, int crew, double now)
         {

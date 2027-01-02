@@ -10,6 +10,7 @@ param(
     [switch]$ObserverPrototype,
     [switch]$SharedTimePrototype,
     [switch]$LoopbackLab,
+    [switch]$Radmin,
     [string]$Compiler='C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 Set-StrictMode -Version Latest
@@ -28,6 +29,21 @@ $Output = (New-Item -ItemType Directory -Path $Output).FullName
 
 # Respect the upstream list of C# files. Do not execute project build events.
 $plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
+$radminCount = 0
+$radminSources = @(
+    'Time\LunaNetworkTime.cs'
+    'Utilities\UpdateHandler.cs'
+    'Network\NetworkConnection.cs'
+    'Network\NetworkMain.cs'
+    'Network\NetworkReceiver.cs'
+    'Network\NetworkSender.cs'
+    'Network\NetworkServerList.cs'
+)
+if ($Radmin) {
+    # Reuse the local NTP suppression and all established gameplay hooks.
+    $LoopbackLab = $SharedTimePrototype = $ObserverPrototype = $DockingPrototype = $true
+    . "$PSScriptRoot\lan\RadminSource.ps1"
+}
 $patched = 0
 $localClockCount = 0
 $dockSources = @(
@@ -57,7 +73,8 @@ $clockSources = @(
     'Systems\VesselUpdateSys\VesselUpdate.cs'
     'Network\NetworkConnection.cs'
     'Systems\VesselLockSys\VesselLockEvents.cs'
-    'Systems\VesselLockSys\VesselLockSystem.cs'
+    'Systems\VesselFairingsSys\VesselFairingEvents.cs'
+    'Systems\SafetyBubble\SafetyBubbleSystem.cs'
     'Systems\VesselPartSyncFieldSys\VesselPartSyncField.cs'
     'Systems\VesselPositionSys\ExtensionMethods\VesselPositioner.cs'
     'Systems\VesselProtoSys\VesselProtoEvents.cs'
@@ -71,7 +88,17 @@ $clockSources = @(
     'Systems\TimeSync\TimeSyncSystem.cs'
 )
 $clockCount = 0
-if ($SharedTimePrototype) { . "$PSScriptRoot\time\ClockSource.ps1" }
+$crewSources = @(
+    'Systems\VesselCrewSys\VesselCrewEvents.cs'
+    'Systems\VesselCrewSys\VesselCrewSystem.cs'
+    'Systems\VesselRemoveSys\VesselRemoveEvents.cs'
+    'Systems\KerbalSys\KerbalSystem.cs'
+)
+$crewCount = 0
+if ($SharedTimePrototype) {
+    . "$PSScriptRoot\time\ClockSource.ps1"
+    . "$PSScriptRoot\crew\CrewSource.ps1"
+}
 $observerCount = 0
 if ($ObserverPrototype) {
     $DockingPrototype = $true
@@ -116,8 +143,22 @@ $files = foreach ($file in 'LmpClient\LmpClient.csproj','LmpGlobal\LmpGlobal.pro
             $full = New-NspClockSource $full $Output
             $clockCount++
         }
+        if ($SharedTimePrototype -and $name -in $crewSources) {
+            $full = New-NspCrewSource $full $Output
+            $crewCount++
+        }
+        if ($Radmin -and $name -in $radminSources) {
+            $full = New-NspRadminSource $full $Output
+            $radminCount++
+        }
         $full
     }
+}
+if ($Radmin) {
+    if ($radminCount -ne $radminSources.Count) { throw 'Missing Radmin sources' }
+    $files+=Join-Path $PSScriptRoot 'lan\LanClock.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\LanTarget.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
 }
 if ($LoopbackLab -and $localClockCount -ne 1) { throw 'Missing local clock patch' }
 if ($patched -ne 1) { throw 'Expected one compatibility check' }
@@ -140,15 +181,18 @@ if ($ObserverPrototype) {
 }
 if ($SharedTimePrototype) {
     if ($clockCount -ne $clockSources.Count) { throw 'Unexpected number of shared clock sources' }
+    if ($crewCount -ne $crewSources.Count) { throw 'Unexpected number of crew sources' }
+    $files+=Join-Path $PSScriptRoot 'crew\CrewClient.cs'
     $files+=Join-Path $PSScriptRoot 'time\FarSurface.cs'
     $files+=Join-Path $PSScriptRoot 'time\SplitOrbit.cs'
     $files+=Join-Path $PSScriptRoot 'time\StageHandoff.cs'
     $files+=Join-Path $PSScriptRoot 'time\EngineWitness.cs'
-    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','KeySample','FlightKeys','FlightBindings','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
+    foreach ($name in 'Wire','AlarmBridge','ClockClient','Departure','EmergencyPanel','SoiBoundary','SoiPosition','SoiCheck','SurfaceLead','SurfaceReplica','ReplicaVelocity','RemoteExhaust','WaterfallDrive','FxSample','FlightKeys','CockpitMenu','EngineHandoff','StageGate','StageSync','MapExit','SplitSeat','FlightWire','PartMenu','PartMenuAccess','FuelTanks','FuelTransfer','LandingRecovery','SpentDecoupler','SpentOrigin') {
         $files+=Join-Path $PSScriptRoot "time\$name.cs"
     }
 }
 $lines=@('/target:library','/unsafe','/langversion:latest','/nologo','/optimize+','/deterministic','/utf8output','/r:System.Numerics.dll','/r:System.Xml.dll',('/out:"'+$Output+'\LmpClient.dll"'))
+if ($Radmin) { $lines+='/define:NSP_RADMIN_CLIENT' }
 $lines+=@($refs|ForEach-Object {'/r:"'+$_+'"'})
 $lines+=@($files|ForEach-Object {'"'+$_+'"'})
 $lines|Set-Content -LiteralPath "$Output\build.rsp" -Encoding utf8BOM

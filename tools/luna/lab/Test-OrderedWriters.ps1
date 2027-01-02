@@ -19,7 +19,12 @@ $old = (Get-FileHash -LiteralPath $Source).Hash
 $binary = Add-OrderedWriters $Source "$Output\Server.dll" $Cecil
 $repeat = Add-OrderedWriters $Source "$Output\repeat.dll" $Cecil
 Confirm-Condition ($binary.Hash -eq $repeat.Hash -and (Get-FileHash -LiteralPath $Source).Hash -eq $old) 'Source or reproducibility'
-Confirm-Condition ($binary.Hash -eq '3B3DFF8C485A84AD764FE42274C6DB58247A4812ED6EA3A64130F34ED360B8B7') 'Assembly drift'
+$expected = if ($old -eq '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830') {
+    '4954A3166D2F114D53F88F512DA45390B143597B89CB8D5295E4379BCFF27614'
+} else {
+    '3B3DFF8C485A84AD764FE42274C6DB58247A4812ED6EA3A64130F34ED360B8B7'
+}
+Confirm-Condition ($binary.Hash -eq $expected) 'Assembly drift'
 foreach ($bad in @(@($Source, "$Output\repeat.dll"), @("$Output\Server.dll", "$Output\twice.dll"))) {
     $failed = $false
     try { $null = Add-OrderedWriters $bad[0] $bad[1] $Cecil } catch { $failed = $true }

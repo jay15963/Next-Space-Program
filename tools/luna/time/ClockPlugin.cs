@@ -20,7 +20,7 @@ namespace Nsp.Time
     {
         private sealed partial class Seat
         {
-            internal long Session, Ack, LastPart, LastFuel, LastFx, LastFxOut;
+            internal long Session, Ack, LastFuel, LastFx, LastFxOut;
             internal FuelState Fuel;
             internal Guid PauseSource;
             internal bool Linked;
@@ -35,7 +35,6 @@ namespace Nsp.Time
             internal bool Ready, Leaving, Interrupted, ReportedFlightDuringPause;
             internal Guid ActiveVessel, PauseVessel;
             internal PairPilot Pair;
-            internal readonly Contribution Input = new Contribution();
             // Loading a flight from KSC blocks the main thread. Keep the
             // short watchdog for a pilot already flying. A real disconnect
             // bypasses both grace periods in OnClientDisconnect.
@@ -82,14 +81,13 @@ namespace Nsp.Time
             bool first = !clock.Paused;
             clock.Emergency(now);
             if (first) CapturePauseSamples(Now);
-            pendingParts.Clear();
             FreezeLosses(client,seat,locks,now);
             if (first) PinPair();
             Warn();
-            foreach (var p in seats.Values) p.Input.Clear();
             Log($"emergency {clock.EmergencyId} vessel={vessel != Guid.Empty} ut={clock.Ut:F6}");
         }
         private long session = DateTime.UtcNow.Ticks, serial, sent = -1;
+        private long keyFloor;
         private double next;
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         private static void Log(FormattableString line) =>
@@ -102,8 +100,7 @@ namespace Nsp.Time
                 ClearEmergency();
                 seats.Clear();
                 ClearExitGuards();
-                keyFloor = keySerial = 0;
-                nextKeys = 0;
+                keyFloor = 0;
                 try { clock = new UniverseClock(ServerContext.UniverseDirectory, 0, Now); }
                 catch (Exception ex)
                 {
@@ -170,7 +167,6 @@ namespace Nsp.Time
                 Revoke(seat);
                 if (pendingLoss) Warn();
                 seats.Remove(client);
-                PublishKeys(Now, true);
                 clock.Leave(seat.Key, Now);
                 if (seats.Count == 0) ClearEmergency();
                 Publish(Now);
@@ -205,7 +201,6 @@ namespace Nsp.Time
                 var now = Now;
                 CheckTimeout(now);
                 clock.Tick(now);
-                PublishKeys(now, false);
                 if (sent != clock.Revision || now >= next) Publish(now);
             }
         }
@@ -228,13 +223,12 @@ namespace Nsp.Time
             }
             if (!(message.Data is ModMsgData data)) return;
             if (data.ModName == Wire.Recovery.Channel || data.ModName == Wire.PairNotice.Channel ||
-                data.ModName == "NSP.Clock.2")
+                data.ModName == "NSP.Clock.2" || RetiredControls.Matches(data.ModName))
             {
                 message.Handled = true;
                 return;
             }
-            if (data.ModName != Wire.Channel && data.ModName != KeySample.Channel &&
-                data.ModName != PartOrder.Channel && data.ModName != FuelState.Channel &&
+            if (data.ModName != Wire.Channel && data.ModName != FuelState.Channel &&
                 data.ModName != FxSample.Channel) return;
             message.Handled = true;
             if (!client.Authenticated || message.VersionMismatch || data.Relay || !data.Reliable) return;
@@ -246,8 +240,6 @@ namespace Nsp.Time
                         !ReferenceEquals(bonded.Connection,client)) return;
                     if (data.ModName == FuelState.Channel) RecordFuel(client,data);
                     else if (data.ModName == FxSample.Channel) RouteFx(client,data);
-                    else if (data.ModName == PartOrder.Channel) RoutePart(client,data);
-                    else ReceiveKeys(client,data);
                 }
                 return;
             }
@@ -287,11 +279,6 @@ namespace Nsp.Time
                 seat.Linked = true;
                 seat.LastSeen = now;
                 seat.Ready = c.Reason != 5;
-                if (!seat.Ready || seat.ActiveVessel != c.Vessel || c.Reason == Wire.Leaving)
-                {
-                    seat.Input.Clear();
-                    PublishKeys(now, true);
-                }
                 bool proofChanged = ObservePaused(seat,c,now);
                 if (seat.Ready && !clock.Paused && c.Reason != Wire.Leaving)
                 {

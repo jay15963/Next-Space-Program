@@ -52,7 +52,24 @@ public static class FxSampleTests
             Array.Clear(bytes, offset, offset == 24 ? 16 : offset == 40 ? 4 : 8);
             Check(FxSample.Parse(bytes, 48) == null);
         }
-        Console.WriteLine("PASS FX wire, stop, bounds, length, session, order and freshness");
+        fx.Engine = 1;
+        Check(FxSample.Parse(fx.Encode(), 50).Engine == 1);
+        fx.Engine = FxSample.MaxEngines;
+        Check(FxSample.Parse(fx.Encode(), 50) == null);
+        fx.Engine = 0;
+        fx.Jets = new byte[] { 0, 128, 255, 0 };
+        Check(FxSample.Parse(fx.Encode(), 53) == null); // no mixed engine/RCS frame
+        fx.Power = 0;
+        var packet = fx.Encode();
+        var rcs = FxSample.Parse(packet, packet.Length);
+        Check(rcs.Lit && rcs.Jets.Length == 4 && rcs.Jets[1] == 128 && rcs.Jets[2] == 255);
+        Check(rcs.Lifetime(781, 20, now, .1) == .3 && rcs.Lifetime(781, 20, now, .7) == 0);
+        Check(FxSample.Parse(packet, 52) == null && FxSample.Parse(packet, 49) == null);
+        Array.Clear(fx.Jets, 0, 4);
+        Check(!FxSample.Parse(fx.Encode(), 53).Lit);
+        fx.Jets = new byte[FxSample.MaxJets + 1];
+        Check(FxSample.Parse(fx.Encode(), fx.Encode().Length) == null);
+        Console.WriteLine("PASS FX wire, jets, engine mode, stop, bounds, length, session, order and freshness");
         return 0;
     }
 }

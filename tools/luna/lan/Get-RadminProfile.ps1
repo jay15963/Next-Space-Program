@@ -40,6 +40,11 @@ try {
             $key = [IO.Path]::GetRelativePath($root.FullName, $entry.FullName).Replace('\','/').ToUpperInvariant()
             if ($key -ceq 'GAMEDATA/LUNAMULTIPLAYER/DATA') { continue }
             if ($entry.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Link inesperado.' }
+            # Local, generated toolbar preferences. The plugin DLLs and all
+            # gameplay patches still participate in the experimental profile.
+            if ($key -cin 'GAMEDATA/000_CLICKTHROUGHBLOCKER/PLUGINDATA/POPUPSHOWN.CFG',
+                           'GAMEDATA/001_TOOLBARCONTROL/PLUGINDATA/TOOLBARCONTROL.CFG' -and
+                $entry -is [IO.FileInfo] -and (Test-Path -LiteralPath "$Game\GameData\FMRS\Plugins\FMRSContinued.dll")) { continue }
             if ($entry -is [IO.DirectoryInfo]) {
                 $pending.Push($entry)
             } elseif ($entry.Extension -in '.dll','.cfg') {

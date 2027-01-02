@@ -258,7 +258,8 @@ namespace Nsp.Time
         public override void OnMessageReceived(ClientStructure client, IClientMessageBase message)
         {
 #if NSP_GLOBAL
-            if (HandleFmrsHandshake(client,message) || FmrsMessage(client,message) || CareerMessage(client,message)) return;
+            if (HandleFmrsHandshake(client,message) || FmrsMessage(client,message) ||
+                LandingMessage(client,message) || FilterReplay(client,message) || CareerMessage(client,message)) return;
             if (QuickMessage(client,message) || WorkshopMessage(client,message) || ManeuverMessage(client,message)) return;
 #endif
             bool reject = false;

@@ -3,13 +3,21 @@ using System;
 using LmpClient.Systems.SettingsSys;
 using LmpCommon.Enums;
 using LmpCommon.Message.Data;
+using L = global::Nsp.Time.LandingWire;
+using LmpCommon.Message.Interface;
 using F = global::Nsp.Time.FmrsWire;
 using C = LmpClient.Nsp.FmrsClient;
 
 namespace LmpCommon.Enums { enum ClientState { Disconnected, Connected, Running } }
+namespace LmpCommon.Message.Interface
+{
+    interface IMessageData {}
+    class IServerMessageBase { public IMessageData Data; }
+}
+namespace LmpClient.Extensions {}
 namespace LmpCommon.Message.Data
 {
-    class ModMsgData { public string ModName; public byte[] Data; public int NumBytes; public bool Reliable, Relay; }
+    class ModMsgData : IMessageData { public string ModName; public byte[] Data; public int NumBytes; public bool Reliable, Relay; }
 }
 namespace LmpClient.Systems.SettingsSys
 {
@@ -30,8 +38,20 @@ namespace LmpClient.Nsp
         public static double SecondsSinceFrame=0;
         public static class Current { public static long Session=77; public static int Players=1, Rate=1; }
     }
+    sealed class SoloWorld : IFmrsFork
+    {
+        public static readonly SoloWorld Instance=new SoloWorld();
+        public SoloWorld Landed=>this;
+        public SoloWorld CreateCopy()=>this;
+        public string name;
+        public byte[] Serialize()=>System.Text.Encoding.UTF8.GetBytes("stage result");
+        public void Clear(){}
+        public bool TryIsolate(long s,long t,Guid id)=>false;
+        public bool TryReconcile(long s,long t)=>false;
+    }
     static class FmrsHooks
     {
+        public static Guid Selected=Guid.NewGuid();
         public static bool Ready=true, Installed=true, Recovering=false;
         public static void Initialize() {}
         public static void Tick() {}
@@ -49,8 +69,17 @@ namespace LmpClient.Nsp
         public static byte Last;
         public static long Session, Token;
         public static int Count;
+        public static L Stage;
         public static void Send(string name, byte[] bytes)
         {
+            if (name==L.Channel)
+            {
+                Stage=L.Read(bytes,bytes.Length);
+                if (Stage==null || Stage.Session!=Session || Stage.Token!=Token ||
+                    Stage.Primary!=FlightGlobals.ActiveVessel.id || Stage.Booster!=FmrsHooks.Selected)
+                    throw new Exception("invalid outbound stage");
+                return;
+            }
             if (name!=F.Channel || !F.TryRead(bytes,bytes.Length,out Last,out Session,out Token))
                 throw new Exception("bad outbound frame");
             Count++;
@@ -87,6 +116,14 @@ namespace LmpClient.Nsp
             Check(C.Receive(new ModMsgData{ModName=F.Channel,Data=bytes,NumBytes=bytes.Length,
                 Reliable=true,Relay=relay}),"channel ignored");
         }
+        private static void StageReply(byte op,long offset=0)
+        {
+            var bytes=new L { Op=op,Session=FlightChannel.Session,Token=FlightChannel.Token+offset,
+                Primary=FlightGlobals.ActiveVessel.id,Booster=FmrsHooks.Selected }.Encode();
+            var data=new ModMsgData { ModName=L.Channel,Data=bytes,NumBytes=bytes.Length,Reliable=true };
+            Check(C.Intercept(new IServerMessageBase { Data=data }),"dedicated receiver");
+            C.Tick();
+        }
         private static void Grant()
         {
             int count=FlightChannel.Count;
@@ -100,6 +137,10 @@ namespace LmpClient.Nsp
             Reply(F.Reserved);
             Check(FlightChannel.Last==F.Start && !C.Allowed,"start");
             Reply(F.Active);
+            Check(!C.Allowed && FlightChannel.Stage.Op==L.Check,"missing stage check");
+            StageReply(L.Eligible,1);
+            Check(!C.Allowed,"mismatched ticket");
+            StageReply(L.Eligible);
             Check(C.Allowed && !C.Isolated,"grant");
         }
         private static void Run(string mode)
@@ -146,6 +187,9 @@ namespace LmpClient.Nsp
             Grant();
             bool flew=C.BeginIsolation();
             Check(flew==(mode!="isolate-throw") && C.Isolated && !C.ConnectionReady(),"isolation");
+            if (flew) Check(FlightChannel.Stage.Op==L.Freeze && C.Block(new ModMsgData()) &&
+                !C.Block(new ModMsgData{ModName=L.Channel,Reliable=true}) &&
+                C.Intercept(new IServerMessageBase { Data=new ModMsgData() }),"historical traffic escaped");
             if (mode=="disconnected")
             {
                 MainSystem.NetworkState=ClientState.Disconnected;
@@ -157,9 +201,17 @@ namespace LmpClient.Nsp
             C.Finish();
             C.Tick();
             Check(fork.reconciles==((mode=="isolate-throw" || mode=="disconnected") ? 0 : 1),"reconcile count");
+            if (mode=="normal" || mode=="denied")
+            {
+                Check(C.Isolated && FlightChannel.Stage.Op==L.Land && FlightChannel.Stage.Vessel=="stage result",
+                    "premature release");
+                StageReply(L.Committed,1);
+                Check(C.Isolated,"stale confirmation");
+                StageReply(mode=="normal"?L.Committed:L.Denied);
+            }
             if (mode=="normal")
                 Check(!C.Isolated && C.ConnectionReady() && FlightChannel.Last==F.Release &&
-                    LunaScreenMsg.Last.Contains("Avise"),"successful return");
+                    LunaScreenMsg.Last.Contains("confirmado") && !C.Block(new ModMsgData()),"successful return");
             else
                 Check(C.Isolated && !C.Allowed && !C.ConnectionReady() && FlightChannel.Last==F.Start &&
                     LunaScreenMsg.Last.Contains("sem confirmação"),"unsafe return");

@@ -2,13 +2,15 @@
 
 O [padrão para jogar](sandbox-dupla.md) da dupla segue em `v0.1.2`. A branch `dev/fases-7-9` tem exportação separada, identificada como `0.2.0-dev`. Não foi gerado um pacote experimental para substituir a versão da dupla. A rodada usou processos descartáveis, sem iniciar o jogo ou abrir uma sessão na VPN.
 
+> Este registro descreve a primeira rodada. O [ensaio de recuperação solo](fmrs-solo.md) documenta a implementação posterior, o voo e os limites atuais.
+
 ## Item 7 • FMRS e admissão
 
 No FMRSContinued 1.2.9.6 o salto leva a uma carga de jogo por `FlightDriver.StartAndFocusVessel`. Restaurar esse jogo diretamente pode regredir a nave principal, a tripulação e a economia. A reserva de sessão e o isolamento do universo são operações distintas.
 
 - O servidor exige o host autenticado, sozinho, em 1×, sem pausa, participante entrando ou F5/F9 em andamento. A reserva expira em 12 segundos. Uma recuperação confirmada continua exclusiva até a liberação ou a desconexão do proprietário. A reserva sozinha não altera o universo.
 - Se o convidado chegar primeiro, a validação de entrada impede a reserva. Se a recuperação vencer a disputa, o Luna recusa antes de aceitar o convidado, sem anunciar o ingresso. Depois de o host liberar a sessão, o amigo tenta entrar manualmente.
-- Em rede, o cliente experimental protege botões, atalhos, chamadas de salto, troca de cena e retorno. O teste controlado de ida e volta usa uma implementação simulada de `IFmrsFork`. **O retorno solo ainda não está habilitado em jogo.** O cliente montado fica sem esse adaptador e bloqueia o salto. O perfil de jogo continua sem o FMRS.
+- Em rede, o cliente experimental protege botões, atalhos, chamadas de salto, troca de cena e retorno. O teste controlado de ida e volta usa uma implementação simulada de `IFmrsFork`. Nesta primeira rodada o cliente ainda bloqueava o salto. O perfil estável continua sem o FMRS.
 
 ### Evidência de T11
 

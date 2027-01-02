@@ -28,7 +28,7 @@ if ($GlobalSave) {
     foreach($file in 'CareerWire','CareerLedger','CareerHost'){
         $lines+='"'+$PSScriptRoot+'\..\career\'+$file+'.cs"'
     }
-    foreach($file in 'FmrsWire','FmrsHost','admission\FmrsAdmission'){
+    foreach($file in 'FmrsWire','FmrsHost','admission\FmrsAdmission','landing\LandingProof','LandingWire','LandingHost'){
         $lines+='"'+$PSScriptRoot+'\..\fmrs\'+$file+'.cs"'
     }
     foreach($file in 'ManeuverWire','ManeuverHost'){

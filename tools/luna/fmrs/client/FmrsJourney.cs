@@ -13,6 +13,7 @@ namespace LmpClient.Nsp
         private static object previousFlight;
         private static bool dispatched;
         internal static bool Recovering => phase != Phase.Idle;
+        internal static Guid Selected { get; private set; }
 
         // A network disconnect precedes teardown of Luna's flight scene. Never
         // treat those remaining frames as an offline save.
@@ -33,6 +34,7 @@ namespace LmpClient.Nsp
                 FlightGlobals.ActiveVessel == null || (bool)dropped.GetValue(__instance)) return false;
             var id = (Guid)main.GetValue(__instance);
             if (id == Guid.Empty || id == __0 || FlightGlobals.ActiveVessel.id != id) return false;
+            Selected=__0;
             if (!FmrsClient.Allowed)
             {
                 // Never replay a click after an asynchronous grant or scene change.
@@ -58,6 +60,9 @@ namespace LmpClient.Nsp
             // only resume a known trip, never bootstrap one from a stale save.
             if (!Authorized() || (phase != Phase.OnStage && phase != Phase.ToMain) ||
                 pending != null || dispatched || (Guid)main.GetValue(instance) != original) return false;
+#if !NSP_TEST_FMRS_HOOKS
+            if (!SoloWorld.Instance.Capture()) return false;
+#endif
             phase = Phase.ToMain;
             return true;
         }
@@ -69,11 +74,15 @@ namespace LmpClient.Nsp
             return list[index].vesselID == (phase == Phase.ToStage ? stage : original);
         }
 
-        private static bool BeforeQueue(Game __0, int __1)
+        private static bool BeforeQueue(ref Game __0, ref int __1)
         {
             if (Offline()) return true;
             if (!Authorized() || (phase != Phase.ToStage && phase != Phase.ToMain) ||
                 pending != null || dispatched || !Matches(__0, __1)) return false;
+#if !NSP_TEST_FMRS_HOOKS
+            if (phase==Phase.ToStage ? !SoloWorld.Instance.Enter(__0,__1) :
+                !SoloWorld.Instance.Restore(ref __0,ref __1)) return false;
+#endif
             pending = __0;
             return true;
         }
@@ -100,7 +109,16 @@ namespace LmpClient.Nsp
             var target = FlightGlobals.ActiveVessel.id;
             var switched = (bool)dropped.GetValue(__instance);
             if (phase == Phase.ToStage && switched && target == stage) phase = Phase.OnStage;
-            else if (phase == Phase.ToMain && !switched && target == original) phase = Phase.OnMain;
+            else if (phase == Phase.ToMain && !switched && target == original)
+            {
+#if NSP_TEST_FMRS_HOOKS
+                phase = Phase.OnMain;
+#else
+                // The original world already contains the validated stage. Do
+                // not run a delayed FMRS payout or load its merged world.
+                phase = Phase.Applied;
+#endif
+            }
             else return;
             dispatched = false;
             previousFlight = null;

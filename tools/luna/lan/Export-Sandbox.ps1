@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$Lab,
       [Parameter(Mandatory)][string]$Pair,
       [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{7,12}$')][string]$Revision,
-      [string]$Source,[string]$Cache,[switch]$PreparedBase)
+      [string]$Source,[string]$Cache,[switch]$PreparedBase,[string]$FmrsSource)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Lab=(Resolve-Path -LiteralPath $Lab).ProviderPath
@@ -58,6 +58,7 @@ Copy-Item -LiteralPath "$Pair\Host" -Destination "$hostDir\Host" -Recurse
 foreach ($mod in '000_Harmony','LunaMultiplayer') {
     Copy-Item -LiteralPath "$Pair\PilotoB\GameData\$mod" -Destination "$guestDir\GameData" -Recurse
 }
+if ($FmrsSource) { & "$PSScriptRoot\Copy-FmrsLab.ps1" -FmrsSource $FmrsSource -Game $game }
 $digest=& "$PSScriptRoot\Get-RadminProfile.ps1" -Game $game
 [IO.File]::WriteAllText("$hostDir\Host\Sandbox.profile",$digest,[Text.Encoding]::ASCII)
 foreach ($folder in $hostDir,$guestDir) {
@@ -68,6 +69,10 @@ foreach ($folder in $hostDir,$guestDir) {
         foreach ($file in 'Server.dll','Nsp.Checkpoint.dll','Plugins\Nsp.Clock.dll') {
             $info.HostFiles[$file]=(Get-FileHash -LiteralPath "$hostDir\Host\$file").Hash
         }
+    }
+    if ($FmrsSource) {
+        $info.Fmrs=$true
+        Copy-Item -LiteralPath "$PSScriptRoot\Copy-FmrsLab.ps1" -Destination $folder
     }
     $info|ConvertTo-Json|Set-Content -LiteralPath "$folder\Partida.json" -Encoding utf8BOM
     foreach ($file in 'LICENSE-Luna.txt','LMP Readme.txt') {
@@ -107,6 +112,9 @@ Se necessário, use o destino Next Space Program salvo no Luna. Retomem as naves
 F9 recupera o projeto compartilhado e as manobras junto com o universo. Cópias salvas manualmente ficam em cada PC.
 Para encerrar, ambos saem do jogo. Depois o anfitrião usa Ctrl+C no console e espera a gravação.
 "@
+    if ($FmrsSource) {
+        $notes+="`nT11 experimental • O convidado precisa indicar -FmrsSource com o próprio GameData de origem ao executar -PrepareOnly. Os mods do FMRS ficam fora do ZIP. Só o host sozinho usa o FMRS. Aguarde o aviso antes de entrar."
+    }
     Set-Content -LiteralPath "$folder\LEIA-ME.txt" -Value $notes -Encoding utf8BOM
 }
 & "$hostDir\Jogar-NSP.ps1" -PrepareOnly

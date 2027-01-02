@@ -15,16 +15,16 @@ namespace LmpClient.Nsp
         bool TryReconcile(long session, long token);
     }
 
-    internal static class FmrsClient
+    internal static partial class FmrsClient
     {
-        private enum State { Idle, Reserving, Starting, Granted, Flying, Returning, Held }
-        private static State state;
+        private enum State { Idle, Reserving, Starting, Checking, Granted, Flying, Returning, Held }
+        private static volatile State state;
         private static long serial, session, token;
         private static double deadline;
         private static double Now => Watch.GetTimestamp() / (double)Watch.Frequency;
         private static IFmrsFork fork;
 
-        // Probe builds only. The paired Sandbox deliberately has no world reimporter.
+        // A network client without the supported FMRS assembly never attaches a fork.
         internal static void Attach(IFmrsFork isolatedWorld)
         {
             if (Multiplayer || state!=State.Idle || fork!=null || isolatedWorld==null)
@@ -90,9 +90,12 @@ namespace LmpClient.Nsp
             }
             else if (op==F.Active && state==State.Starting)
             {
+#if NSP_RADMIN_CLIENT
+                CheckStage();
+#else
                 state=State.Granted;
                 deadline=Now+10;
-                Notice("Sessão reservada. Clique no estágio em até 10 segundos para confirmar.");
+#endif
             }
             return true;
         }
@@ -103,10 +106,16 @@ namespace LmpClient.Nsp
             var primary=FlightGlobals.ActiveVessel;
             if (!Allowed || !FlightGlobals.ready || primary==null || primary.id==Guid.Empty ||
                 !FlightChannel.Own(primary.id)) { Release(); return false; }
+#if NSP_RADMIN_CLIENT
+            if (primary.id!=checkedPrimary || FmrsHooks.Selected!=checkedStage) { Release(); return false; }
+#endif
             state=State.Held;
             try
             {
                 if (!fork.TryIsolate(session,token,primary.id)) { Release(); return false; }
+#if NSP_RADMIN_CLIENT
+                SendStage(global::Nsp.Time.LandingWire.Freeze);
+#endif
                 state=State.Flying;
                 return true;
             }
@@ -127,8 +136,13 @@ namespace LmpClient.Nsp
             {
                 if (Current==session && fork.TryReconcile(session,token))
                 {
+#if NSP_RADMIN_CLIENT
+                    SendStage(global::Nsp.Time.LandingWire.Land);
+                    deadline=Now+15;
+#else
                     Release();
                     Notice("Recuperação concluída. Avise o convidado para entrar novamente.");
+#endif
                     return;
                 }
             }
@@ -139,6 +153,10 @@ namespace LmpClient.Nsp
         internal static void Tick()
         {
             FmrsHooks.Initialize();
+#if NSP_RADMIN_CLIENT
+            if (fork==null && FmrsHooks.Installed && FmrsHooks.Ready && !Multiplayer) Attach(SoloWorld.Instance);
+            ReceiveStage();
+#endif
             if (state==State.Flying && (session!=Current || !FmrsHooks.Ready)) Hold();
             if (!Isolated && state!=State.Idle && (session!=Current || !Solo || Now>=deadline))
                 Release();

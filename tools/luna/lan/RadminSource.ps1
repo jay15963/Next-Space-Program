@@ -13,6 +13,9 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
         'MainSystem.cs' {
             # Also runs between sessions, when WarpSystem has been disposed.
             @{
+                'SystemsHandler.Update();' = 'if (LmpClient.Nsp.FmrsClient.Isolated && !ForceQuit && NetworkState == ClientState.Running) { LmpClient.Nsp.FmrsClient.Tick(); return; } SystemsHandler.Update();'
+                'SystemsHandler.FixedUpdate();' = 'if (!LmpClient.Nsp.FmrsClient.Isolated) SystemsHandler.FixedUpdate();'
+                'SystemsHandler.LateUpdate();' = 'if (!LmpClient.Nsp.FmrsClient.Isolated) SystemsHandler.LateUpdate();'
                 'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.CareerClient.Tick();`n                LmpClient.Nsp.FmrsClient.Tick();`n                LmpClient.Nsp.QuickClient.Tick();`n                LmpClient.Nsp.WorkshopClient.Tick();`n                LmpClient.Nsp.ManeuverClient.Tick();"
                 'WindowsHandler.OnGui();' = "WindowsHandler.OnGui();`n            LmpClient.Nsp.WorkshopClient.Draw();`n            LmpClient.Nsp.CareerClient.Draw();"
             }
@@ -79,7 +82,8 @@ if (deserializedMsg is IServerMessageBase incoming)
                                                     LunaLog.Log("[NSP] Relógio do host sincronizado na conexão Radmin.");
                                                 }
                                             }
-                                            QueueMessageToSystem(incoming);
+                                            if (LmpClient.Nsp.FmrsClient.Intercept(incoming)) incoming.Recycle();
+                                            else QueueMessageToSystem(incoming);
                                         }
 '@
             }
@@ -112,6 +116,8 @@ if (deserializedMsg is IServerMessageBase incoming)
         default { throw "Unexpected Radmin source $name" }
     }
     if ($name -eq 'NetworkSender.cs') {
+        $hooks['OutgoingMessages.Enqueue(message);'] = 'if (LmpClient.Nsp.FmrsClient.Block(message.Data)) { message.Recycle(); return; } OutgoingMessages.Enqueue(message);'
+        $hooks['message.Data.SentTime = LunaNetworkTime.UtcNow.Ticks;'] = 'if (LmpClient.Nsp.FmrsClient.Block(message.Data)) { message.Recycle(); return false; } message.Data.SentTime = LunaNetworkTime.UtcNow.Ticks;'
         $hooks['NetworkMain.ClientConnection.SendMessage(outgoingMessage, message.NetDeliveryMethod, message.Channel);'] = @'
 NetworkMain.ClientConnection.SendMessage(outgoingMessage, message.NetDeliveryMethod,
                     LmpClient.Nsp.QuickClient.SendChannel(message.Data, message.Channel));

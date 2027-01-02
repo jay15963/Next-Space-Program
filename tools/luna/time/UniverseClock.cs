@@ -219,12 +219,19 @@ namespace Nsp.Time
             SaveIfDue();
         }
 
+        private bool replay;
+        internal void Replay(bool hold, double now)
+        {
+            Advance(now);
+            replay=hold;
+        }
+
         private void Advance(double now)
         {
             if (!ValidTime(now)) throw new ArgumentOutOfRangeException(nameof(now));
             double elapsed = Math.Max(0, now - last);
             last = Math.Max(last, now);
-            if (Rate == 0) return;
+            if (Rate == 0 || replay) return;
             for (;;)
             {
                 double limit = NextAlarmUt;

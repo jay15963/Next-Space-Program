@@ -170,7 +170,7 @@ if ($Radmin) {
     foreach($file in 'CareerWire','CareerClient') {
         $files+=Join-Path $PSScriptRoot "career\$file.cs"
     }
-    foreach($file in 'FmrsWire','FmrsClient','client\FmrsHooks','client\FmrsJourney') {
+    foreach($file in 'FmrsWire','FmrsClient','LandingWire','LandingClient','client\FmrsHooks','client\FmrsJourney','client\SoloWorld') {
         $files+=Join-Path $PSScriptRoot "fmrs\$file.cs"
     }
     foreach($file in 'ManeuverWire','ManeuverClient') {

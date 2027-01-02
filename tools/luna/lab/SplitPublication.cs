@@ -53,6 +53,23 @@ namespace Nsp.Server
         private static readonly Dictionary<Guid,Joined> EarlyJoins = new();
         private static readonly Dictionary<Guid,Change> Pending = new();
         private static readonly Dictionary<Guid,double> Published = new();
+        // One-shot, session-bound recovery tickets exist only for proven physical
+        // splits. A restart, F9 or departure discards them, including despawned craft.
+        private sealed record SplitStage(Guid Parent, ClientStructure Pilot, string Image);
+        private static readonly Dictionary<Guid,SplitStage> Stages=new();
+        public static string RecoverySource(ClientStructure pilot,Guid parent,Guid booster)
+        {
+            if (!Monitor.IsEntered(Gate) || !StableForSave() ||
+                !Stages.TryGetValue(booster,out var held) || held.Parent!=parent ||
+                !ReferenceEquals(held.Pilot,pilot)) return null;
+            return held.Image;
+        }
+        public static void CloseRecovery(Guid booster,double ut)
+        {
+            if (!Monitor.IsEntered(Gate)) throw new InvalidOperationException();
+            Stages.Remove(booster);
+            Published[booster]=ut;
+        }
         private static readonly object Gate = typeof(Store).GetField("BackupLock",
             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
 
@@ -64,7 +81,7 @@ namespace Nsp.Server
 
         public static void Reset()
         {
-            lock (Gate) { Pending.Clear(); Published.Clear(); EarlyJoins.Clear(); CrewPublication.Reset(); }
+            lock (Gate) { Pending.Clear(); Published.Clear(); EarlyJoins.Clear(); Stages.Clear(); CrewPublication.Reset(); }
         }
 
         // Endpoint equality is not connection identity. The same address can
@@ -74,6 +91,8 @@ namespace Nsp.Server
             lock (Gate)
             {
                 CrewPublication.Depart(pilot);
+                foreach (var id in Stages.Where(s=>ReferenceEquals(s.Value.Pilot,pilot)).Select(s=>s.Key).ToArray())
+                    Stages.Remove(id);
                 foreach (var key in EarlyJoins.Where(e => ReferenceEquals(e.Value.Pilot,pilot)).Select(e=>e.Key).ToArray())
                     EarlyJoins.Remove(key);
                 foreach (var entry in Pending.Values.Where(p => ReferenceEquals(p.Pilot,pilot)).ToArray())
@@ -310,6 +329,13 @@ namespace Nsp.Server
             if (!CrewPublication.SplitSafe(original,p.Images.Keys.Select(id => next[id]))) return;
             Interlocked.Exchange(ref Store.CurrentVessels,next);
             Pending.Remove(p.Parent);
+            Stages.Remove(p.Parent);
+            foreach (var signal in p.Signals)
+            {
+                if (!(signal.Value is VesselDecoupleMsgData)) continue;
+                if (Stages.Count>=32) Stages.Remove(Stages.Keys.First());
+                Stages[signal.Key]=new SplitStage(p.Parent,p.Pilot,next[signal.Key].ToString());
+            }
             foreach (var entry in p.Images) Published[entry.Key] = entry.Value.Message.GameTime;
             CheckpointBridge.Capture();
             foreach (var signal in p.Signals.Values) MessageQueuer.RelayMessage<VesselSrvMsg>(p.Pilot,signal);

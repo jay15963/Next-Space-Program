@@ -29,6 +29,7 @@ namespace Nsp.Time
 
         private void ClearFmrs()
         {
+            EndReplay();
             fmrsOwner=null;
             fmrsActive=false;
             fmrsToken=0;
@@ -47,7 +48,12 @@ namespace Nsp.Time
             bool busy=FmrsAdmissionBlocked;
             if (busy && ReferenceEquals(seat,fmrsOwner) && token==fmrsToken)
             {
-                if (op==F.Release) { ClearFmrs(); return F.Released; }
+                if (op==F.Release)
+                {
+                    if (replay!=null && !committed) return F.Refused;
+                    ClearFmrs();
+                    return F.Released;
+                }
                 if (fmrsActive) return F.Active;
                 if (!FmrsSolo(seat)) { ClearFmrs(); return F.Refused; }
                 if (op==F.Start) fmrsActive=true;

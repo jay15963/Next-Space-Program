@@ -12,9 +12,9 @@ Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-r
 | 2 | Corrigir as recusas de gravação das naves | [Correção verificada sem jogo](../tests/rodada-01-02.md) para as três saídas estudadas. Falta saída real em queima, novo ingresso e conferência no cliente. |
 | 3 | Generalizar a acoplagem para naves de qualquer tamanho | [Implementado no laboratório](../tests/rodada-03.md). Quantidades variáveis, proteção de um par registrado e validação em voo pendente. |
 | 4 | Habilitar a partida entre computadores diferentes | [Perfil Radmin montado e verificado sem rede](../tests/rodada-04.md). T01, T02, T03, T12 e T14 pendentes em dois PCs. [T04 sem duplicação na simulação de queda](../tests/t04-queda-separacao.md). |
-| 5 | EVA e troca de tripulação | [T05 implementado e testado em laboratório](../tests/rodada-05.md). Falta conferir o voo, a montagem e as fichas pessoais em dois PCs. |
+| 5 | EVA e troca de tripulação | [T05 implementado e testado em laboratório](../tests/rodada-05.md). Falta conferir em dois PCs. [Carga e mochila](../tests/fmrs-solo.md#inventário-de-carga-e-do-kerbal) podem divergir após entrega parcial ou repetida. |
 | 6 | F5 e F9 globais | [T10 implementado para o Sandbox](../tests/rodada-06.md). Somente o host inicia. Repetir em dois PCs. |
-| 7 | Regras do FMRS | [T11 em laboratório](../tests/fases-7-9.md). Exclusividade, recusa e nova tentativa manual verificadas. Falta isolar e reconciliar a recuperação solo. |
+| 7 | Regras do FMRS | [T11 em laboratório](../tests/fmrs-solo.md). Pouso em voo solo e validação do estágio no servidor em ensaios separados. Falta repetir com o cliente conectado e conferir a entrada do convidado. |
 | 8 | Agências, economia, ciência e contratos | [T06 e T07 em laboratório](../tools/luna/career/README.md). Transferências e F5/F9 no plugin, regras econômicas em simulação. Faltam eventos do jogo e validação no KSC. |
 | 9 | Integrar o Homestead Lite | [Inventário em leitura](../tools/luna/compat/README.md). T08 e T09 em jogo aguardam a validação da base. |
 

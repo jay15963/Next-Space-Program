@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='Stage')][switch]$PrepareOnly,
     [string]$Source,
     [string]$Cache,
+    [Parameter(ParameterSetName='Stage')][string]$FmrsSource,
     [Parameter(ParameterSetName='Play')][switch]$Menu
 )
 Set-StrictMode -Version Latest
@@ -141,16 +142,24 @@ function Start-NspHostConsole {
     }
 }
 
+$withFmrs=($null -ne $info.PSObject.Properties['Fmrs'] -and $info.Fmrs -eq $true)
+if ($FmrsSource -and (!$withFmrs -or $isHost)) { throw 'Origem do FMRS reservada ao convidado no perfil experimental T11.' }
 if (!(Test-Path -LiteralPath $game)) {
+    if ($withFmrs -and !$isHost -and !$FmrsSource) { throw 'Use -PrepareOnly -FmrsSource com o caminho do GameData que contém o FMRS.' }
     if ($Check -or $isHost) {throw 'A cópia do jogo ainda não foi preparada.'}
     if (!$Source) { $Source=Find-NspSteamGame }
     $setup=@{Source=$Source; Output=$game; Overlay=$root}
     if ($Cache) { $setup.Cache=$Cache } else { $setup.Download=$true }
     & "$root\New-SandboxGame.ps1" @setup | Out-Host
 }
+$expectedDirs=@('Squad','Retooled','000_Harmony','LunaMultiplayer')
+if ($withFmrs) {
+    if ($FmrsSource) { & "$root\Copy-FmrsLab.ps1" -FmrsSource $FmrsSource -Game $game }
+    $expectedDirs+=@('FMRS','RecoveryController','000_ClickThroughBlocker','001_ToolbarControl')
+}
 $dirs=@(Get-ChildItem -LiteralPath "$game\GameData" -Directory -Force)
-if (@($dirs|Where-Object Name -notin @('Squad','Retooled','000_Harmony','LunaMultiplayer')).Count -or
-    $dirs.Count -ne 4 -or !(Test-Path -LiteralPath "$game\KSP_x64.exe" -PathType Leaf)) {
+if (@($dirs|Where-Object Name -notin $expectedDirs).Count -or
+    $dirs.Count -ne $expectedDirs.Count -or !(Test-Path -LiteralPath "$game\KSP_x64.exe" -PathType Leaf)) {
     throw 'Use a cópia isolada com o jogo base, Retooled, Harmony e Luna NSP.'
 }
 $build=[IO.File]::ReadAllText("$game\buildID64.txt")

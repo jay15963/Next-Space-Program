@@ -74,6 +74,13 @@ function Add-NspRadminGuard([string]$Ordered, [string]$Checkpoint, [string]$Dest
             throw 'Assinatura imprevista no vínculo da guarda Radmin.'
         }
         $hook = $server.MainModule.ImportReference($verify)
+        # F9 must run before any Luna directory creation, cached state or networking.
+        $entry = $server.MainModule.EntryPoint
+        $boot = $bridge.MainModule.GetType('Nsp.Server.GlobalBoot').Methods | Where-Object Name -eq Prepare
+        if ($entry.DeclaringType.FullName -ne 'Server.MainServer' -or !$boot.IsStatic -or !$boot.IsPublic) {
+            throw 'Ponto de restauração do Luna incompatível.'
+        }
+        $entry.Body.Instructions.Insert(0,[Mono.Cecil.Cil.Instruction]::Create([Mono.Cecil.Cil.OpCodes]::Call,$server.MainModule.ImportReference($boot)))
         # Com este binário fixado, substitua o bloco TryParse + Any + IPv6Any
         # e o ajuste DualStack. A única origem de LocalAddress é Verify().
         $ops = $start.Body.Instructions
@@ -156,13 +163,13 @@ function New-NspRadminHost([hashtable]$Options, [string]$Compiler) {
         Source=$Options.Source; Config=$Options.Config; Runtime=$Options.Runtime
         Output=$build; Checkpoint=$checkpoint; Cecil=$Options.Cecil; Compiler=$Compiler
     }
-    $null = & "$base\New-LabHost.ps1" @labOptions
+    $null = & "$base\New-LabHost.ps1" @labOptions -GlobalSave
     . "$base\Add-OrderedWriters.ps1"
     $ordered = Join-Path $stage 'Ordered.dll'
     $null = Add-OrderedWriters "$build\Server.dll" $ordered $Options.Cecil
     Add-NspRadminGuard $ordered "$build\Nsp.Checkpoint.dll" "$build\Server.dll"
     $clock = Join-Path (Split-Path -Parent $PSScriptRoot) 'time\Build-ClockHost.ps1'
-    $null = & $clock -ServerPath $build -Runtime $Options.Runtime -OrderedExit -Compiler $Compiler
+    $null = & $clock -ServerPath $build -Runtime $Options.Runtime -OrderedExit -GlobalSave -Compiler $Compiler
 
     $config = Join-Path $build 'Config'
     Assert-NspRadminConfig -Config $config

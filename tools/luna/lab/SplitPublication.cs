@@ -56,6 +56,12 @@ namespace Nsp.Server
         private static readonly object Gate = typeof(Store).GetField("BackupLock",
             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
 
+        public static bool StableForSave()
+        {
+            if (!Monitor.IsEntered(Gate)) throw new InvalidOperationException("Snapshot requires BackupLock");
+            return Pending.Count == 0 && EarlyJoins.Count == 0 && !CrewPublication.InTransit;
+        }
+
         public static void Reset()
         {
             lock (Gate) { Pending.Clear(); Published.Clear(); EarlyJoins.Clear(); CrewPublication.Reset(); }

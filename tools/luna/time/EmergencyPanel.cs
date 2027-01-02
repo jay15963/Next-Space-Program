@@ -151,7 +151,7 @@ namespace LmpClient.Nsp
                     x.HasSample == previous.HasSample))
                 {
                     panel.enteredFlight = panel.claimed = false;
-                    panel.selection = frame.Losses[0].Transfer;
+                    panel.selection = frame.Losses.Length == 0 ? 0 : frame.Losses[0].Transfer;
                 }
                 if (panel.state == null || frame.Incident != panel.state.Incident)
                     LunaLog.Log($"NSP pause #{frame.Incident} UT={frame.Ut:F6}");
@@ -660,6 +660,19 @@ namespace LmpClient.Nsp
                 Fill(new Rect(0,0,810,6), gold);
                 var label = new GUIStyle(GUI.skin.label) { richText=false, wordWrap=true, fontSize=14 };
                 label.normal.textColor = gold;
+                if (state.Warning == long.MaxValue)
+                {
+                    label.fontSize = 26;
+                    GUI.Label(new Rect(36,38,740,62), "F9   •   Sandbox restaurado", label);
+                    label.fontSize = 18;
+                    label.normal.textColor = Color.white;
+                    GUI.Label(new Rect(36,110,740,95),
+                        "O tempo está parado enquanto os jogadores voltam. Quando todos estiverem prontos, o relógio voltará a 1×. Se alguém não voltar em 90 segundos, o anfitrião pode continuar.", label);
+                    if (SettingsSystem.CurrentSettings.PlayerName == "PilotoA" &&
+                        GUI.Button(new Rect(180,230,450,50), "Continuar sem o jogador ausente"))
+                        ClockClient.Resume(state.Incident,state.Warning);
+                    return;
+                }
                 GUI.Label(new Rect(32,20,746,23), "NEXT SPACE PROGRAM     /     EMERGÊNCIA EM VOO", label);
                 label.fontSize = 36;
                 label.fontStyle = FontStyle.Bold;

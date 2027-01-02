@@ -11,8 +11,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $time = (Resolve-Path -LiteralPath $TimeSource).Path
-$files = @(foreach ($name in 'ClockPlugin','UniverseClock','Wire','FlightWire','KeySample','FlightHost','RecoveryHost',
+$files = @(foreach ($name in 'ClockPlugin','UniverseClock','Wire','FlightWire','FlightHost','RecoveryHost',
     'RecoveryHostTests','RepeatPluginTests','MultiLossTests','ExitStore','ExitImage') { Join-Path $time "$name.cs" })
+if (Test-Path -LiteralPath "$time/KeySample.cs") { $files += Join-Path $time 'KeySample.cs' }
 $files += Join-Path $PSScriptRoot 'StoreDoubles.cs'
 $files += Join-Path $PSScriptRoot 'PausedExitTests.cs'
 $build = @{ Path = $files; CompilerOptions = @('/nowarn:0649,0414,0169,0436,1701') }

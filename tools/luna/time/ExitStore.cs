@@ -28,6 +28,8 @@ namespace Nsp.Time
             return mutex.GetValue(null);
         }
 
+        partial void AwaitExitApproval(ref bool required) { required = publication != null; }
+
         partial void ClearExitGuards()
         {
             Log($"ordered exit enabled={publication != null}");
@@ -159,6 +161,7 @@ namespace Nsp.Time
                             Log($"exit declined changed vessel={id:N}");
                             return;
                         }
+                        if (!frozenExit) RelayAcceptedExit(client,f);
                     }
                 }
                 Log($"exit committed vessel={id:N} session={f.Session} seq={f.Seq} ut={f.Ut:R} EC={f.Total("ElectricCharge"):R}");

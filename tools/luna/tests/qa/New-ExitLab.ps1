@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory)][string]$ServerRelease,
     [Parameter(Mandatory)][string]$Runtime,
-    [Parameter(Mandatory)][string]$CecilSource,
+    [Parameter(Mandatory,ParameterSetName='Source')][string]$CecilSource,
+    [Parameter(Mandatory,ParameterSetName='Binary')][string]$CecilPath,
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][string]$Output,
     [string]$OldTime
@@ -16,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $luna = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $ServerRelease = (Resolve-Path -LiteralPath $ServerRelease).Path
 $Runtime = (Resolve-Path -LiteralPath $Runtime).Path
-$CecilSource = (Resolve-Path -LiteralPath $CecilSource).Path
+if ($CecilSource) { $CecilSource = (Resolve-Path -LiteralPath $CecilSource).Path }
 $Compiler = (Resolve-Path -LiteralPath $Compiler).Path
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output folder' }
 $Output = (New-Item -ItemType Directory -Path $Output).FullName
@@ -35,7 +36,11 @@ function Assert-Hash([string]$File, [string]$Expected) {
     "$(Split-Path -Leaf $File) $($got.Substring(0,8)) matches the pinned build"
 }
 
-# The stock game ships an older Cecil. Compile 0.11.5 from its tagged source.
+# Retooled ships the required Cecil. The stock game may need a separate build.
+if ($CecilPath) {
+    $cecil = (Resolve-Path -LiteralPath $CecilPath).Path
+    if ([Reflection.AssemblyName]::GetAssemblyName($cecil).Version -ne [version]'0.11.5.0') { throw 'Expected Mono.Cecil 0.11.5' }
+} else {
 $cecil = Join-Path $Output 'Mono.Cecil.dll'
 Invoke-Step 'cecil' @'
 $files = @(Join-Path $v.Source 'ProjectInfo.cs')
@@ -46,6 +51,7 @@ Add-Type -Path $files -OutputAssembly $v.Out -OutputType Library -IgnoreWarnings
 # Add-Type gives the library a random name. Only its version matters to the scripts.
 if ([Reflection.AssemblyName]::GetAssemblyName($v.Out).Version -ne [version]'0.11.5.0') { throw 'Unexpected Cecil version' }
 '@ @{ Source = $CecilSource; Out = $cecil }
+}
 
 $config = (New-Item -ItemType Directory -Path (Join-Path $Output 'config')).FullName
 $settings = [ordered]@{
@@ -69,11 +75,11 @@ Invoke-Step 'host' '& $v.Script -Source $v.Source -Output $v.Out -Config $v.Conf
     Script = Join-Path $luna 'lab/New-LabHost.ps1'; Source = $ServerRelease; Out = $hostPath; Config = $config
     Checkpoint = Join-Path $luna 'lab/VesselCheckpoint.cs'; Runtime = $Runtime; Cecil = $cecil; Compiler = $Compiler }
 $server = Join-Path $hostPath 'Server.dll'
-Assert-Hash $server '81FFC89F666E6377548D7EDEB27801A03A66BA8CF896272A940416BD1950071C'
+Assert-Hash $server '45C462D52DDC26F3D69A0C066CD23B28F6985B44639989A26790B51AD9896830'
 $ordered = Join-Path $Output 'Server-ordered.dll'
 Invoke-Step 'ordered' '. $v.Script; $null = Add-OrderedWriters $v.Source $v.Out $v.Cecil' @{
     Script = Join-Path $luna 'lab/Add-OrderedWriters.ps1'; Source = $server; Out = $ordered; Cecil = $cecil }
-Assert-Hash $ordered '3B3DFF8C485A84AD764FE42274C6DB58247A4812ED6EA3A64130F34ED360B8B7'
+Assert-Hash $ordered '4954A3166D2F114D53F88F512DA45390B143597B89CB8D5295E4379BCFF27614'
 Move-Item -LiteralPath $ordered -Destination $server -Force
 
 $old = Join-Path $Output 'host-old'

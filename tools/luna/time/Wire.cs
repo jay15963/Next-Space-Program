@@ -252,6 +252,9 @@ namespace Nsp.Time
                     Players < 1 || Incident < 0 || Incident > Revision || Total < 0 ||
                     Losses == null || Losses.Length != Math.Min(Total,MaxLosses)) return false;
                 if (Incident == 0) return Wire.Rate(Rate) && Warning == 0 && Total == 0;
+                // F9 has no missing vessel or resource transfer. Only the server
+                // can publish this reserved wait-for-rejoin frame.
+                if (Warning == long.MaxValue) return Rate == 0 && Total == 0;
                 if (Rate != 0 || Warning <= 0 || Total == 0 || Total > Incident) return false;
                 long last = 0;
                 for (int i = 0; i < Losses.Length; ++i)

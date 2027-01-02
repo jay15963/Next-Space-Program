@@ -431,6 +431,20 @@ private static void MeridianCase(string kind)
 
         public static void Run()
         {
+            // F9 waits for the new clients. No ship was lost in this hold.
+            Start(false);
+            EmergencyPanel.Release(false);
+            paused.Total=0; paused.Warning=long.MaxValue; paused.Losses=Array.Empty<Wire.Loss>();
+            var data=paused.Encode();
+            var restored=Wire.Frame.Parse(data,data.Length);
+            ClockClient.frame=restored;
+            EmergencyPanel.Show(restored);
+            Call("Update"); Draw(0,EventType.Repaint);
+            Require(EmergencyPanel.Visible && Get<long>("selection")==0 &&
+                    Time.timeScale==0 && ClockClient.resumes==0,"F9 wait without a lost vehicle");
+            EmergencyPanel.Release(false);
+            Require(Time.timeScale==1 && InputLockManager.Blocks.Count==0,"F9 did not release");
+            Console.WriteLine("PASS T10 F9 wait, no missing vessel, release");
             Labels();
             Occupied();
             NoBurn();

@@ -114,6 +114,8 @@ $clock = [Mono.Cecil.AssemblyDefinition]::ReadAssembly("$folder\Plugins\Nsp.Cloc
 $checkpoint = [Mono.Cecil.AssemblyDefinition]::ReadAssembly("$folder\Nsp.Checkpoint.dll")
 try {
     $module = $server.MainModule
+    Confirm-HostTest ($module.EntryPoint.Body.Instructions[0].Operand.FullName -eq 'System.Void Nsp.Server.GlobalBoot::Prepare()') 'F9 antes de carregar o universo'
+    Confirm-HostTest ([bool]($clock.MainModule.GetType('Nsp.Time.ClockPlugin').Methods | Where-Object Name -eq QuickMessage)) 'F5/F9 compilados'
     $disconnect = ($module.GetType('Server.Client.ClientConnectionHandler').Methods | Where-Object Name -eq DisconnectClient).Body.Instructions
     Confirm-HostTest ($disconnect[0].OpCode.Name -eq 'ldarg.0' -and
         $disconnect[1].Operand.FullName -eq 'System.Void Nsp.Server.SplitPublication::Depart(System.Object)') 'descartar separação pendente antes da saída'

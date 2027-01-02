@@ -23,6 +23,7 @@ public static class FuelTests
         FlightGlobals.Vessels.Clear();
         FlightGlobals.ready = true;
         ClockClient.Current = null;
+        ClockClient.SecondsSinceFrame = 0;
         VesselCommon.IsSpectating = false;
         LunaNetworkTime.UtcNow = new DateTime(638123456789012345, DateTimeKind.Utc);
     }
@@ -147,7 +148,7 @@ public static class FuelTests
     private static void Voluntary(bool switchFocus, bool acquire)
     {
         Reset();
-        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1 };
+        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1, Ticks = LunaNetworkTime.UtcNow.Ticks };
         VesselCommon.IsSpectating = true;
         var id = Guid.NewGuid();
         var v = FlightGlobals.Vessels[id] = Ship(id, 970);
@@ -168,6 +169,7 @@ public static class FuelTests
         battery.amount = 910;
         v.protoVessel.protoPartSnapshots[1].resources[1].amount = 910;
         LunaNetworkTime.UtcNow = LunaNetworkTime.UtcNow.AddMilliseconds(100);
+        ClockClient.SecondsSinceFrame += .1;
         FlightGlobals.ActiveVessel = v;
         FuelTransfer.Receive(msg);
         FuelTransfer.Control(id, true);
@@ -175,6 +177,7 @@ public static class FuelTests
             $"duplicate restored battery after focus change={switchFocus}, first owner={acquire}: {battery.amount}");
 
         LunaNetworkTime.UtcNow = LunaNetworkTime.UtcNow.AddMilliseconds(100);
+        ClockClient.SecondsSinceFrame += .1;
         FuelTransfer.Receive(Departure(id, 11));
         FuelTransfer.Control(id, true);
         Check(battery.amount == 945, "legitimate new delivery blocked");
@@ -448,7 +451,7 @@ public static class FuelTests
     private static void IndependentVessels()
     {
         Reset();
-        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1 };
+        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1, Ticks = LunaNetworkTime.UtcNow.Ticks };
         VesselCommon.IsSpectating = true;
         var v = Ship(Guid.NewGuid(), 970);
         FlightGlobals.Vessels[v.id] = v;
@@ -464,14 +467,15 @@ public static class FuelTests
     private static void SkewedHandoff(int aheadMs, bool accepted, bool acquire)
     {
         Reset();
-        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1 };
+        ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1, Ticks = LunaNetworkTime.UtcNow.Ticks };
         VesselCommon.IsSpectating = true;
         var id = Guid.NewGuid();
         var v = FlightGlobals.ActiveVessel = FlightGlobals.Vessels[id] = Ship(id, 970);
         var live = v.parts[1].Resources[1];
         var saved = v.protoVessel.protoPartSnapshots[1].resources[1];
         var msg = Departure(id, 10); // stamped ten milliseconds before the fixture clock
-        LunaNetworkTime.UtcNow = LunaNetworkTime.UtcNow.AddMilliseconds(-10 - aheadMs);
+        // Test the host time boundaries independently of the spectator wall clock.
+        ClockClient.Current.Ticks = LunaNetworkTime.UtcNow.AddMilliseconds(-10 - aheadMs).Ticks;
         FuelTransfer.Receive(msg);
         Check(live.amount == 970, "a spectator wrote tank contents");
         FuelTransfer.Control(id, acquire);

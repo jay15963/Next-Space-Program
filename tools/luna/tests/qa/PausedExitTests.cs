@@ -39,7 +39,7 @@ namespace Nsp.Time
             Store.CurrentVessels[id].GetPart(part).Resources.GetSingle(name).Value.GetValues("amount").Single().Value,
             CultureInfo.InvariantCulture);
 
-        private FuelState QaFeed(ClientStructure pilot, Guid id, long seq, double fuel, double charge, double ox = double.NaN)
+        private FuelState QaFeed(ClientStructure pilot, Guid id, long seq, double fuel, double charge, double ox = double.NaN, bool send = true)
         {
             var f = new FuelState { Session = seats[pilot].Session, Seq = seq, Revision = clock.Revision,
                 Ut = clock.Ut, Vessel = id, Tanks = new[] {
@@ -50,7 +50,7 @@ namespace Nsp.Time
                 Landing = new LandingState { Body = 1, EnginePart = 9, Ignited = true, Throttle = 1,
                     Alt = 30000, ComAlt = 30000, Hagl = 30000, Velocity = new[] { 0d, 300d, 0d },
                     Rotation = new[] { 0d, 0d, 0d, 1d }, Angular = new double[3] } };
-            OnMessageReceived(pilot, new TestMessage(FuelState.Channel, f.Encode()));
+            if (send) OnMessageReceived(pilot, new TestMessage(FuelState.Channel, f.Encode()));
             return f;
         }
 

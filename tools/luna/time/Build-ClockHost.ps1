@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$ServerPath,
     [Parameter(Mandatory)][string]$Runtime,
     [switch]$OrderedExit,
+    [switch]$GlobalSave,
     [string]$Compiler=(Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe')
 )
 $ErrorActionPreference='Stop'
@@ -18,6 +19,13 @@ $lines+=$refs
 $lines+='/r:"'+$ServerPath+'\Server.dll"'
 $lines+='/out:"'+$dst+'"'
 foreach($f in 'Wire.cs','UniverseClock.cs','ClockPlugin.cs','FlightWire.cs','FlightHost.cs','RecoveryHost.cs','FxHost.cs','FxSample.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}
+if ($GlobalSave) {
+    if (!$OrderedExit) { throw 'F5 requires the ordered server' }
+    $lines+='/define:NSP_GLOBAL'
+    $lines+='/r:"'+$ServerPath+'\Nsp.Checkpoint.dll"'
+    $lines+='"'+$PSScriptRoot+'\..\lan\QuickWire.cs"'
+    $lines+='"'+$PSScriptRoot+'\QuickHost.cs"'
+}
 if ($OrderedExit) {
     $lines+='/r:"'+$ServerPath+'\LunaConfigNode.dll"'
     foreach($f in 'ExitImage.cs','ExitStore.cs'){$lines+='"'+$PSScriptRoot+'\'+$f+'"'}

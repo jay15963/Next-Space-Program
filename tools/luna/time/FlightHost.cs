@@ -189,6 +189,8 @@ namespace Nsp.Time
             return string.Join(",",values);
         }
 
+        partial void AwaitExitApproval(ref bool required);
+
         private void TransferFuel(ClientStructure client, Seat from, long incident)
         {
             var f = incident > 0 ? frozen : from.Fuel;
@@ -207,6 +209,15 @@ namespace Nsp.Time
                 Log($"landing freeze transfer={incident} seq={f.Seq} alt={f.Landing.Alt:F3} agl={f.Landing.Hagl:F3} throttle={f.Landing.Throttle:F6} ox={f.Total("Oxidizer"):R}");
             if (incident > 0) return; // Published after the per-session manifest.
             Log($"fuel exit vessel={f.Vessel:N} session={f.Session} seq={f.Seq} ut={f.Ut:R} batteries={Batteries(f)}");
+            bool ordered = false;
+            AwaitExitApproval(ref ordered);
+            if (!ordered) RelayAcceptedExit(client,f);
+        }
+
+        // Caller holds gate. With an ordered host only the committed reading
+        // may replace a spectator's tanks. Emergency transfers have their own path.
+        private void RelayAcceptedExit(ClientStructure client, FuelState f)
+        {
             var bytes = f.Encode();
             foreach (var peer in seats.Keys)
                 if (peer != client && seats[peer].Linked && seats[peer].ActiveVessel == f.Vessel)

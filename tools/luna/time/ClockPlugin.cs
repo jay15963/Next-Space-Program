@@ -61,6 +61,9 @@ namespace Nsp.Time
 
         private void Interrupt(ClientStructure client, Seat seat, double now)
         {
+#if NSP_GLOBAL
+            if (returning > 0) return;
+#endif
             if (seat.Interrupted || seat.Leaving || seats.Count < 2) return;
             seat.Interrupted = true;
             var name = client.PlayerName;
@@ -144,7 +147,15 @@ namespace Nsp.Time
                 var seat = new Seat { Session = ++session, LastSeen = Now,
                     Connection = client, JoinedDuring = clock.EmergencyId };
                 seats.Add(client, seat);
-                clock.Join(seat.Key, Now);
+                double joinAt = Now;
+                clock.Join(seat.Key, joinAt);
+#if NSP_GLOBAL
+                if (returning > 0 && !clock.Paused) {
+                    clock.Emergency(joinAt);
+                    warning = long.MaxValue;
+                    returnDeadline = Now + 90;
+                }
+#endif
                 Publish(Now);
             }
         }
@@ -199,6 +210,10 @@ namespace Nsp.Time
             {
                 if (clock == null || seats.Count == 0) return;
                 var now = Now;
+#if NSP_GLOBAL
+                if (quickClosing) return;
+                QuickTick(now);
+#endif
                 CheckTimeout(now);
                 clock.Tick(now);
                 if (sent != clock.Revision || now >= next) Publish(now);
@@ -212,6 +227,9 @@ namespace Nsp.Time
 
         public override void OnMessageReceived(ClientStructure client, IClientMessageBase message)
         {
+#if NSP_GLOBAL
+            if (QuickMessage(client,message)) return;
+#endif
             bool reject = false;
             GuardExitTraffic(client,message,ref reject);
             if (reject) { message.Handled = true; return; }
@@ -299,8 +317,14 @@ namespace Nsp.Time
                 }
                 else if (c.Reason == Wire.Resume)
                 {
+#if NSP_GLOBAL
+                    if (returning > 0 && (now < returnDeadline || !IsHost(client))) return;
+#endif
                     if (!seat.Leaving && clock.Resume(seat.Key, c.Seq, c.Revision, now))
                     {
+#if NSP_GLOBAL
+                        returning=0;
+#endif
                         SendResumePair(seat,c,now);
                         ClearEmergency();
                         keyFloor = clock.Revision;

@@ -31,6 +31,7 @@ $Output = (New-Item -ItemType Directory -Path $Output).FullName
 $plugin = Join-Path $ReleaseData 'LunaMultiplayer\Plugins'
 $radminCount = 0
 $radminSources = @(
+    'MainSystem.cs'
     'Time\LunaNetworkTime.cs'
     'Utilities\UpdateHandler.cs'
     'Network\NetworkConnection.cs'
@@ -159,6 +160,8 @@ if ($Radmin) {
     $files+=Join-Path $PSScriptRoot 'lan\LanClock.cs'
     $files+=Join-Path $PSScriptRoot 'lan\LanTarget.cs'
     $files+=Join-Path $PSScriptRoot 'lan\RadminGuard.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\QuickWire.cs'
+    $files+=Join-Path $PSScriptRoot 'lan\QuickClient.cs'
 }
 if ($LoopbackLab -and $localClockCount -ne 1) { throw 'Missing local clock patch' }
 if ($patched -ne 1) { throw 'Expected one compatibility check' }

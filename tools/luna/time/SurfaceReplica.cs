@@ -47,7 +47,25 @@ namespace LmpClient.Nsp
         internal static void BeginPause()
         {
             anchors.Clear();
-            outgoing.Clear();
+            // A pause cannot validate a previously refused stream. Keep the
+            // watch only for this same split and require two positions from
+            // the resumed trajectory after both locks are confirmed.
+            foreach (var entry in outgoing)
+            {
+                var watch = entry.Value;
+                if (watch.Skipped == 0 || !ClockClient.HasClock ||
+                    watch.Session != ClockClient.Current.Session ||
+                    !(ClockClient.LastPauseUt >= watch.Ut) || watch.Parent != FlightGlobals.ActiveVessel ||
+                    watch.Child == null || !ReferenceEquals(watch.Child,FlightGlobals.FindVessel(entry.Key)))
+                    expired.Add(entry.Key);
+                else
+                {
+                    watch.Owner = null;
+                    watch.ResumeFloor = ClockClient.LastPauseUt;
+                }
+            }
+            foreach (var id in expired) outgoing.Remove(id);
+            expired.Clear();
             moved.Clear();
             returning = companion = phasePilot = phasePeer = System.Guid.Empty;
             phaseOwner = companionOwner = null;
@@ -128,7 +146,7 @@ namespace LmpClient.Nsp
             internal Part ParentRoot, ChildRoot;
             internal CelestialBody Body;
             internal long Session;
-            internal double Ut, Baseline;
+            internal double Ut, Baseline, ResumeFloor;
             internal string Owner;
             internal int Skipped;
             internal VesselPositionUpdate Held;
@@ -208,6 +226,10 @@ namespace LmpClient.Nsp
                 return true;
             }
             var pilot = watch.Parent;
+            if (watch.Skipped > 0 && ClockClient.Paused && ClockClient.HasClock &&
+                watch.Session == ClockClient.Current.Session && ReferenceEquals(ship,watch.Child) &&
+                ReferenceEquals(watch.ChildRoot,ship.rootPart) && pilot == FlightGlobals.ActiveVessel)
+                return true;
             if (!ClockClient.HasClock || ClockClient.Paused ||
                 watch.Session != ClockClient.Current.Session || !HighLogic.LoadedSceneIsFlight ||
                 !(now >= watch.Ut) || watch.Expired(now) || !ReferenceEquals(watch.Child,ship) ||
@@ -236,7 +258,8 @@ namespace LmpClient.Nsp
             }
             // The pair must advance after both grants. Returning here still
             // lets Luna drain the queue and KSP advance the existing parts.
-            if (owner == null || !SurfaceLead.FirstPair(now,watch.Ut,watch.Baseline,
+            if (owner == null || from.GameTimeStamp < watch.ResumeFloor ||
+                !SurfaceLead.FirstPair(now,watch.Ut,watch.Baseline,
                 from.GameTimeStamp,to.GameTimeStamp,fraction,
                 System.Math.Min(from.HeightFromTerrain,to.HeightFromTerrain),
                 from.Velocity.magnitude,to.Velocity.magnitude,(to.Velocity-from.Velocity).magnitude))
@@ -831,6 +854,7 @@ namespace LmpClient.Nsp
         internal static void ClearCenters()
         {
             SplitSeat.ClearAhead();
+            outgoing.Clear();
             splitUpper = splitLower = System.Guid.Empty;
             BeginPause();
         }
@@ -867,7 +891,7 @@ namespace LmpClient.Nsp
                     if (!ClockClient.HasClock || watch.Session != ClockClient.Current.Session ||
                         Reclaimed(entry.Key,watch) || watch.Expired(now) ||
                         watch.Parent != FlightGlobals.ActiveVessel || watch.Child == null ||
-                        (watch.Skipped > 0 && (!watch.Child.loaded || watch.Child.packed || watch.Child.LandedOrSplashed)))
+                        (watch.Skipped > 0 && (!watch.Child.loaded || (watch.Child.packed && !ClockClient.Paused) || watch.Child.LandedOrSplashed)))
                         expired.Add(entry.Key);
                 }
                 foreach (var id in expired) outgoing.Remove(id);

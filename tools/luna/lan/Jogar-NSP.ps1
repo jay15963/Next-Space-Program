@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Play')]
 param(
     [Parameter(ParameterSetName='Check')][switch]$Check,
+    [Parameter(Mandatory,ParameterSetName='Console')][ValidatePattern('^[0-9a-f]{32}$')][string]$HostConsole,
     [Parameter(ParameterSetName='Stage')][switch]$PrepareOnly,
     [string]$Source,
     [string]$Cache,
@@ -13,6 +14,7 @@ $root=$PSScriptRoot
 $info=Get-Content -LiteralPath "$root\Partida.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($info.Player -notin 'PilotoA','PilotoB' -or $info.Revision -cnotmatch '\A[0-9a-f]{7,12}\z') { throw 'Perfil desconhecido.' }
 $isHost=$info.Player -eq 'PilotoA'
+if ($HostConsole -and !$isHost) { throw 'Console reservado ao anfitrião.' }
 $game=Join-Path $root 'Jogo'
 function Find-NspSteamGame {
     $roots=@()
@@ -77,6 +79,68 @@ function Confirm-NspServer {
     }
     if (!(Test-Path -LiteralPath $dotnet -PathType Leaf)) {throw 'Falta o runtime do servidor.'}
 }
+function Confirm-NspOwner([int]$ServerPid,[string]$RunId) {
+    if (!(Test-Path -LiteralPath $identity -PathType Leaf)) {throw 'UDP 8800 já está em uso por outro processo.'}
+    $state=Get-Content -LiteralPath $identity -Raw | ConvertFrom-Json
+    $running=Get-Process -Id $ServerPid -ErrorAction Stop
+    if ($state.Id -ne $ServerPid -or $running.Path -ine $dotnet -or
+        $state.Started -ne $running.StartTime.ToUniversalTime().Ticks.ToString() -or
+        ($RunId -and $state.Run -cne $RunId)) { throw 'Outro servidor ocupa UDP 8800.' }
+}
+function Get-NspPendingId {
+    $pending="$server\NspSaves\pending.txt"
+    if (!(Test-Path -LiteralPath $pending -PathType Leaf)) { return }
+    $file=Get-Item -LiteralPath $pending -Force
+    if ($file.Length -gt 150 -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        $file.Directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {throw 'Marcador de F9 inválido.'}
+    $request=[IO.File]::ReadAllText($pending)
+    if ($request -cnotmatch '\A[0-9a-f]{32}\|[0-9A-F]{64}\|([0-9a-f]{32})\z') {throw 'Marcador de F9 inválido.'}
+    return $Matches[1]
+}
+function Start-NspHostConsole {
+    # Serializar inclusive a janela entre dois processos durante a restauração.
+    $mutex=[Threading.Mutex]::new($false,'Local\NSP-Sandbox-UDP-8800')
+    $held=$false
+    try {
+        try { $held=$mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held=$true }
+        if (!$held) { throw 'Já existe um console do servidor Sandbox em execução.' }
+        $seen=[Collections.Generic.HashSet[string]]::new()
+        $pending=Get-NspPendingId
+        if ($pending) { [void]$seen.Add($pending) }
+        while ($true) {
+            if ((Get-NspRadminIp) -ne $address -or (Get-NspListener)) { throw 'Confira o Radmin e a porta UDP 8800.' }
+            Confirm-NspServer
+            $fingerprint=Join-Path $server 'Sandbox.profile'
+            if (!(Test-Path -LiteralPath $fingerprint)) {
+                [IO.File]::WriteAllText($fingerprint,$info.Profile,[Text.Encoding]::ASCII)
+            }
+            if ([IO.File]::ReadAllText($fingerprint).Trim() -cne $info.Profile) {
+                throw 'Perfil do Sandbox incompatível com o servidor.'
+            }
+            # O dotnet herda o console do supervisor e recebe Ctrl+C diretamente.
+            $start=[Diagnostics.ProcessStartInfo]::new($dotnet,'.\Server.dll')
+            $start.UseShellExecute=$false
+            $start.WorkingDirectory=$server
+            $process=[Diagnostics.Process]::Start($start)
+            try {
+                $temp="$identity.$HostConsole.tmp"
+                [pscustomobject]@{Id=$process.Id;Started=$process.StartTime.ToUniversalTime().Ticks.ToString();Run=$HostConsole} |
+                    ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8
+                if ([IO.File]::Exists($identity)) { [IO.File]::Replace($temp,$identity,[NullString]::Value) }
+                else { [IO.File]::Move($temp,$identity) }
+                $process.WaitForExit()
+                if ($process.ExitCode -ne 59) { return }
+            } finally { $process.Dispose() }
+            $pending=Get-NspPendingId
+            if (!$pending -or !$seen.Add($pending)) { throw 'Reinício recusado. Falta um novo pedido válido de F9.' }
+            Write-Host 'F9 global confirmado. Reiniciando o servidor Sandbox para a restauração.'
+        }
+    } finally {
+        if ($held) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
 if (!(Test-Path -LiteralPath $game)) {
     if ($Check -or $isHost) {throw 'A cópia do jogo ainda não foi preparada.'}
     if (!$Source) { $Source=Find-NspSteamGame }
@@ -114,29 +178,29 @@ if ($isHost) {
     Confirm-NspServer
     $owner=Get-NspListener
     $identity="$root\processo-servidor.json"
-    if ($owner) {
-        if (!(Test-Path -LiteralPath $identity)) {throw 'UDP 8800 já está em uso por outro processo.'}
-        $state=Get-Content -LiteralPath $identity -Raw | ConvertFrom-Json
-        $running=Get-Process -Id $owner -ErrorAction Stop
-        if ($state.Id -ne $owner -or $running.Path -ine $dotnet -or
-            $state.Started -ne $running.StartTime.ToUniversalTime().Ticks.ToString()) { throw 'Outro servidor ocupa UDP 8800.' }
-    }
+    if ($owner) { Confirm-NspOwner $owner }
     Write-Host 'OK servidor Sandbox, adaptador do anfitrião, UDP 8800, sem anúncio público.'
 } else { Write-Host 'OK adaptador do convidado. A conexão com A será testada no jogo.' }
 if ($Check) { return }
 if (Get-Process -Name KSP_x64 -ErrorAction SilentlyContinue) { throw 'Já existe um KSP aberto. Não vou iniciar outro.' }
+if ($HostConsole) {
+    if (!$isHost -or $owner) { throw 'Console reservado ao anfitrião com a porta livre.' }
+    Start-NspHostConsole
+    return
+}
 if ($isHost -and !$owner) {
-    # O console é interativo. O anfitrião usa Ctrl+C para encerrar o servidor.
-    $proc=Start-Process -FilePath $dotnet -ArgumentList '.\Server.dll' -WorkingDirectory $server -WindowStyle Normal -PassThru
-    [pscustomobject]@{Id=$proc.Id;Started=$proc.StartTime.ToUniversalTime().Ticks.ToString()} |
-        ConvertTo-Json | Set-Content -LiteralPath $identity -Encoding UTF8
-    $limit=[datetime]::UtcNow.AddSeconds(45)
+    $run=[guid]::NewGuid().ToString('N')
+    $shell=if ($PSVersionTable.PSEdition -eq 'Core') { "$PSHOME\pwsh.exe" } else { "$PSHOME\powershell.exe" }
+    $argsConsole=@('-NoProfile','-File',('"'+$PSCommandPath+'"'),'-HostConsole',$run)
+    $console=Start-Process -FilePath $shell -ArgumentList $argsConsole -WorkingDirectory $server -WindowStyle Normal -PassThru
+    $limit=[datetime]::UtcNow.AddSeconds(90)
     do {
         Start-Sleep -Milliseconds 500
-        if ($proc.HasExited) {throw 'O servidor encerrou ao iniciar. Confira o log do servidor antes de jogar.'}
+        if ($console.HasExited) {throw 'O console encerrou ao iniciar. Confira o log do servidor antes de jogar.'}
         $owner=Get-NspListener
     } until ($owner -or [datetime]::UtcNow -gt $limit)
-    if ($owner -ne $proc.Id) {throw 'O servidor não confirmou a escuta pelo Radmin. Confira o console aberto.'}
+    if (!$owner) {throw 'O servidor não confirmou a escuta pelo Radmin. Confira o console aberto.'}
+    Confirm-NspOwner $owner $run
     Write-Host 'Servidor pronto. Depois de ambos saírem, encerre no console com Ctrl+C e aguarde.'
 }
 $launch=@{FilePath="$game\KSP_x64.exe";WorkingDirectory=$game;WindowStyle='Normal';PassThru=$true}

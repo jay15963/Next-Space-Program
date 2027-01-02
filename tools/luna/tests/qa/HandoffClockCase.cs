@@ -1,8 +1,7 @@
 // Two PCs read Luna time from separate NTP queries. Released is stamped by the
 // host and compared with the spectator's own clock. Real FuelTransfer, FuelTanks
 // and FlightWire sources with FuelStubs. Link latency is 2 ms in every case.
-// Keys, part orders and exhaust echo the host stamp of the last frame instead,
-// so they do not depend on this difference.
+// Model a host frame emitted 100 ms before release, received after 2 ms.
 using System;
 using System.Collections.Generic;
 using LmpClient.Nsp;
@@ -36,7 +35,8 @@ public static class HandoffClockCase
             FuelTransfer.Reset();
             FlightGlobals.Vessels.Clear();
             FlightGlobals.ready = true;
-            ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1 };
+            ClockClient.Current = new Wire.Frame { Session = 20, Revision = 7, Rate = 1, Ticks = host.AddMilliseconds(-100).Ticks };
+            ClockClient.SecondsSinceFrame = .1;
             VesselCommon.IsSpectating = true;
             var id = Guid.NewGuid();
             var v = FlightGlobals.ActiveVessel = FlightGlobals.Vessels[id] = Ship(id);
@@ -46,6 +46,7 @@ public static class HandoffClockCase
             LunaNetworkTime.UtcNow = host.AddMilliseconds(2 + skew);
             FuelTransfer.Receive(new ModMsgData { ModName = FuelState.Channel, Data = bytes, NumBytes = bytes.Length, Reliable = true });
             LunaNetworkTime.UtcNow = LunaNetworkTime.UtcNow.AddMilliseconds(300);
+            ClockClient.SecondsSinceFrame += .3;
             FuelTransfer.Control(id, true);
             double now = v.parts[0].Resources[0].amount;
             if (now != Final) open.Add(FormattableString.Invariant(

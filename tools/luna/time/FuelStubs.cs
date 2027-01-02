@@ -89,6 +89,7 @@ namespace LmpClient.Nsp
     internal static class ClockClient
     {
         public static Wire.Frame Current;
+        public static double SecondsSinceFrame;
         public static bool HasClock => Current != null;
         public static bool Paused => HasClock && Current.Incident > 0;
     }

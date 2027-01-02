@@ -175,6 +175,9 @@ namespace LmpClient.Nsp
 
         internal static bool Receive(ModMsgData data)
         {
+#if NSP_RADMIN_CLIENT
+            if (QuickClient.Receive(data)) return true;
+#endif
             if (data.ModName == Wire.PairNotice.Channel)
             {
                 if (active && !data.Relay && data.Reliable && Emergency)

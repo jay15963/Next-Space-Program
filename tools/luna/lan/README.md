@@ -1,4 +1,6 @@
-# Primeiro encontro pelo Radmin VPN
+# Sandbox pelo Radmin VPN
+
+**v0.1.0** — Para F5 e F9, use [o abridor da dupla](../../../tests/sandbox-dupla.md). Depois de gerar um par novo com `New-RadminSession.ps1`, execute `./tools/luna/lan/Export-Sandbox.ps1 -Lab $lab -Pair $rodada -Revision (git rev-parse --short=7 HEAD) -Source $kspLimpo` em PowerShell 7. O exportador prepara o cliente, o servidor, o perfil de compatibilidade e o ZIP privado. Para uma base Retooled isolada já preparada e nunca aberta, use `-PreparedBase` na estrutura `NSP-Sandbox-0.1.0/Anfitriao/Jogo` em lugar de `-Source`. A montagem manual abaixo serve ao diagnóstico do item 4 e não inclui o supervisor de restauração.
 
 Este perfil é para **Sandbox descartável**. A validação com dois computadores está [pendente](../../../tests/rodada-04.md). Não reutilize saves, uma instalação habitual, uma pasta do CKAN ou um cliente do laboratório que já recebeu o aviso do Luna.
 
@@ -10,7 +12,7 @@ Este perfil é para **Sandbox descartável**. A validação com dois computadore
 4. Ative o Radmin VPN nos dois computadores e entre na mesma rede privada só de pessoas conhecidas. O perfil exige um único adaptador Famatech Radmin VPN ativo com IPv4 exclusivo da faixa 26. Se o IP do host mudou, gere novos pacotes. Alterar a lista no jogo não muda o endereço fixado para a sessão.
 5. A inicia o servidor manualmente pelo comando abaixo. Se houver bloqueio, verifique no Windows a permissão de entrada para o executável do host, UDP 8800, limitada ao adaptador Radmin e aos endereços dos participantes. Não abra o roteador. Estes scripts não mudam firewall, rotas ou VPN. O perfil não usa senha no Luna. Qualquer participante que alcance o serviço pode tentar entrar.
 6. Cada pessoa inicia o próprio `KSP_x64.exe` com a pasta de trabalho na raiz de sua cópia. Cada uma decide se aceita o aviso de dados do Luna. A entra primeiro pelo servidor salvo **Next Space Program**, depois B entra pelo mesmo destino. O jogador que hospeda usa o IPv4 do próprio Radmin. A lista pública fica vazia por projeto.
-7. Procure `[NSP] Relógio do host sincronizado` no log de cada cliente. Compare UT e warp no centro espacial. Siga o [roteiro entre PCs](../../../tests/dois-pcs.md). Se houver falha de conexão, divergência de peças ou de saldo, interrompa o ensaio e preserve a cópia local. O item 4 ainda não habilita F5/F9 globais.
+7. Procure `[NSP] Relógio do host sincronizado` no log de cada cliente. Compare UT e warp no centro espacial. Siga o [roteiro entre PCs](../../../tests/dois-pcs.md). Se houver falha de conexão, divergência de peças ou de saldo, interrompa o ensaio e preserve a cópia local. O F9 automático exige o console de `Jogar-NSP.ps1` do item 6.
 
 ### Comparar as cópias
 

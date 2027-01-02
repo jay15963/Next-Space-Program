@@ -1,10 +1,10 @@
 # Estado do projeto
 
-**Prioridade atual • testar a jogabilidade dos itens 1 a 5 em Sandbox com dois PCs pelo Radmin.** Por decisão do anfitrião, os itens 6 a 9 ficam para depois que a base estiver jogável. Durante esta etapa, reproduzir falhas e corrigir apenas o que compromete a partida. Consultar a [abertura do Sandbox](tests/sandbox-dupla.md) antes do próximo encontro.
+**v0.1.0 • primeira versão jogável em Sandbox. A dupla entra na fase de lapidação.** A `main` integra QA até `bbd5092`, desenvolvimento até `183b237` e os ajustes do marco. Os [cinco casos de QA](tests/qa/rodada-01.md) passaram nas reproduções locais com `-RequireFix`. O [item 6](tests/rodada-06.md) acrescentou F5 e F9 do anfitrião. Fazer o [ensaio em dois PCs](tests/sandbox-dupla.md) com uma partida curta. Manter FMRS, economia, agências e Homestead Lite fora desta rodada.
 
 A dupla completou um voo real pelo Radmin até a órbita, com acoplagem e separação. Em R10 passou a valer **um piloto por nave**. A [revisão do voo](tests/ajustes-dupla-01.md) registra as observações, a troca dos dois clientes e do servidor, os testes locais e os limites. Falta a comparação visual nos dois PCs.
 
-O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. Quando a dupla liberar a próxima etapa, o F5/F9 global precisará incluir os registros de tripulação.
+O [item 5, EVA e transferência de tripulação](tests/rodada-05.md), passou nos dois perfis do laboratório. O servidor conservou três Kerbals, duas saídas simultâneas, embarque cruzado, troca de assento e estoque após quedas e recarga. O cliente foi testado com eventos simulados. Falta validar o movimento, as fichas pessoais e a construção em dois PCs. O F5 inclui os arquivos de tripulação do universo. Conferir uma troca de assento após F9 com os dois jogadores.
 
 A [correção da separação em T04](tests/t04-queda-separacao.md) passou no host básico e no host Radmin em memória. Queda antes e depois da confirmação, recarga, mensagens antigas e nova acoplagem conservaram os 17 IDs e o combustível da simulação. O [item 4](tests/rodada-04.md) ainda exige o [ensaio em dois computadores](tests/dois-pcs.md) para medir entrada, relógio, controles e reconexão durante voo em Sandbox.
 
@@ -70,7 +70,7 @@ O [primeiro ensaio](tests/p1-retooled.md) validou conexão, lançamento e recone
 
 ## Próximo passo
 
-Repetir o [ensaio da dupla](tests/ajustes-dupla-01.md), alternar quem observa e separar a soltura das portas da troca de foco. Para QA, incluir sondas de tamanhos diferentes, atraso e reconexão. Combinar as áreas de trabalho antes do merge.
+Começar com F5 e F9 no centro espacial. Em seguida, testar os dois editores e repetir o [ensaio da dupla](tests/ajustes-dupla-01.md), alternar quem observa e separar a soltura das portas da troca de foco. Para QA, incluir sondas de tamanhos diferentes, atraso e reconexão. Combinar as áreas de trabalho antes do merge.
 
 ## Pendências de validação
 

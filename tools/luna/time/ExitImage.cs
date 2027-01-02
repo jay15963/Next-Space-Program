@@ -81,6 +81,15 @@ namespace Nsp.Time
             }
             foreach (var key in spent.Keys)
             {
+                if (key.name == "MonoPropellant" || key.name == "SolidFuel")
+                {
+                    // A single-propellant tank has no mixture to verify. Its
+                    // previous, pinned sample must show at least as much loss
+                    // as the additional debit requested by the final packet.
+                    // Keep refusing uncorroborated drains and transfers in.
+                    Require(recent[key] <= spent[key] - recent[key], "burn-single");
+                    continue;
+                }
                 Require(key.name == "LiquidFuel" || key.name == "Oxidizer", "burn-type");
                 var lf = (key.part,"LiquidFuel");
                 var ox = (key.part,"Oxidizer");
@@ -120,10 +129,21 @@ namespace Nsp.Time
                 var part = entry.Value;
                 uint uid = Id(part, "uid");
                 Require(uid != 0 && seen.Add(uid) && Id(part, "parent") < parts.Length);
+                var untouched = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var resource in part.GetNodes("RESOURCE"))
                 {
                     var node = resource.Value;
                     string name = Field(node, "name");
+                    if (name == "Ablator" || name == "IntakeAir")
+                    {
+                        // FuelTanks never sends these stock resources. Preserve
+                        // the authoritative values exactly. Only the two-read
+                        // path can prove the rest of the inventory still matches.
+                        double capacity = Quantity(node, "maxAmount");
+                        Require(prior != null && untouched.Add(name) && capacity > 0 &&
+                            Quantity(node, "amount") <= capacity, "untouched-resource");
+                        continue;
+                    }
                     Require(wanted.Remove((uid, name), out var t));
                     double amount = Quantity(node, "amount");
                     Require(t.capacity == Quantity(node, "maxAmount") && amount <= t.capacity);

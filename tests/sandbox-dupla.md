@@ -1,23 +1,26 @@
-# Sandbox da dupla • revisão após a primeira partida
+# Sandbox da dupla • v0.1.0
 
-**Revisão jogável em teste** — use a mesma revisão de `dev/roadmap-nsp` nos dois PCs e no servidor. A primeira partida usou `78e8eb8`. A revisão seguinte usa [piloto único e espectadores](ajustes-dupla-01.md). O anfitrião colocou os itens 6 a 9 em espera até que a dupla considere a base jogável. A prioridade é registrar e corrigir falhas dos itens 1 a 5.
+A primeira versão jogável reúne os itens 1 a 6 e as correções de QA na `main`. Começar um universo separado para a minicampanha. Preservar as pastas anteriores para consulta. Não misturar versões de cliente e servidor.
 
-## Abrir no Windows
+## Abrir
 
-O anfitrião usa a pasta privada `NSP-Dupla-01/Anfitriao` do laboratório. O colega recebe apenas `NSP-Convidado-Ajustes-01.zip` em privado. Extrair o ZIP inteiro fora de qualquer instalação de jogo. A configuração contém o endereço da VPN. Não publique o ZIP, os arquivos da partida ou os registros de rede.
+1. A usa `NSP-Sandbox-0.1.0/Anfitriao`. B extrai o pacote privado `NSP-Convidado-0.1.0.zip` em uma pasta local nova. O pacote contém o endereço privado do anfitrião. Não enviar o servidor, o jogo, endereços ou logs ao GitHub.
+2. B pode executar `./Jogar-NSP.ps1 -PrepareOnly` pelo PowerShell 7 nessa pasta. O [preparador](../tools/luna/lan/New-SandboxGame.ps1) usa o KSP da Steam. Se necessário, passar `-Source` com o KSP limpo 1.12.5 em português ou o Retooled 1.13.0.11134. O pacote usa Luna NSP e Harmony sem expansões nem Homestead.
+3. Encerrar o Sandbox anterior após a saída dos jogadores. Entrar na mesma rede Radmin privada, só com conhecidos. A executa `./Jogar-NSP.ps1` na pasta nova, deixa o console aberto e espera o centro espacial. B abre o mesmo script de sua pasta sem parâmetros. Cada pessoa decide sobre o aviso de dados do Luna. Se necessário, escolher **Next Space Program** na lista do Luna.
+4. Conferir revisão e perfil nos dois PCs. O [abridor](../tools/luna/lan/Jogar-NSP.ps1) valida as DLLs e o destino. O console do anfitrião cuida do reinício pelo F9. Para encerrar, desconectar os dois, fechar o KSP e usar Ctrl+C no console do servidor. Conservar a pasta para continuar a mesma partida.
 
-1. Entrar na mesma rede privada do Radmin VPN, só entre pessoas conhecidas. O servidor não exige senha. O endereço é fixado na montagem.
-2. Na pasta de cada participante, usar PowerShell 7. O convidado pode preparar a cópia antes da partida com `./Jogar-NSP.ps1 -PrepareOnly`. O abridor procura o KSP na Steam. Se necessário, passar `-Source` com a pasta de uma instalação limpa de KSP 1.12.5 em português do Brasil ou do Retooled 1.13.0.11134.
-3. A executa `./Jogar-NSP.ps1` primeiro. O console mantém o servidor aberto. Quando A chegar ao centro espacial, B executa o mesmo comando na pasta dele. Cada um decide sobre o aviso de dados do Luna. O destino salvo é **Next Space Program**. O servidor cria o universo Sandbox na primeira abertura. Não criar uma partida individual.
-4. Verificar o relógio, comandos, pausa, saída e retorno em repouso seguindo o [ensaio inicial](dois-pcs.md). Só então testar [EVA](rodada-05.md), separação e acoplagem. F5 e F9 globais continuam indisponíveis. Parar se sumirem naves ou tripulantes, houver duplicação ou as telas divergirem.
-5. Desconectar os dois e fechar o jogo. A encerra o servidor com Ctrl+C no console e aguarda a gravação. Conservar a pasta para a próxima partida.
+## Minicampanha sugerida
 
-## O que o pacote faz
+| Etapa | Ensaio |
+| --- | --- |
+| Centro espacial | Fazer um [F5 e F9 de prova](rodada-06.md) antes do primeiro lançamento. Conferir o retorno ao mesmo horário. |
+| Construção | Ambos no VAB, ambos no SPH e depois um em cada. Salvar e reabrir veículos distintos. Combinar quem usa cada pista ou plataforma. |
+| Lançamento | A pilota e B usa **Assistir**. Comparar chama, RCS, relógio e combustível. Inverter os papéis após liberar a nave. |
+| Órbita | Salvar a 1×, anotar peças, tanques, tripulação e órbita. Fazer [acoplagem e separação](ajustes-dupla-01.md), testar a troca de nave após 3 e 10 segundos. |
+| Retorno | Fazer [EVA e transferência](rodada-05.md), ativar F9 e conferir as duas naves pelo rastreamento. Se houver perda ou duplicação, interromper e preservar as cópias privadas. |
 
-O [preparador](../tools/luna/lan/New-SandboxGame.ps1) copia o jogo base e aplica o Retooled apenas na cópia. Quando necessário, obtém a ferramenta, o runtime local e o patch por versões e resumos fixados. Usa Squad, Retooled, Harmony e Luna NSP. Não leva o jogo, os DLCs, os saves nem o Homestead para o ZIP. Não usa o CKAN ou o atalho Steam.
+## Construção simultânea
 
-O [abridor](../tools/luna/lan/Jogar-NSP.ps1) usa o perfil privado `Partida.json` ao lado de `Get-RadminProfile.ps1`. O perfil contém Player, Revision e Profile. O anfitrião inclui também HostFiles com os resumos das três DLLs de servidor. O modo `-Check` confere a instalação preparada e o adaptador. O modo `-Menu` omite a conexão automática do cliente. Na abertura normal o destino da VPN aparece na linha de comando do jogo e pode aparecer nos logs.
+O código atual permite que cada PC edite seu próprio projeto no mesmo edifício ou em edifícios diferentes. O [teste T08](aceitacao.md) continua pendente em dois PCs. O Luna oferece troca de cópias pela biblioteca. Usar nomes distintos e evitar baixar um projeto com o nome de um arquivo local. A edição em conjunto da mesma nave exigiria sincronizar encaixes, peças, simetria e desfazer/refazer. A proteção de saída do Luna não reserva uma pista ou plataforma. Prefiram locais diferentes ou aguardem a liberação do mesmo local.
 
-## Evidência e limite
-
-O anfitrião criou uma instalação isolada a partir do KSP da Steam, aplicou o patch local verificado e iniciou o servidor com o plugin de relógio e o KSP nessa instalação. O Luna reconheceu o destino configurado e o KSP chegou ao menu. O aviso de resolução de `LmpClient.XmlSerializers` já observado em [P1](p1-retooled.md) reapareceu. O consentimento do Luna cabe a cada pessoa. O ensaio do ZIP verificou a extração, os arquivos de perfil do convidado em uma cópia parcial para teste e a recusa do perfil B no adaptador de A. A primeira partida aconteceu nos dois PCs. Para repetir, conservar o primeiro Sandbox separado e usar a mesma revisão nova nas duas máquinas. Ver o [roteiro da dupla](../docs/roadmap.md).
+Para montar outro par a partir do código, consulte o [guia Radmin](../tools/luna/lan/README.md).

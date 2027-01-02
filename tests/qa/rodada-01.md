@@ -1,5 +1,32 @@
 # QA • Rodada 1 dos itens 1 e 2
 
+## Conferência na integração do Sandbox
+
+Os resultados abaixo atualizam os achados da [rodada original](#rodada-original). Foram combinados o trabalho de QA até `bbd5092` e a linha de desenvolvimento até `183b237`. As verificações desta integração ocorreram em um PC Windows. Não envolvem uma nova partida com dois jogadores reais.
+
+| Caso | Resultado |
+|---|---|
+| Saída durante a pausa | 86 verificações aprovadas com as classes do Luna e 96 no modelo. Os testes de gravação passaram com e sem os escritores ordenados, 54 e 40 verificações. |
+| Desacoplamento seguido de queda | O controle negativo grava diretamente no Luna original e reproduz 29 peças. Pelo leitor de mensagens do NSP, quatro ordens de separação e queda conservaram 17 identificadores e 850 unidades de LiquidFuel, inclusive ao recarregar e reacoplar. |
+| Posição antes da pausa | Seis casos passaram. Um par já recusado não volta a ser válido só porque a partida retomou. O teste de superfície exige também a aceitação de dois pontos novos após a retomada. |
+| Entrega dos tanques | As sete diferenças de relógio entre −250 e +250 ms passaram com latência simulada de 2 ms. O cliente calcula a idade no relógio do host. Há testes de expiração e repetição. |
+| Recursos | A imagem de saída preserva o Ablator e o IntakeAir do host, que não constam na mensagem do piloto. O gasto de SolidFuel e MonoPropellant exige uma leitura anterior que já confirme ao menos o débito adicional do último pacote. Mantida a recusa se faltar confirmação, mudar a capacidade, houver aumento ou a lista for incompatível. A bateria e a mistura de propelentes foram conferidas no modelo e com o leitor de naves do Luna. Os registros de voo 159 e 162 passaram em 238 e 39 verificações. |
+| Repasse ao observador | No servidor ordenado, o repasse da saída normal ocorre após a gravação aceita. A reprodução exige uma entrega igual à gravação válida e nenhuma para aumento ou mistura incompatível. A pausa mantém seu próprio fluxo. |
+
+No ensaio local em UDP com dois clientes simulados, antes da ampliação do suporte a recursos, a saída normal devolveu zero de combustível. Na pausa houve diferença de 0,596 de LiquidFuel entre o último envio do piloto e a amostra aceita antes do congelamento, equivalente a cerca de 0,09 s de queima. A nave recarregou o valor aceito pelo servidor em ambos os casos. Ainda faltam medições em voo com duas máquinas.
+
+Para reproduzir com o runtime do laboratório, use `-CecilPath` com Mono.Cecil 0.11.5 do Retooled ou `-CecilSource` com os fontes dessa versão. A opção `-Port` muda apenas a porta da cópia temporária em loopback.
+
+```powershell
+./tools/luna/tests/qa/New-ExitLab.ps1 -ServerRelease $server -Runtime $runtime -CecilPath $cecilDll -Compiler $csc -Output $lab
+./tools/luna/tests/qa/Test-LoopbackExit.ps1 -Lab $lab -Dotnet $runtime/dotnet.exe -Output $resultados -Port 18911
+./tools/luna/tests/qa/Test-OpenCases.ps1 -Server $server -Config "$lab/config" -Runtime $runtime -Cecil $cecilDll -Compiler $csc
+```
+
+Sem `-Config`, o caso de separação só executa o controle no Luna e informa que a versão NSP não foi verificada.
+
+## Rodada original
+
 Testes de 01/01/2027 na branch `qa/regressoes-nsp`, a partir de `1771a01`. Cenários T04, T11 e T12. Um servidor descartável rodou só em 127.0.0.1, com clientes sintéticos e depois com uma cópia do KSP em um PC. Nada foi testado entre dois PCs. Os testes rodaram em Linux e em Windows 11 em português, com PowerShell 7.4.6 e Node 22. Os tipos de evidência estão separados em cada linha.
 
 | Achado | Gravidade | Evidência | Situação |

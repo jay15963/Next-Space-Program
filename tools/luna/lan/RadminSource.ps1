@@ -10,6 +10,10 @@ function New-NspRadminSource([string]$Source,[string]$OutDir) {
         $text.Substring(0,$a)+$replacement+"`n"+$text.Substring($b)
     }
     $hooks=switch ($name) {
+        'MainSystem.cs' {
+            # Also runs between sessions, when WarpSystem has been disposed.
+            @{ 'WindowsHandler.Update();' = "WindowsHandler.Update();`n                LmpClient.Nsp.QuickClient.Tick();" }
+        }
         'LunaNetworkTime.cs' {
             @{ 'LunaComputerTime.UtcNow + TimeDifference.Negate() + TimeSpan.FromMilliseconds(SimulatedMsTimeOffset)' =
                'LmpClient.Nsp.LanClock.Connection.UtcNow' }
@@ -97,6 +101,12 @@ if (deserializedMsg is IServerMessageBase incoming)
             @{}
         }
         default { throw "Unexpected Radmin source $name" }
+    }
+    if ($name -eq 'NetworkSender.cs') {
+        $hooks['NetworkMain.ClientConnection.SendMessage(outgoingMessage, message.NetDeliveryMethod, message.Channel);'] = @'
+NetworkMain.ClientConnection.SendMessage(outgoingMessage, message.NetDeliveryMethod,
+                    LmpClient.Nsp.QuickClient.SendChannel(message.Data, message.Channel));
+'@
     }
     foreach ($key in $hooks.Keys) {
         if ([regex]::Matches($text,[regex]::Escape($key)).Count -ne 1) { throw "Unexpected $name hook $key" }

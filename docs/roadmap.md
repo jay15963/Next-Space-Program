@@ -2,7 +2,7 @@
 
 Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-regras.md) e os [critérios de aceitação](../tests/aceitacao.md). A tabela ordena as entregas técnicas. Os números T continuam identificando os cenários oficiais.
 
-**Prioridade da dupla** — [Teste de jogabilidade em Sandbox](../tests/sandbox-dupla.md) dos itens 1 a 5 com dois participantes. Os itens 6 a 9 ficam adiados até que os dois considerem a base jogável. Durante a pausa, priorizar reproduções e correções que afetam a partida atual.
+**Marco v0.1.0** — A `main` reúne os itens 1 a 6 e o [trabalho de QA](../tests/qa/rodada-01.md). A [minicampanha em Sandbox](../tests/sandbox-dupla.md) abre a fase de lapidação. A dupla prioriza falhas de voo e persistência antes dos itens 7 a 9. Para novas alterações, atualizar as duas branches de trabalho a partir desta `main`.
 
 | Ordem | Entrega | Estado |
 |---|---|---|
@@ -11,7 +11,7 @@ Consulte também o [plano de fases](plano.md), as [regras do jogo](../specs/01-r
 | 3 | Generalizar a acoplagem para naves de qualquer tamanho | [Implementado no laboratório](../tests/rodada-03.md). Quantidades variáveis, proteção de um par registrado e validação em voo pendente. |
 | 4 | Habilitar a partida entre computadores diferentes | [Perfil Radmin montado e verificado sem rede](../tests/rodada-04.md). T01, T02, T03, T12 e T14 pendentes em dois PCs. [T04 sem duplicação na simulação de queda](../tests/t04-queda-separacao.md). |
 | 5 | EVA e troca de tripulação | [T05 implementado e testado em laboratório](../tests/rodada-05.md). Falta conferir o voo, a montagem e as fichas pessoais em dois PCs. |
-| 6 | F5 e F9 globais | T10. Somente o host restaura. Rejeitar eventos da geração anterior. |
+| 6 | F5 e F9 globais | [T10 implementado para o Sandbox](../tests/rodada-06.md). Somente o host inicia. Repetir em dois PCs. |
 | 7 | Regras do FMRS | T11. Solo, entrada durante recuperação e bloqueio de ações em grupo. |
 | 8 | Agências, economia, ciência e contratos | T06 e T07. Aplicar cada débito ou recompensa uma vez. |
 | 9 | Integrar o Homestead Lite | T08 e T09. Aguardar a validação da base. |

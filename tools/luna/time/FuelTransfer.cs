@@ -5,7 +5,6 @@ using LmpClient.Systems.Lock;
 using LmpClient.Systems.SettingsSys;
 using LmpClient.Systems.VesselResourceSys;
 using LmpClient.VesselUtilities;
-using LmpCommon.Time;
 using LmpCommon.Message.Client;
 using LmpCommon.Message.Data;
 using UnityEngine;
@@ -50,6 +49,20 @@ namespace LmpClient.Nsp
         private static Guid sampled;
         private static bool burning;
         private static double Now => UnityEngine.Time.realtimeSinceStartup;
+
+        // Released, the replay fence and the age check must share the same
+        // clock. Project the last authoritative frame with monotonic elapsed
+        // time, never the spectator's independent NTP reading.
+        private static long HostNow
+        {
+            get
+            {
+                var frame = ClockClient.Current;
+                double elapsed = ClockClient.SecondsSinceFrame;
+                if (frame == null || frame.Ticks <= 0 || !(elapsed >= 0 && elapsed < 2)) return 0;
+                return frame.Ticks + (long)(elapsed * TimeSpan.TicksPerSecond);
+            }
+        }
 
         internal static void Reset()
         {
@@ -96,9 +109,10 @@ namespace LmpClient.Nsp
                 !ClockClient.HasClock || ClockClient.Paused || !HighLogic.LoadedSceneIsFlight ||
                 !VesselCommon.IsSpectating) return;
             var f = FuelState.Parse(msg.Data,msg.NumBytes,true);
-            if (f == null || f.Transfer != -1 || FlightGlobals.ActiveVessel?.id != f.Vessel ||
+            long now = HostNow;
+            if (now == 0 || f == null || f.Transfer != -1 || FlightGlobals.ActiveVessel?.id != f.Vessel ||
                 (lastIncident > 0 && f.Revision <= lastIncident) ||
-                !f.CanTake(LastControl(f.Vessel),LunaNetworkTime.UtcNow.Ticks)) return;
+                !f.CanTake(LastControl(f.Vessel),now)) return;
             for (int i=0; i<voluntary.Count; i++)
             {
                 var old = voluntary[i];
@@ -194,7 +208,7 @@ namespace LmpClient.Nsp
         internal static void Control(Guid id, bool own)
         {
             if (!ClockClient.HasClock || id == Guid.Empty) return;
-            long now = LunaNetworkTime.UtcNow.Ticks;
+            long now = HostNow;
             long consumed = Math.Max(LastControl(id), now);
             var slot = Find(id,ClockClient.Current);
             if (own && slot != null)
@@ -206,7 +220,7 @@ namespace LmpClient.Nsp
                 voluntary.RemoveAt(i);
                 // Even a decision in favour of another pilot consumes the sample.
                 consumed = Math.Max(consumed, f.Released);
-                if (own && !ClockClient.Paused && f.CanTake(LastControl(id),now))
+                if (own && now != 0 && !ClockClient.Paused && f.CanTake(LastControl(id),now))
                     Reconcile(FlightGlobals.FindVessel(id),f,null,true);
             }
             lastControl[id] = consumed;
@@ -274,8 +288,9 @@ namespace LmpClient.Nsp
                     }
                 return;
             }
+            long hostNow = HostNow;
             for (int i=voluntary.Count-1; i>=0; i--)
-                if (ClockClient.Paused || !voluntary[i].CanTake(LastControl(voluntary[i].Vessel),LunaNetworkTime.UtcNow.Ticks))
+                if (hostNow == 0 || ClockClient.Paused || !voluntary[i].CanTake(LastControl(voluntary[i].Vessel),hostNow))
                     voluntary.RemoveAt(i);
             if (frame.Rate > 4) return;
             var bytes = Sample(frame.Session, frame.Revision, false);

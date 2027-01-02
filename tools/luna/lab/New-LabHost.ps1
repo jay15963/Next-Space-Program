@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Checkpoint,
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$Cecil,
+    [switch]$GlobalSave,
     [string]$Compiler = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 )
 
@@ -67,6 +68,10 @@ foreach ($name in 'FleetLedger.cs', 'FleetStore.cs', 'FleetShadow.cs', 'FleetSha
 }
 $lines += '"' + $PSScriptRoot + '\..\crew\CrewPublication.cs"'
 $lines += '"' + $PSScriptRoot + '\..\crew\CrewJournal.cs"'
+if ($GlobalSave) {
+    $lines += '"' + $PSScriptRoot + '\GlobalSlots.cs"'
+    $lines += '"' + $PSScriptRoot + '\GlobalBoot.cs"'
+}
 $lines += '"' + $Checkpoint + '"'
 $lines | Set-Content -LiteralPath "$Output\checkpoint.rsp" -Encoding utf8BOM
 & $Compiler "@$Output\checkpoint.rsp"

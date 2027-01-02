@@ -34,6 +34,7 @@ namespace Nsp.Server
         private static readonly List<Half> Waiting = new();
         private static readonly Dictionary<Guid,double> Last = new();
 
+        internal static bool InTransit => Waiting.Count != 0;
         internal static void Reset() { Waiting.Clear(); Last.Clear(); }
         internal static void Restore()
         {

@@ -64,7 +64,7 @@ Com agências distintas, A aceita, B conclui a etapa final. Repetir a confirmaç
 
 Cobre R14, R26, R27, R28, R29.
 
-Dois editores salvam veículos diferentes. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
+Salvar e reabrir projetos independentes com ambos no VAB, ambos no SPH e um em cada. Usar nomes diferentes. Conferir a recusa do F5 e F9 durante a edição. Realizar saídas simultâneas em locais distintos. Tentar a mesma plataforma e reencontrar as naves após a saída.
 
 **Aceite** — Biblioteca comum sem perda de um projeto. Instalações coincidem nos dois PCs. Fora da área de saída as colisões funcionam. Registrar política pendente para plataforma ocupada.
 
@@ -80,7 +80,7 @@ Criar rota, consumir combustível, encomendar no estaleiro e medir suporte de vi
 
 Cobre R33, R34, R39.
 
-Host salva antes do voo. Convidado tenta F5/F9. Testar reversão antes e depois de acoplar. Alterar saldo, ciência, combustível, rotas, alarmes e tripulação. Restaurar e reenviar evento da sessão antiga.
+No [perfil Sandbox](rodada-06.md), conferir a pausa do relógio até a reconexão e o retorno das naves e da tripulação. Host salva antes do voo. Convidado tenta F5/F9. Testar reversão antes e depois de acoplar. Alterar saldo, ciência, combustível, rotas, alarmes e tripulação. Restaurar e reenviar evento da sessão antiga.
 
 **Aceite** — Só o host salva e restaura. Reversão isolada permitida apenas antes da interação. Após F9 o estado canônico equivale ao F5 em todos os PCs, sem reaplicar o evento tardio. Simular também snapshot incompleto em cópia descartável.
 

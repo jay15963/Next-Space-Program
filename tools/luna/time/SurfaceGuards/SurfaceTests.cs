@@ -374,7 +374,28 @@ public static class SurfaceTests
             pending.Clear();queues.Clear();
             return;
         }
-        if(scenario=="pause")SurfaceReplica.BeginPause();
+        if(scenario=="pause"){
+            ClockClient.LastPauseUt=131.70;
+            ClockClient.Paused=true;
+            Planetarium.ut=131.70;
+            child.packed=true;
+            SurfaceReplica.RefreshCenters();
+            Check(Hold(a,b,131.70),"do not consume first position during pause");
+            child.packed=false;
+            ClockClient.Paused=false;
+            SurfaceReplica.BeginPause();
+            Check(Hold(a,b,131.72),"pause cannot release a held position");
+            Own(child,"C");
+            Check(Hold(a,b,131.74),"reacquire both locks after pause");
+            Check(Hold(b,c,131.76),"fresh enough before pause is still before resume");
+            var d=Packet(child,131.78,325.4);
+            var e=Packet(child,131.84,324.8);
+            Check(Hold(c,d,131.80),"do not mix old and resumed positions");
+            Check(!Hold(d,e,131.86),"accept the new pair after pause");
+            Planetarium.ut=100.2;
+            ClockClient.LastPauseUt=100;
+            return;
+        }
         if(scenario=="focus")FlightGlobals.ActiveVessel=Ship("Local");
         if(scenario=="late" || scenario=="sweep"){
             Own(child,"C");
